@@ -265,6 +265,7 @@ security:
 
 # 帖子 AI 审核（TypeSafe Jev，#45 / #116）。数值字段 <=0 时用代码内默认值；enabled=false 或 api_key 为空时不调用
 moderation:
+  loadtest_batch: null           # 仅运维登记压测圈、账号和绝对时间窗，最长 2 小时；格式见 loadtest/README.md
   enabled: false                 # 总开关，默认 false
   api_key: ""                    # 开发栈占位；本机冒烟用环境变量 QUBAR_MODERATION_API_KEY 注入，勿写真实 key
   base_url: "https://api.typesafe.ai"
