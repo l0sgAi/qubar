@@ -405,6 +405,7 @@ type postServiceImpl struct {
 	visibility    CircleVisibility // 私密圈可见性，见 visibility.go
 
 	// AI 审核（#117），见 moderation.go
+	loadtestBatch *loadtestBatch
 	moderator     domain.ContentModerator
 	moderationLog domain.PostModerationLogRepository
 	moderationCfg conf.Moderation // 已填默认值
@@ -478,7 +479,8 @@ func (s *postServiceImpl) CreatePost(ctx context.Context, userID uuid.UUID, inpu
 			return uuid.Nil, err
 		}
 	}
-	return s.createPost(ctx, userID, input)
+	moderated := s.moderationActive() && !s.loadtestBatch.matches(userID, input, time.Now())
+	return s.createPost(ctx, userID, input, moderated)
 }
 
 // CreateAgentPost 机器人自动发帖：不校验成员身份、清空 @提及，其余走 createPost。
@@ -490,18 +492,17 @@ func (s *postServiceImpl) CreateAgentPost(ctx context.Context, userID uuid.UUID,
 		return uuid.Nil, errTitleRequired
 	}
 	input.MentionUserIDs = nil
-	return s.createPost(ctx, userID, input)
+	return s.createPost(ctx, userID, input, s.moderationActive())
 }
 
 // createPost 发帖公共部分（调用方已完成入参与发帖人身份校验）：圈子可用性 → 清洗 / 摘要 →
 // 落库 → @提及 → 发布副作用或审核事件。
-func (s *postServiceImpl) createPost(ctx context.Context, userID uuid.UUID, input CreatePostInput) (uuid.UUID, error) {
+func (s *postServiceImpl) createPost(ctx context.Context, userID uuid.UUID, input CreatePostInput, moderated bool) (uuid.UUID, error) {
 	postType := input.Type
 	if postType == 0 {
 		postType = domain.PostTypeTextImage
 	}
 	postStatus := int16(domain.PostStatusPublished)
-	moderated := s.moderationActive()
 	if moderated {
 		postStatus = domain.PostStatusReviewing
 	}
