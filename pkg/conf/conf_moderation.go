@@ -27,6 +27,15 @@ const (
 	ModerationReviewActionHold    = "hold"    // 留在审核中，等圈主 / 管理员在 #118 待审队列处理
 )
 
+// LoadtestBatch 由运维按批次登记；时间使用带时区的 RFC3339 绝对值。
+type LoadtestBatch struct {
+	RunID     string   `mapstructure:"run_id" yaml:"run_id" json:"run_id"`
+	CircleID  string   `mapstructure:"circle_id" yaml:"circle_id" json:"circle_id"`
+	UserIDs   []string `mapstructure:"user_ids" yaml:"user_ids" json:"user_ids"`
+	StartsAt  string   `mapstructure:"starts_at" yaml:"starts_at" json:"starts_at"`
+	ExpiresAt string   `mapstructure:"expires_at" yaml:"expires_at" json:"expires_at"`
+}
+
 // Moderation 帖子 AI 审核配置（TypeSafe Jev，#45 / #116）。
 //
 // 数值字段 <=0 时用代码内默认值（项目惯例，report_hide_threshold 例外：0 = 关闭）；fail_open 不写时默认 true。
@@ -34,9 +43,10 @@ const (
 // api_key 是平台密钥：只放 git-ignore 的 configs/config.yaml 或环境变量 QUBAR_MODERATION_API_KEY，
 // 不得出现在日志和错误信息里。
 type Moderation struct {
-	Enabled bool   `mapstructure:"enabled" json:"enabled" yaml:"enabled"`    // 总开关，默认 false；未开启或 api_key 为空时调用返回「未启用」
-	APIKey  string `mapstructure:"api_key" json:"api_key" yaml:"api_key"`    // TypeSafe API key（Bearer）
-	BaseURL string `mapstructure:"base_url" json:"base_url" yaml:"base_url"` // 默认 https://api.typesafe.ai，只来自平台配置
+	LoadtestBatch *LoadtestBatch `mapstructure:"loadtest_batch" yaml:"loadtest_batch" json:"loadtest_batch"`
+	Enabled       bool           `mapstructure:"enabled" json:"enabled" yaml:"enabled"`    // 总开关，默认 false；未开启或 api_key 为空时调用返回「未启用」
+	APIKey        string         `mapstructure:"api_key" json:"api_key" yaml:"api_key"`    // TypeSafe API key（Bearer）
+	BaseURL       string         `mapstructure:"base_url" json:"base_url" yaml:"base_url"` // 默认 https://api.typesafe.ai，只来自平台配置
 	// Model 固定版本号（默认 jev-1.13.0），不要用 jev-latest 这类别名：升级模型会改变概率分布，需要重调阈值。
 	Model           string `mapstructure:"model" json:"model" yaml:"model"`
 	TimeoutSec      int    `mapstructure:"timeout_sec" json:"timeout_sec" yaml:"timeout_sec"`                   // 单次请求超时(秒)，<=0 兜底 10
