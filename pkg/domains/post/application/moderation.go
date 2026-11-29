@@ -44,6 +44,7 @@ func (s *postServiceImpl) SetModeration(moderator domain.ContentModerator, logRe
 	s.moderator = moderator
 	s.moderationLog = logRepo
 	s.moderationCfg = cfg.WithDefaults()
+	s.loadtestBatch = newLoadtestBatch(cfg.LoadtestBatch)
 }
 
 func (s *postServiceImpl) SetModerationCircleReader(r ModerationCircleReader) { s.modCircle = r }

@@ -483,6 +483,8 @@ satoken: your-token-here
 5. **ES full-text search** – Hot searches via Elasticsearch, cold data via DB (posts reach ES through external CDC)
 6. **JSONB fields** – Multimedia and extended info stored as PostgreSQL JSONB
 
+Production benchmark reports are archived in [docs/](docs/). See the [October baseline](docs/loadtest-report-20261022.md), [November write benchmark](docs/loadtest-report-20261129.md), and [benchmark procedure](loadtest/README.md).
+
 ## 📝 Development Guide
 
 ### Adding a New Domain
