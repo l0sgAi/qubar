@@ -15,9 +15,11 @@ import (
 	"time"
 
 	"interestBar/pkg/conf"
+	commentapp "interestBar/pkg/domains/comment/application"
 	postapp "interestBar/pkg/domains/post/application"
 	postdomain "interestBar/pkg/domains/post/domain"
 	postinfra "interestBar/pkg/domains/post/infrastructure"
+	redisstore "interestBar/pkg/server/storage/redis"
 	"interestBar/pkg/server/storage/redpanda"
 	sharedomain "interestBar/pkg/shared/domain"
 	"interestBar/pkg/shared/testkit"
@@ -436,5 +438,50 @@ func TestModerationWorker_FailClosed(t *testing.T) {
 	}
 	if count, trigger := fx.get(circleID, postID); count != 0 || trigger != 0 {
 		t.Fatalf("fail-closed must not run side effects: count=%d trigger=%d", count, trigger)
+	}
+}
+
+// 同圈同文案：名单账号可立即评论，另一账号的帖子由实际队列送到桩审核器。
+func TestLoadtestPostCanBeCommentedBeforeControlReview(t *testing.T) {
+	t.Parallel()
+	env := setupModeration(t)
+	testkit.Redis(t)
+	deps := NewDeps()
+	posts := newPostService(deps)
+	comments := newCommentService(deps)
+	comments.SetPostLookup(&commentPostLookup{delegate: posts})
+
+	circle, author, control := sharedomain.NewID(), sharedomain.NewID(), sharedomain.NewID()
+	run := circle.String()[24:]
+	now := time.Now().UTC()
+	cfg := activeModeration(false)
+	cfg.LoadtestBatch = &conf.LoadtestBatch{
+		RunID: run, CircleID: circle.String(), UserIDs: []string{author.String()},
+		StartsAt: now.Add(-time.Minute).Format(time.RFC3339), ExpiresAt: now.Add(time.Hour).Format(time.RFC3339),
+	}
+	posts.SetModeration(env.mod, postinfra.NewPostModerationLogRepository(env.db), cfg)
+	input := postapp.CreatePostInput{CircleID: circle, Title: "[lt_" + run + "] 缓存压测帖", Content: "压测内容", Type: 1}
+	env.mod.set(input.Title, assessment("", 0, 0.1, 0.9), nil)
+	testkit.CleanupRows(t, "domains.post", "circle_id", circle)
+	create := func(user uuid.UUID) uuid.UUID {
+		t.Helper()
+		id, err := posts.CreatePost(t.Context(), user, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		testkit.CleanupRows(t, "domains.post_stats", "post_id", id)
+		testkit.CleanupRows(t, "domains.post_moderation_log", "post_id", id)
+		return id
+	}
+	id := create(author)
+	testkit.CleanupRows(t, "domains.comment", "post_id", id)
+	testkit.CleanupKeys(t, redisstore.GetPostStatsKey(id))
+	if _, err := comments.CreateComment(t.Context(), control, commentapp.CreateCommentInput{PostID: id, Content: "压测评论"}); err != nil {
+		t.Fatalf("立即评论失败: %v", err)
+	}
+	controlID := create(control)
+	rows := waitModerationLogs(t, env.db, controlID)
+	if len(rows) != 1 || rows[0].Decision != string(postdomain.ModerationPublish) || env.mod.callCount(input.Title) != 1 || len(moderationLogs(t, env.db, id)) != 0 {
+		t.Fatalf("同圈对照审核结果错误，control=%v calls=%d", rows, env.mod.callCount(input.Title))
 	}
 }

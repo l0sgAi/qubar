@@ -483,6 +483,8 @@ satoken: your-token-here
 5. **ES 全文检索** - 热门搜索走 Elasticsearch，冷数据走 DB（帖子经外部 CDC 进 ES）
 6. **JSONB 字段** - 多媒体、扩展信息用 PostgreSQL JSONB 存储
 
+生产压测报告归档在 [docs/](docs/)。参见 [10 月基线报告](docs/loadtest-report-20261022.md)、[11 月源站写压测报告](docs/loadtest-report-20261129.md)和[压测手册](loadtest/README.md)。
+
 ## 📝 开发指南
 
 ### 添加新领域
