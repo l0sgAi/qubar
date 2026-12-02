@@ -1,0 +1,539 @@
+#335 本机实测原始输出　2026-12-02（Asia/Singapore）
+Go 1.26.11 darwin/arm64 / PostgreSQL 18.4 / Redis 8.2.7 / Redpanda 26.1.10
+A = c027cd3851967b1e890d921e4f6144b371c11f2f；B = 本 PR。
+sent、added 和末端位点均含锚点。fetch 为调用次数，可能包含末尾的等待调用。
+heapMiB 为强制 GC 后的整进程堆，含生产器。仅标定和长测启用 5 ms 峰值采样。
+热度和统计的窗口独立。tx_us 为 PG 事务段耗时，单位微秒。
+
+[final-A/01-healthy-hot.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=healthy-hot circle=01a235b8-d742-784d-827b-c5c13098dbac topics=post_statistics_it_cee804d81b17/post_hot_it_cee804d81b17 groups=post_statistics_consumer_group_it_cee804d81b17/post_hot_consumer_group_it_cee804d81b17
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=0 writing=0 fetch=4098 added=4097 offset=4097 unaggregated=0 uncommitted=0 heapMiB=3.2028
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=0 writing=0 fetch=4098 added=4097 offset=4097 unaggregated=0 uncommitted=0 heapMiB=3.2028
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=0 writing=0 fetch=8194 added=8193 offset=8193 unaggregated=0 uncommitted=0 heapMiB=3.2540
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=0 writing=0 fetch=8194 added=8193 offset=8193 unaggregated=0 uncommitted=0 heapMiB=3.2540
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=0 writing=0 fetch=12290 added=12289 offset=12289 unaggregated=0 uncommitted=0 heapMiB=3.1842
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=0 writing=0 fetch=12290 added=12289 offset=12289 unaggregated=0 uncommitted=0 heapMiB=3.1842
+    bench335_integration_test.go:403: max consumer="post statistics" active=128 writing=128 total=256 fetch=12290 added=12289 successful=13 persist_attempts=13 commit_attempts=13 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=128 writing=128 total=128 fetch=12290 added=12289 successful=13 persist_attempts=13 commit_attempts=13 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=healthy-hot baseMiB=3.35 drain=1ms committed=12289/12289 checked=12289 mismatches=0 successful batches=13/13 aggregate rows=1537/1537
+--- PASS: TestBench335 (24.74s)
+PASS
+
+[final-A/02-blocked-hot.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=blocked-hot circle=01a235b9-595f-762a-864d-ba6519022711 topics=post_statistics_it_745464effd1e/post_hot_it_745464effd1e groups=post_statistics_consumer_group_it_745464effd1e/post_hot_consumer_group_it_745464effd1e
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=128 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=3.6143
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=128 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=3.6143
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=128 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=3.4935
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=128 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=3.4935
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=128 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=3.6879
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=128 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=3.6879
+    bench335_integration_test.go:403: max consumer="post statistics" active=128 writing=128 total=129 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=128 writing=128 total=129 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=blocked-hot baseMiB=3.15 drain=106ms committed=12289/12289 checked=12289 mismatches=0 successful batches=2/2 aggregate rows=129/129
+--- PASS: TestBench335 (25.28s)
+PASS
+
+[final-A/03-blocked-tail.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=blocked-tail circle=01a235b9-ddf7-7a96-9908-ead149f0efdb topics=post_statistics_it_015372555415/post_hot_it_015372555415 groups=post_statistics_consumer_group_it_015372555415/post_hot_consumer_group_it_015372555415
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=4096 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=4.1326
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=4096 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=4.1326
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=8192 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=4.7435
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=8192 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=4.7435
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=12288 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=5.0620
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=12288 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=5.0620
+    bench335_integration_test.go:403: max consumer="post statistics" active=12288 writing=12288 total=12289 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=12288 writing=12288 total=12289 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=blocked-tail baseMiB=3.01 drain=314ms committed=12289/12289 checked=12289 mismatches=0 successful batches=2/2 aggregate rows=12289/12289
+--- PASS: TestBench335 (26.61s)
+PASS
+
+[final-A/04-healthy-hot.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=healthy-hot circle=01a235ba-655b-7484-8a8c-d9fa702d7f79 topics=post_statistics_it_2c7dfa3a58d4/post_hot_it_2c7dfa3a58d4 groups=post_statistics_consumer_group_it_2c7dfa3a58d4/post_hot_consumer_group_it_2c7dfa3a58d4
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=0 writing=0 fetch=4098 added=4097 offset=4097 unaggregated=0 uncommitted=0 heapMiB=3.7953
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=128 writing=0 fetch=4098 added=4097 offset=3841 unaggregated=0 uncommitted=256 heapMiB=3.7953
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=0 writing=0 fetch=8194 added=8193 offset=8193 unaggregated=0 uncommitted=0 heapMiB=3.6328
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=128 writing=0 fetch=8194 added=8193 offset=7937 unaggregated=0 uncommitted=256 heapMiB=3.6328
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=0 writing=0 fetch=12290 added=12289 offset=12289 unaggregated=0 uncommitted=0 heapMiB=3.1445
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=128 writing=0 fetch=12290 added=12289 offset=12033 unaggregated=0 uncommitted=256 heapMiB=3.1445
+    bench335_integration_test.go:403: max consumer="post statistics" active=128 writing=128 total=128 fetch=12290 added=12289 successful=13 persist_attempts=13 commit_attempts=13 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=128 writing=128 total=128 fetch=12290 added=12289 successful=14 persist_attempts=14 commit_attempts=14 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=healthy-hot baseMiB=3.57 drain=1.254s committed=12289/12289 checked=12289 mismatches=0 successful batches=13/14 aggregate rows=1537/1665
+--- PASS: TestBench335 (26.81s)
+PASS
+
+[final-A/05-blocked-hot.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=blocked-hot circle=01a235ba-eacf-7cec-9eac-dbecd78e73e1 topics=post_statistics_it_d43fb143b641/post_hot_it_d43fb143b641 groups=post_statistics_consumer_group_it_d43fb143b641/post_hot_consumer_group_it_d43fb143b641
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=128 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=3.6106
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=128 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=3.6106
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=128 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=3.6168
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=128 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=3.6168
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=128 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=3.5630
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=128 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=3.5630
+    bench335_integration_test.go:403: max consumer="post statistics" active=128 writing=128 total=129 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=128 writing=128 total=129 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=blocked-hot baseMiB=3.37 drain=106ms committed=12289/12289 checked=12289 mismatches=0 successful batches=2/2 aggregate rows=129/129
+--- PASS: TestBench335 (26.33s)
+PASS
+
+[final-A/06-blocked-tail.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=blocked-tail circle=01a235bb-7253-7c67-b6e2-48b354bac205 topics=post_statistics_it_b472c3152fbb/post_hot_it_b472c3152fbb groups=post_statistics_consumer_group_it_b472c3152fbb/post_hot_consumer_group_it_b472c3152fbb
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=4096 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=4.0086
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=4096 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=4.0086
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=8192 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=4.8100
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=8192 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=4.8100
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=12288 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=4.6879
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=12288 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=4.6879
+    bench335_integration_test.go:403: max consumer="post statistics" active=12288 writing=12288 total=12289 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=12288 writing=12288 total=12289 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=blocked-tail baseMiB=3.09 drain=2.845s committed=12289/12289 checked=12289 mismatches=0 successful batches=2/2 aggregate rows=12289/12289
+--- PASS: TestBench335 (28.74s)
+PASS
+
+[final-A/07-healthy-hot.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=healthy-hot circle=01a235bb-f914-7cae-b6cd-384dfb1bc991 topics=post_statistics_it_93d71124118d/post_hot_it_93d71124118d groups=post_statistics_consumer_group_it_93d71124118d/post_hot_consumer_group_it_93d71124118d
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=0 writing=0 fetch=4098 added=4097 offset=4097 unaggregated=0 uncommitted=0 heapMiB=3.1625
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=0 writing=0 fetch=4098 added=4097 offset=4097 unaggregated=0 uncommitted=0 heapMiB=3.1625
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=0 writing=0 fetch=8194 added=8193 offset=8193 unaggregated=0 uncommitted=0 heapMiB=3.7165
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=0 writing=0 fetch=8194 added=8193 offset=8193 unaggregated=0 uncommitted=0 heapMiB=3.7165
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=0 writing=0 fetch=12290 added=12289 offset=12289 unaggregated=0 uncommitted=0 heapMiB=3.5677
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=0 writing=0 fetch=12290 added=12289 offset=12289 unaggregated=0 uncommitted=0 heapMiB=3.5677
+    bench335_integration_test.go:403: max consumer="post statistics" active=128 writing=128 total=128 fetch=12290 added=12289 successful=13 persist_attempts=13 commit_attempts=13 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=128 writing=128 total=128 fetch=12290 added=12289 successful=13 persist_attempts=13 commit_attempts=13 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=healthy-hot baseMiB=3.18 drain=2ms committed=12289/12289 checked=12289 mismatches=0 successful batches=13/13 aggregate rows=1537/1537
+--- PASS: TestBench335 (26.09s)
+PASS
+
+[final-A/08-blocked-hot.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=blocked-hot circle=01a235bc-8071-7cb2-a4c1-56d65477c904 topics=post_statistics_it_d6ca9761f283/post_hot_it_d6ca9761f283 groups=post_statistics_consumer_group_it_d6ca9761f283/post_hot_consumer_group_it_d6ca9761f283
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=128 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=3.6078
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=128 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=3.6078
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=128 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=3.6151
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=128 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=3.6151
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=128 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=3.6817
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=128 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=3.6817
+    bench335_integration_test.go:403: max consumer="post statistics" active=128 writing=128 total=129 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=128 writing=128 total=129 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=blocked-hot baseMiB=3.37 drain=108ms committed=12289/12289 checked=12289 mismatches=0 successful batches=2/2 aggregate rows=129/129
+--- PASS: TestBench335 (26.03s)
+PASS
+
+[final-A/09-blocked-tail.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=blocked-tail circle=01a235bd-06cb-7b17-9364-c515910ebff6 topics=post_statistics_it_b99a63663314/post_hot_it_b99a63663314 groups=post_statistics_consumer_group_it_b99a63663314/post_hot_consumer_group_it_b99a63663314
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=4096 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=3.9402
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=4096 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=3.9402
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=8192 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=4.7513
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=8192 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=4.7513
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=12288 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=5.0671
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=12288 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=5.0671
+    bench335_integration_test.go:403: max consumer="post statistics" active=12288 writing=12288 total=12289 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=12288 writing=12288 total=12289 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=blocked-tail baseMiB=3.37 drain=309ms committed=12289/12289 checked=12289 mismatches=0 successful batches=2/2 aggregate rows=12289/12289
+--- PASS: TestBench335 (25.71s)
+PASS
+
+[baseline-48.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=tail48 circle=01a235bd-7a16-7c77-8945-3ad43738016a topics=post_statistics_it_adf3ac94e935/post_hot_it_adf3ac94e935 groups=post_statistics_consumer_group_it_adf3ac94e935/post_hot_consumer_group_it_adf3ac94e935
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=4096 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=4.8942
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=4096 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=4.8942
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=8192 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=5.4465
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=8192 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=5.4465
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=12288 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=5.7669
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=12288 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=5.7669
+    bench335_integration_test.go:244: sample elapsed=32s consumer="post statistics" sent=16385 active=16384 writing=1 fetch=16386 added=16385 offset=-1 unaggregated=0 uncommitted=16385 heapMiB=6.6629
+    bench335_integration_test.go:244: sample elapsed=32s consumer="post hot" sent=16385 active=16384 writing=1 fetch=16386 added=16385 offset=-1 unaggregated=0 uncommitted=16385 heapMiB=6.6629
+    bench335_integration_test.go:244: sample elapsed=40s consumer="post statistics" sent=20481 active=20480 writing=1 fetch=20482 added=20481 offset=-1 unaggregated=0 uncommitted=20481 heapMiB=6.8552
+    bench335_integration_test.go:244: sample elapsed=40s consumer="post hot" sent=20481 active=20480 writing=1 fetch=20482 added=20481 offset=-1 unaggregated=0 uncommitted=20481 heapMiB=6.8552
+    bench335_integration_test.go:244: sample elapsed=48s consumer="post statistics" sent=24577 active=24576 writing=1 fetch=24578 added=24577 offset=-1 unaggregated=0 uncommitted=24577 heapMiB=7.1092
+    bench335_integration_test.go:244: sample elapsed=48s consumer="post hot" sent=24577 active=24576 writing=1 fetch=24578 added=24577 offset=-1 unaggregated=0 uncommitted=24577 heapMiB=7.1092
+    bench335_integration_test.go:372: late_growth_MiB=1.3422 at24=5.7669 late_peak=7.1092
+    bench335_integration_test.go:403: max consumer="post statistics" active=24576 writing=24576 total=24577 fetch=24578 added=24577 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=24576 writing=24576 total=24577 fetch=24578 added=24577 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=tail48 baseMiB=3.95 drain=414ms committed=24577/24577 checked=24577 mismatches=0 successful batches=2/2 aggregate rows=24577/24577
+--- PASS: TestBench335 (50.78s)
+PASS
+
+[final-B/01-healthy-hot.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=healthy-hot circle=01a235b0-948e-7d07-975b-307be302a44a topics=post_statistics_it_defe3a7e6cb6/post_hot_it_defe3a7e6cb6 groups=post_statistics_consumer_group_it_defe3a7e6cb6/post_hot_consumer_group_it_defe3a7e6cb6
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=0 writing=0 fetch=4098 added=4097 offset=4097 unaggregated=0 uncommitted=0 heapMiB=3.3685
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=128 writing=0 fetch=4098 added=4097 offset=3841 unaggregated=0 uncommitted=256 heapMiB=3.3685
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=0 writing=0 fetch=8194 added=8193 offset=8193 unaggregated=0 uncommitted=0 heapMiB=3.1839
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=128 writing=0 fetch=8194 added=8193 offset=7937 unaggregated=0 uncommitted=256 heapMiB=3.1839
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=0 writing=0 fetch=12290 added=12289 offset=12289 unaggregated=0 uncommitted=0 heapMiB=3.1808
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=128 writing=0 fetch=12290 added=12289 offset=12033 unaggregated=0 uncommitted=256 heapMiB=3.1808
+    bench335_integration_test.go:403: max consumer="post statistics" active=128 writing=128 total=128 fetch=12290 added=12289 successful=13 persist_attempts=13 commit_attempts=13 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=128 writing=128 total=128 fetch=12290 added=12289 successful=14 persist_attempts=14 commit_attempts=14 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=healthy-hot baseMiB=3.34 drain=1.143s committed=12289/12289 checked=12289 mismatches=0 successful batches=13/14 aggregate rows=1537/1665
+--- PASS: TestBench335 (26.71s)
+PASS
+
+[final-B/02-blocked-hot.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=blocked-hot circle=01a235b1-1996-7e01-a44c-5f218b943686 topics=post_statistics_it_d2cc7eba74ca/post_hot_it_d2cc7eba74ca groups=post_statistics_consumer_group_it_d2cc7eba74ca/post_hot_consumer_group_it_d2cc7eba74ca
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=128 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=3.7350
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=128 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=3.7350
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=128 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=3.5529
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=128 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=3.5529
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=128 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=3.6206
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=128 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=3.6206
+    bench335_integration_test.go:403: max consumer="post statistics" active=128 writing=128 total=129 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=128 writing=128 total=129 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=blocked-hot baseMiB=3.01 drain=111ms committed=12289/12289 checked=12289 mismatches=0 successful batches=2/2 aggregate rows=129/129
+--- PASS: TestBench335 (25.07s)
+PASS
+
+[final-B/03-blocked-tail.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=blocked-tail circle=01a235b1-9c2c-7ab6-a6a8-edf65164e565 topics=post_statistics_it_8990684de424/post_hot_it_8990684de424 groups=post_statistics_consumer_group_it_8990684de424/post_hot_consumer_group_it_8990684de424
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=3584 uncommitted=4097 heapMiB=3.4928
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=3584 uncommitted=4097 heapMiB=3.4928
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=7680 uncommitted=8193 heapMiB=3.5658
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=7680 uncommitted=8193 heapMiB=3.5658
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=11776 uncommitted=12289 heapMiB=3.5667
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=11776 uncommitted=12289 heapMiB=3.5667
+    bench335_integration_test.go:403: max consumer="post statistics" active=512 writing=512 total=1024 fetch=12290 added=12289 successful=25 persist_attempts=25 commit_attempts=25 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=512 writing=512 total=1024 fetch=12290 added=12289 successful=25 persist_attempts=25 commit_attempts=25 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=blocked-tail baseMiB=3.01 drain=305ms committed=12289/12289 checked=12289 mismatches=0 successful batches=25/25 aggregate rows=12289/12289
+--- PASS: TestBench335 (26.23s)
+PASS
+
+[final-B/04-healthy-hot.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=healthy-hot circle=01a235b2-258a-7d79-acdd-fcfd9efc2ef2 topics=post_statistics_it_a3ca800a89af/post_hot_it_a3ca800a89af groups=post_statistics_consumer_group_it_a3ca800a89af/post_hot_consumer_group_it_a3ca800a89af
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=0 writing=0 fetch=4098 added=4097 offset=4097 unaggregated=0 uncommitted=0 heapMiB=3.4251
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=128 writing=0 fetch=4098 added=4097 offset=3841 unaggregated=0 uncommitted=256 heapMiB=3.4251
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=0 writing=0 fetch=8194 added=8193 offset=8193 unaggregated=0 uncommitted=0 heapMiB=3.1786
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=128 writing=0 fetch=8194 added=8193 offset=7937 unaggregated=0 uncommitted=256 heapMiB=3.1786
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=0 writing=0 fetch=12290 added=12289 offset=12289 unaggregated=0 uncommitted=0 heapMiB=3.2531
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=128 writing=0 fetch=12290 added=12289 offset=12033 unaggregated=0 uncommitted=256 heapMiB=3.2531
+    bench335_integration_test.go:403: max consumer="post statistics" active=128 writing=128 total=128 fetch=12290 added=12289 successful=13 persist_attempts=13 commit_attempts=13 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=128 writing=128 total=128 fetch=12290 added=12289 successful=14 persist_attempts=14 commit_attempts=14 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=healthy-hot baseMiB=3.44 drain=1.26s committed=12289/12289 checked=12289 mismatches=0 successful batches=13/14 aggregate rows=1537/1665
+--- PASS: TestBench335 (26.88s)
+PASS
+
+[final-B/05-blocked-hot.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=blocked-hot circle=01a235b2-ab39-70c7-8611-259f9f0546f4 topics=post_statistics_it_71029183697a/post_hot_it_71029183697a groups=post_statistics_consumer_group_it_71029183697a/post_hot_consumer_group_it_71029183697a
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=128 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=3.6181
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=128 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=3.6181
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=128 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=3.4366
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=128 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=3.4366
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=128 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=3.6924
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=128 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=3.6924
+    bench335_integration_test.go:403: max consumer="post statistics" active=128 writing=128 total=129 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=128 writing=128 total=129 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=blocked-hot baseMiB=3.34 drain=104ms committed=12289/12289 checked=12289 mismatches=0 successful batches=2/2 aggregate rows=129/129
+--- PASS: TestBench335 (26.16s)
+PASS
+
+[final-B/06-blocked-tail.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=blocked-tail circle=01a235b3-32d7-7d2b-b76d-46c7f7d7ae5c topics=post_statistics_it_6fbce31fd253/post_hot_it_6fbce31fd253 groups=post_statistics_consumer_group_it_6fbce31fd253/post_hot_consumer_group_it_6fbce31fd253
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=3584 uncommitted=4097 heapMiB=3.4958
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=3584 uncommitted=4097 heapMiB=3.4958
+config file changed: /Users/losgai/codes/golang/qubar-335/configs/config.dev.yaml
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=7680 uncommitted=8193 heapMiB=3.4993
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=7680 uncommitted=8193 heapMiB=3.4993
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=11776 uncommitted=12289 heapMiB=3.5019
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=11776 uncommitted=12289 heapMiB=3.5019
+    bench335_integration_test.go:403: max consumer="post statistics" active=512 writing=512 total=1024 fetch=12290 added=12289 successful=25 persist_attempts=25 commit_attempts=25 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=512 writing=512 total=1024 fetch=12290 added=12289 successful=25 persist_attempts=25 commit_attempts=25 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=blocked-tail baseMiB=3.01 drain=408ms committed=12289/12289 checked=12289 mismatches=0 successful batches=25/25 aggregate rows=12289/12289
+--- PASS: TestBench335 (26.49s)
+PASS
+
+[final-B/07-healthy-hot.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=healthy-hot circle=01a235b3-bd53-7130-a453-4d1c37fe62cb topics=post_statistics_it_649ad3ec4009/post_hot_it_649ad3ec4009 groups=post_statistics_consumer_group_it_649ad3ec4009/post_hot_consumer_group_it_649ad3ec4009
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=0 writing=0 fetch=4098 added=4097 offset=4097 unaggregated=0 uncommitted=0 heapMiB=3.1283
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=128 writing=0 fetch=4098 added=4097 offset=3329 unaggregated=0 uncommitted=768 heapMiB=3.1283
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=0 writing=0 fetch=8194 added=8193 offset=8193 unaggregated=0 uncommitted=0 heapMiB=3.3659
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=128 writing=0 fetch=8194 added=8193 offset=7425 unaggregated=0 uncommitted=768 heapMiB=3.3659
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=0 writing=0 fetch=12290 added=12289 offset=12289 unaggregated=0 uncommitted=0 heapMiB=3.7006
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=128 writing=0 fetch=12290 added=12289 offset=11521 unaggregated=0 uncommitted=768 heapMiB=3.7006
+    bench335_integration_test.go:403: max consumer="post statistics" active=128 writing=128 total=128 fetch=12290 added=12289 successful=13 persist_attempts=13 commit_attempts=13 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=128 writing=128 total=128 fetch=12290 added=12289 successful=14 persist_attempts=14 commit_attempts=14 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=healthy-hot baseMiB=3.41 drain=519ms committed=12289/12289 checked=12289 mismatches=0 successful batches=13/14 aggregate rows=1537/1665
+--- PASS: TestBench335 (27.01s)
+PASS
+
+[final-B/08-blocked-hot.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=blocked-hot circle=01a235b4-45e4-7e0d-b37f-15aa1978708e topics=post_statistics_it_635fd5d19870/post_hot_it_635fd5d19870 groups=post_statistics_consumer_group_it_635fd5d19870/post_hot_consumer_group_it_635fd5d19870
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=128 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=3.4205
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=128 writing=1 fetch=4098 added=4097 offset=-1 unaggregated=0 uncommitted=4097 heapMiB=3.4205
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=128 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=3.2984
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=128 writing=1 fetch=8194 added=8193 offset=-1 unaggregated=0 uncommitted=8193 heapMiB=3.2984
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=128 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=3.6847
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=128 writing=1 fetch=12290 added=12289 offset=-1 unaggregated=0 uncommitted=12289 heapMiB=3.6847
+    bench335_integration_test.go:403: max consumer="post statistics" active=128 writing=128 total=129 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=128 writing=128 total=129 fetch=12290 added=12289 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=blocked-hot baseMiB=3.08 drain=107ms committed=12289/12289 checked=12289 mismatches=0 successful batches=2/2 aggregate rows=129/129
+--- PASS: TestBench335 (25.97s)
+PASS
+
+[final-B/09-blocked-tail.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=blocked-tail circle=01a235b4-ccc6-7b2f-8b37-9a61d09ab7da topics=post_statistics_it_64d1193f8117/post_hot_it_64d1193f8117 groups=post_statistics_consumer_group_it_64d1193f8117/post_hot_consumer_group_it_64d1193f8117
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=3584 uncommitted=4097 heapMiB=3.4984
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=3584 uncommitted=4097 heapMiB=3.4984
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=7680 uncommitted=8193 heapMiB=3.5030
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=7680 uncommitted=8193 heapMiB=3.5030
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=11776 uncommitted=12289 heapMiB=3.5067
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=11776 uncommitted=12289 heapMiB=3.5067
+    bench335_integration_test.go:403: max consumer="post statistics" active=512 writing=512 total=1024 fetch=12290 added=12289 successful=25 persist_attempts=25 commit_attempts=25 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=512 writing=512 total=1024 fetch=12290 added=12289 successful=25 persist_attempts=25 commit_attempts=25 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=blocked-tail baseMiB=3.38 drain=307ms committed=12289/12289 checked=12289 mismatches=0 successful batches=25/25 aggregate rows=12289/12289
+--- PASS: TestBench335 (25.14s)
+PASS
+
+[final-B/10-tail48.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=tail48 circle=01a235b5-5214-7c9e-b796-f2ff17e5b3d2 topics=post_statistics_it_23c5eb71a345/post_hot_it_23c5eb71a345 groups=post_statistics_consumer_group_it_23c5eb71a345/post_hot_consumer_group_it_23c5eb71a345
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=3584 uncommitted=4097 heapMiB=4.1856
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=3584 uncommitted=4097 heapMiB=4.1856
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=7680 uncommitted=8193 heapMiB=4.1970
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=7680 uncommitted=8193 heapMiB=4.1970
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=11776 uncommitted=12289 heapMiB=4.2014
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=11776 uncommitted=12289 heapMiB=4.2014
+    bench335_integration_test.go:244: sample elapsed=32s consumer="post statistics" sent=16385 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=15872 uncommitted=16385 heapMiB=4.2695
+    bench335_integration_test.go:244: sample elapsed=32s consumer="post hot" sent=16385 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=15872 uncommitted=16385 heapMiB=4.2695
+    bench335_integration_test.go:244: sample elapsed=40s consumer="post statistics" sent=20481 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=19968 uncommitted=20481 heapMiB=4.2066
+    bench335_integration_test.go:244: sample elapsed=40s consumer="post hot" sent=20481 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=19968 uncommitted=20481 heapMiB=4.2066
+    bench335_integration_test.go:244: sample elapsed=48s consumer="post statistics" sent=24577 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=24064 uncommitted=24577 heapMiB=4.2718
+    bench335_integration_test.go:244: sample elapsed=48s consumer="post hot" sent=24577 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=24064 uncommitted=24577 heapMiB=4.2718
+    bench335_integration_test.go:372: late_growth_MiB=0.0704 at24=4.2014 late_peak=4.2718
+    bench335_integration_test.go:403: max consumer="post statistics" active=512 writing=512 total=1024 fetch=24578 added=24577 successful=49 persist_attempts=49 commit_attempts=49 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=512 writing=512 total=1024 fetch=24578 added=24577 successful=49 persist_attempts=49 commit_attempts=49 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=tail48 baseMiB=3.89 drain=843ms committed=24577/24577 checked=24577 mismatches=0 successful batches=49/49 aggregate rows=24577/24577
+--- PASS: TestBench335 (50.35s)
+PASS
+
+[final-B/11-tail48.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=tail48 circle=01a235b6-38fe-7ad5-83dd-ada3f0409ece topics=post_statistics_it_a7753b44cde1/post_hot_it_a7753b44cde1 groups=post_statistics_consumer_group_it_a7753b44cde1/post_hot_consumer_group_it_a7753b44cde1
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=3584 uncommitted=4097 heapMiB=4.2857
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=3584 uncommitted=4097 heapMiB=4.2857
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=7680 uncommitted=8193 heapMiB=4.2272
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=7680 uncommitted=8193 heapMiB=4.2272
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=11776 uncommitted=12289 heapMiB=4.2634
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=11776 uncommitted=12289 heapMiB=4.2634
+    bench335_integration_test.go:244: sample elapsed=32s consumer="post statistics" sent=16385 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=15872 uncommitted=16385 heapMiB=4.2648
+    bench335_integration_test.go:244: sample elapsed=32s consumer="post hot" sent=16385 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=15872 uncommitted=16385 heapMiB=4.2648
+    bench335_integration_test.go:244: sample elapsed=40s consumer="post statistics" sent=20481 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=19968 uncommitted=20481 heapMiB=4.2675
+    bench335_integration_test.go:244: sample elapsed=40s consumer="post hot" sent=20481 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=19968 uncommitted=20481 heapMiB=4.2675
+    bench335_integration_test.go:244: sample elapsed=48s consumer="post statistics" sent=24577 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=24064 uncommitted=24577 heapMiB=4.2064
+    bench335_integration_test.go:244: sample elapsed=48s consumer="post hot" sent=24577 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=24064 uncommitted=24577 heapMiB=4.2064
+    bench335_integration_test.go:372: late_growth_MiB=0.0040 at24=4.2634 late_peak=4.2675
+    bench335_integration_test.go:403: max consumer="post statistics" active=512 writing=512 total=1024 fetch=24578 added=24577 successful=49 persist_attempts=49 commit_attempts=49 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=512 writing=512 total=1024 fetch=24578 added=24577 successful=49 persist_attempts=49 commit_attempts=49 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=tail48 baseMiB=4.00 drain=612ms committed=24577/24577 checked=24577 mismatches=0 successful batches=49/49 aggregate rows=24577/24577
+--- PASS: TestBench335 (50.26s)
+PASS
+
+[final-B/12-tail48.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=tail48 circle=01a235b7-1fa0-7e11-afef-c61d6ff53aa4 topics=post_statistics_it_5eff8bdc435f/post_hot_it_5eff8bdc435f groups=post_statistics_consumer_group_it_5eff8bdc435f/post_hot_consumer_group_it_5eff8bdc435f
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post statistics" sent=4097 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=3584 uncommitted=4097 heapMiB=4.3206
+    bench335_integration_test.go:244: sample elapsed=8s consumer="post hot" sent=4097 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=3584 uncommitted=4097 heapMiB=4.3206
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post statistics" sent=8193 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=7680 uncommitted=8193 heapMiB=4.2624
+    bench335_integration_test.go:244: sample elapsed=16s consumer="post hot" sent=8193 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=7680 uncommitted=8193 heapMiB=4.2624
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post statistics" sent=12289 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=11776 uncommitted=12289 heapMiB=4.2682
+    bench335_integration_test.go:244: sample elapsed=24s consumer="post hot" sent=12289 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=11776 uncommitted=12289 heapMiB=4.2682
+    bench335_integration_test.go:244: sample elapsed=32s consumer="post statistics" sent=16385 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=15872 uncommitted=16385 heapMiB=4.2074
+    bench335_integration_test.go:244: sample elapsed=32s consumer="post hot" sent=16385 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=15872 uncommitted=16385 heapMiB=4.2074
+    bench335_integration_test.go:244: sample elapsed=40s consumer="post statistics" sent=20481 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=19968 uncommitted=20481 heapMiB=4.2734
+    bench335_integration_test.go:244: sample elapsed=40s consumer="post hot" sent=20481 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=19968 uncommitted=20481 heapMiB=4.2734
+    bench335_integration_test.go:244: sample elapsed=48s consumer="post statistics" sent=24577 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=24064 uncommitted=24577 heapMiB=4.1495
+    bench335_integration_test.go:244: sample elapsed=48s consumer="post hot" sent=24577 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=24064 uncommitted=24577 heapMiB=4.1495
+    bench335_integration_test.go:372: late_growth_MiB=0.0052 at24=4.2682 late_peak=4.2734
+    bench335_integration_test.go:403: max consumer="post statistics" active=512 writing=512 total=1024 fetch=24578 added=24577 successful=49 persist_attempts=49 commit_attempts=49 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=512 writing=512 total=1024 fetch=24578 added=24577 successful=49 persist_attempts=49 commit_attempts=49 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=tail48 baseMiB=3.91 drain=609ms committed=24577/24577 checked=24577 mismatches=0 successful batches=49/49 aggregate rows=24577/24577
+--- PASS: TestBench335 (51.17s)
+PASS
+
+[final-B/13-full.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=full circle=01a235b8-0a7b-776e-a5b8-358cdd0ebf1d topics=post_statistics_it_2c8702bc8b73/post_hot_it_2c8702bc8b73 groups=post_statistics_consumer_group_it_2c8702bc8b73/post_hot_consumer_group_it_2c8702bc8b73
+    bench335_integration_test.go:244: sample elapsed=0s consumer="post statistics" sent=1025 active=512 writing=512 fetch=1024 added=1024 offset=-1 unaggregated=1 uncommitted=1025 heapMiB=3.0970
+    bench335_integration_test.go:244: sample elapsed=0s consumer="post hot" sent=1025 active=512 writing=512 fetch=1024 added=1024 offset=-1 unaggregated=1 uncommitted=1025 heapMiB=3.0970
+    bench335_integration_test.go:403: max consumer="post statistics" active=512 writing=512 total=1024 fetch=1026 added=1025 successful=3 persist_attempts=3 commit_attempts=3 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=512 writing=512 total=1024 fetch=1026 added=1025 successful=3 persist_attempts=3 commit_attempts=3 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=full baseMiB=2.95 drain=9.665s committed=1025/1025 checked=1025 mismatches=0 successful batches=3/3 aggregate rows=1025/1025
+--- PASS: TestBench335 (10.38s)
+PASS
+
+[final-B/14-rollback.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=rollback circle=01a235b8-5291-7bea-8245-fc0c1c14819a topics=post_statistics_it_6d66419031da/post_hot_it_6d66419031da groups=post_statistics_consumer_group_it_6d66419031da/post_hot_consumer_group_it_6d66419031da
+persist consumer="post statistics" attempt=1 distinct=1 at=2026-12-02T15:46:43.361829+08:00
+    bench335_integration_test.go:314: fault=rollback anchor_views=0 broker_offset=-1
+2026-12-02T15:46:43.380+0800	ERROR	post statistics persist failed (offsets retained): ERROR: division by zero (SQLSTATE 22012)
+persist consumer="post hot" attempt=1 distinct=3 at=2026-12-02T15:46:43.451018+08:00
+commit consumer="post hot" attempt=1 partition=0 next_offset=3 at=2026-12-02T15:46:43.464027+08:00
+persist consumer="post statistics" attempt=2 distinct=1 at=2026-12-02T15:46:44.380951+08:00
+commit consumer="post statistics" attempt=1 partition=0 next_offset=1 at=2026-12-02T15:46:44.390415+08:00
+persist consumer="post statistics" attempt=3 distinct=2 at=2026-12-02T15:46:45.36235+08:00
+commit consumer="post statistics" attempt=2 partition=0 next_offset=3 at=2026-12-02T15:46:45.368989+08:00
+    bench335_integration_test.go:403: max consumer="post statistics" active=2 writing=2 total=3 fetch=4 added=3 successful=2 persist_attempts=3 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=3 writing=3 total=3 fetch=4 added=3 successful=1 persist_attempts=1 commit_attempts=1 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=rollback baseMiB=2.17 drain=2.066s committed=3/3 checked=3 mismatches=0 successful batches=2/1 aggregate rows=3/3
+--- PASS: TestBench335 (3.75s)
+PASS
+
+[final-B/15-offset.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=offset circle=01a235b8-7d15-756e-b812-2c06bb191afd topics=post_statistics_it_966be332c686/post_hot_it_966be332c686 groups=post_statistics_consumer_group_it_966be332c686/post_hot_consumer_group_it_966be332c686
+persist consumer="post hot" attempt=1 distinct=1 at=2026-12-02T15:46:54.207415+08:00
+commit consumer="post hot" attempt=1 partition=0 next_offset=1 at=2026-12-02T15:46:54.221423+08:00
+persist consumer="post statistics" attempt=1 distinct=1 at=2026-12-02T15:46:54.254889+08:00
+commit consumer="post statistics" attempt=1 partition=0 next_offset=1 at=2026-12-02T15:46:54.259986+08:00
+    bench335_integration_test.go:314: fault=offset anchor_views=1 broker_offset=-1
+2026-12-02T15:46:54.265+0800	ERROR	post statistics commit failed (offsets retained): 注入一次 broker 提交错误
+commit consumer="post statistics" attempt=2 partition=0 next_offset=1 at=2026-12-02T15:46:55.266674+08:00
+persist consumer="post hot" attempt=2 distinct=2 at=2026-12-02T15:46:56.208475+08:00
+commit consumer="post hot" attempt=2 partition=0 next_offset=3 at=2026-12-02T15:46:56.219727+08:00
+persist consumer="post statistics" attempt=2 distinct=2 at=2026-12-02T15:46:56.256005+08:00
+commit consumer="post statistics" attempt=3 partition=0 next_offset=3 at=2026-12-02T15:46:56.262228+08:00
+    bench335_integration_test.go:403: max consumer="post statistics" active=2 writing=2 total=3 fetch=4 added=3 successful=2 persist_attempts=2 commit_attempts=3 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=2 writing=2 total=2 fetch=4 added=3 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=offset baseMiB=2.16 drain=2.058s committed=3/3 checked=3 mismatches=0 successful batches=2/2 aggregate rows=3/3
+--- PASS: TestBench335 (3.74s)
+PASS
+
+[final-B/16-stop.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=stop circle=01a235b8-a7b8-7e34-9f91-856c52972918 topics=post_statistics_it_bea3cb0225ed/post_hot_it_bea3cb0225ed groups=post_statistics_consumer_group_it_bea3cb0225ed/post_hot_consumer_group_it_bea3cb0225ed
+    bench335_integration_test.go:244: sample elapsed=0s consumer="post statistics" sent=514 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=1 uncommitted=514 heapMiB=3.0127
+    bench335_integration_test.go:244: sample elapsed=0s consumer="post hot" sent=514 active=512 writing=1 fetch=513 added=513 offset=-1 unaggregated=1 uncommitted=514 heapMiB=3.0127
+    bench335_integration_test.go:280: stop read loops exited with locks held; both writers drained in 37.871291ms
+    bench335_integration_test.go:403: max consumer="post statistics" active=512 writing=512 total=513 fetch=513 added=513 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:403: max consumer="post hot" active=512 writing=512 total=513 fetch=513 added=513 successful=2 persist_attempts=2 commit_attempts=2 heap_peak_bytes=0
+    bench335_integration_test.go:420: done mode=stop baseMiB=2.69 drain=39ms committed=513/513 checked=514 mismatches=0 successful batches=2/2 aggregate rows=513/513
+--- PASS: TestBench335 (2.60s)
+PASS
+
+[final-cal/01-calibrate.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=calibrate circle=01a235b0-1d4a-7098-b9c7-0b35cf1f7264 topics=post_statistics_it_635200ba068e/post_hot_it_635200ba068e groups=post_statistics_consumer_group_it_635200ba068e/post_hot_consumer_group_it_635200ba068e
+batch consumer="post hot" at=2026-12-02T15:37:44.236653+08:00 distinct=2048 tx_us=50554 heap_peak_bytes=9567024 next_offset=2048
+batch consumer="post hot" at=2026-12-02T15:37:44.292202+08:00 distinct=2048 tx_us=36349 heap_peak_bytes=8053520 next_offset=4096
+batch consumer="post hot" at=2026-12-02T15:37:44.351296+08:00 distinct=2048 tx_us=42038 heap_peak_bytes=9565552 next_offset=6144
+batch consumer="post statistics" at=2026-12-02T15:37:44.368386+08:00 distinct=2048 tx_us=242549 heap_peak_bytes=9567024 next_offset=2048
+batch consumer="post statistics" at=2026-12-02T15:37:44.51076+08:00 distinct=2048 tx_us=140183 heap_peak_bytes=8411112 next_offset=4096
+batch consumer="post statistics" at=2026-12-02T15:37:44.655599+08:00 distinct=2048 tx_us=142809 heap_peak_bytes=9891064 next_offset=6144
+    bench335_integration_test.go:403: max consumer="post statistics" active=2048 writing=2048 total=4096 fetch=6145 added=6144 successful=3 persist_attempts=3 commit_attempts=3 heap_peak_bytes=9891064
+    bench335_integration_test.go:403: max consumer="post hot" active=2048 writing=2048 total=4096 fetch=6145 added=6144 successful=3 persist_attempts=3 commit_attempts=3 heap_peak_bytes=9891064
+    bench335_integration_test.go:420: done mode=calibrate baseMiB=2.39 drain=517ms committed=6144/6144 checked=6144 mismatches=0 successful batches=3/3 aggregate rows=6144/6144
+--- PASS: TestBench335 (0.99s)
+PASS
+
+[final-cal/02-calibrate.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=calibrate circle=01a235b0-432e-720f-9cf3-18172aa66271 topics=post_statistics_it_8168733a236d/post_hot_it_8168733a236d groups=post_statistics_consumer_group_it_8168733a236d/post_hot_consumer_group_it_8168733a236d
+batch consumer="post hot" at=2026-12-02T15:37:53.870984+08:00 distinct=4096 tx_us=39844 heap_peak_bytes=15425560 next_offset=4096
+batch consumer="post hot" at=2026-12-02T15:37:53.925367+08:00 distinct=4096 tx_us=41384 heap_peak_bytes=15065224 next_offset=8192
+batch consumer="post hot" at=2026-12-02T15:37:53.969723+08:00 distinct=4096 tx_us=31391 heap_peak_bytes=14902880 next_offset=12288
+batch consumer="post statistics" at=2026-12-02T15:37:54.180853+08:00 distinct=4096 tx_us=366934 heap_peak_bytes=15425560 next_offset=4096
+batch consumer="post statistics" at=2026-12-02T15:37:54.523692+08:00 distinct=4096 tx_us=338792 heap_peak_bytes=13866152 next_offset=8192
+batch consumer="post statistics" at=2026-12-02T15:37:54.850586+08:00 distinct=4096 tx_us=323950 heap_peak_bytes=13748224 next_offset=12288
+    bench335_integration_test.go:403: max consumer="post statistics" active=4096 writing=4096 total=8192 fetch=12289 added=12288 successful=3 persist_attempts=3 commit_attempts=3 heap_peak_bytes=15425560
+    bench335_integration_test.go:403: max consumer="post hot" active=4096 writing=4096 total=8192 fetch=12289 added=12288 successful=3 persist_attempts=3 commit_attempts=3 heap_peak_bytes=15425560
+    bench335_integration_test.go:420: done mode=calibrate baseMiB=2.74 drain=1.016s committed=12288/12288 checked=12288 mismatches=0 successful batches=3/3 aggregate rows=12288/12288
+--- PASS: TestBench335 (1.47s)
+PASS
+
+[final-cal/03-calibrate.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:79: fixture mode=calibrate circle=01a235b0-6971-7e6b-83da-4eeaffe43c8d topics=post_statistics_it_06c0be6dbd90/post_hot_it_06c0be6dbd90 groups=post_statistics_consumer_group_it_06c0be6dbd90/post_hot_consumer_group_it_06c0be6dbd90
+batch consumer="post hot" at=2026-12-02T15:38:03.844382+08:00 distinct=8192 tx_us=66511 heap_peak_bytes=23203352 next_offset=8192
+batch consumer="post hot" at=2026-12-02T15:38:03.922392+08:00 distinct=8192 tx_us=57357 heap_peak_bytes=21377152 next_offset=16384
+batch consumer="post hot" at=2026-12-02T15:38:04.007765+08:00 distinct=8192 tx_us=64431 heap_peak_bytes=18871704 next_offset=24576
+batch consumer="post statistics" at=2026-12-02T15:38:05.022255+08:00 distinct=8192 tx_us=1275326 heap_peak_bytes=23203352 next_offset=8192
+batch consumer="post statistics" at=2026-12-02T15:38:06.26723+08:00 distinct=8192 tx_us=1236398 heap_peak_bytes=19346112 next_offset=16384
+batch consumer="post statistics" at=2026-12-02T15:38:07.513866+08:00 distinct=8192 tx_us=1238837 heap_peak_bytes=19938880 next_offset=24576
+    bench335_integration_test.go:403: max consumer="post statistics" active=8192 writing=8192 total=16384 fetch=24577 added=24576 successful=3 persist_attempts=3 commit_attempts=3 heap_peak_bytes=23203352
+    bench335_integration_test.go:403: max consumer="post hot" active=8192 writing=8192 total=16384 fetch=24577 added=24576 successful=3 persist_attempts=3 commit_attempts=3 heap_peak_bytes=23203352
+    bench335_integration_test.go:420: done mode=calibrate baseMiB=3.39 drain=3.74s committed=24576/24576 checked=24576 mismatches=0 successful batches=3/3 aggregate rows=24576/24576
+--- PASS: TestBench335 (4.44s)
+PASS
+
+[long-A.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:80: fixture mode=long circle=01a235a8-2766-7055-ac56-96c680c8eb27 topics=post_statistics_it_f71c1c2335e1/post_hot_it_f71c1c2335e1 groups=post_statistics_consumer_group_it_f71c1c2335e1/post_hot_consumer_group_it_f71c1c2335e1
+batch consumer="post hot" at=2026-12-02T15:42:02.440557+08:00 distinct=3000 tx_us=73715 heap_peak_bytes=7788312 next_offset=399360
+    bench335_integration_test.go:245: sample elapsed=15m0s consumer="post statistics" sent=460800 active=0 writing=3000 fetch=460801 added=460800 offset=-1 unaggregated=0 uncommitted=460800 heapMiB=3.8093
+    bench335_integration_test.go:245: sample elapsed=15m0s consumer="post hot" sent=460800 active=3000 writing=0 fetch=460801 added=460800 offset=399360 unaggregated=0 uncommitted=61440 heapMiB=3.8093
+batch consumer="post statistics" at=2026-12-02T15:44:02.41329+08:00 distinct=3000 tx_us=69568 heap_peak_bytes=8344984 next_offset=460800
+batch consumer="post hot" at=2026-12-02T15:55:02.418533+08:00 distinct=3000 tx_us=61824 heap_peak_bytes=11397672 next_offset=798720
+    bench335_integration_test.go:245: sample elapsed=30m0s consumer="post statistics" sent=921600 active=0 writing=3000 fetch=921601 added=921600 offset=460800 unaggregated=0 uncommitted=460800 heapMiB=4.5657
+    bench335_integration_test.go:245: sample elapsed=30m0s consumer="post hot" sent=921600 active=3000 writing=0 fetch=921601 added=921600 offset=798720 unaggregated=0 uncommitted=122880 heapMiB=4.5657
+batch consumer="post statistics" at=2026-12-02T15:59:02.399962+08:00 distinct=3000 tx_us=58908 heap_peak_bytes=11397672 next_offset=921600
+batch consumer="post hot" at=2026-12-02T16:08:02.40346+08:00 distinct=3000 tx_us=48270 heap_peak_bytes=10885616 next_offset=1198080
+    bench335_integration_test.go:245: sample elapsed=45m0s consumer="post statistics" sent=1382400 active=0 writing=3000 fetch=1382401 added=1382400 offset=921600 unaggregated=0 uncommitted=460800 heapMiB=4.2915
+    bench335_integration_test.go:245: sample elapsed=45m0s consumer="post hot" sent=1382400 active=3000 writing=0 fetch=1382401 added=1382400 offset=1198080 unaggregated=0 uncommitted=184320 heapMiB=4.2915
+batch consumer="post statistics" at=2026-12-02T16:14:02.403711+08:00 distinct=3000 tx_us=60568 heap_peak_bytes=10885616 next_offset=1382400
+batch consumer="post hot" at=2026-12-02T16:21:02.412552+08:00 distinct=3000 tx_us=54175 heap_peak_bytes=9938160 next_offset=1597440
+    bench335_integration_test.go:245: sample elapsed=1h0m0s consumer="post statistics" sent=1843200 active=0 writing=3000 fetch=1843201 added=1843200 offset=1382400 unaggregated=0 uncommitted=460800 heapMiB=5.1836
+    bench335_integration_test.go:245: sample elapsed=1h0m0s consumer="post hot" sent=1843200 active=3000 writing=0 fetch=1843201 added=1843200 offset=1597440 unaggregated=0 uncommitted=245760 heapMiB=5.1836
+batch consumer="post statistics" at=2026-12-02T16:29:02.410577+08:00 distinct=3000 tx_us=66381 heap_peak_bytes=9938160 next_offset=1843200
+batch consumer="post hot" at=2026-12-02T16:34:02.419949+08:00 distinct=3000 tx_us=57200 heap_peak_bytes=9700560 next_offset=1858560
+batch consumer="post statistics" at=2026-12-02T16:44:02.39639+08:00 distinct=3000 tx_us=49844 heap_peak_bytes=9700560 next_offset=1858560
+    bench335_integration_test.go:402: max consumer="post statistics" active=3000 writing=3000 total=3256 fetch=1858561 added=1858560 successful=5 persist_attempts=5 commit_attempts=5 heap_peak_bytes=11397672
+    bench335_integration_test.go:402: max consumer="post hot" active=3000 writing=3000 total=3256 fetch=1858561 added=1858560 successful=5 persist_attempts=5 commit_attempts=5 heap_peak_bytes=11397672
+    bench335_integration_test.go:419: done mode=long baseMiB=2.24 drain=14m30.15s committed=1858560/1858560 checked=3000 mismatches=0 successful batches=5/5 aggregate rows=15000/15000
+--- PASS: TestBench335 (4500.45s)
+PASS
+
+[long-B.log]
+=== RUN   TestBench335
+    bench335_integration_test.go:80: fixture mode=long circle=01a235a9-8090-760e-8279-eb669d8fd5e5 topics=post_statistics_it_ada39c1fe4f6/post_hot_it_ada39c1fe4f6 groups=post_statistics_consumer_group_it_ada39c1fe4f6/post_hot_consumer_group_it_ada39c1fe4f6
+batch consumer="post hot" at=2026-12-02T15:43:30.827897+08:00 distinct=3000 tx_us=59992 heap_peak_bytes=7833992 next_offset=399360
+    bench335_integration_test.go:245: sample elapsed=15m0s consumer="post statistics" sent=460800 active=0 writing=3000 fetch=460801 added=460800 offset=-1 unaggregated=0 uncommitted=460800 heapMiB=4.4386
+    bench335_integration_test.go:245: sample elapsed=15m0s consumer="post hot" sent=460800 active=3000 writing=0 fetch=460801 added=460800 offset=399360 unaggregated=0 uncommitted=61440 heapMiB=4.4386
+batch consumer="post statistics" at=2026-12-02T15:45:30.796032+08:00 distinct=3000 tx_us=51102 heap_peak_bytes=8385888 next_offset=460800
+batch consumer="post hot" at=2026-12-02T15:56:30.836419+08:00 distinct=3000 tx_us=73015 heap_peak_bytes=9527688 next_offset=798720
+    bench335_integration_test.go:245: sample elapsed=30m0s consumer="post statistics" sent=921600 active=0 writing=3000 fetch=921601 added=921600 offset=460800 unaggregated=0 uncommitted=460800 heapMiB=4.0575
+    bench335_integration_test.go:245: sample elapsed=30m0s consumer="post hot" sent=921600 active=3000 writing=0 fetch=921601 added=921600 offset=798720 unaggregated=0 uncommitted=122880 heapMiB=4.0575
+batch consumer="post statistics" at=2026-12-02T16:00:30.775267+08:00 distinct=3000 tx_us=29795 heap_peak_bytes=9527688 next_offset=921600
+batch consumer="post hot" at=2026-12-02T16:09:30.833589+08:00 distinct=3000 tx_us=67018 heap_peak_bytes=11176752 next_offset=1198080
+    bench335_integration_test.go:245: sample elapsed=45m0s consumer="post statistics" sent=1382400 active=0 writing=3000 fetch=1382401 added=1382400 offset=921600 unaggregated=0 uncommitted=460800 heapMiB=4.5653
+    bench335_integration_test.go:245: sample elapsed=45m0s consumer="post hot" sent=1382400 active=3000 writing=0 fetch=1382401 added=1382400 offset=1198080 unaggregated=0 uncommitted=184320 heapMiB=4.5653
+batch consumer="post statistics" at=2026-12-02T16:15:30.805453+08:00 distinct=3000 tx_us=57852 heap_peak_bytes=11176752 next_offset=1382400
+batch consumer="post hot" at=2026-12-02T16:22:30.821088+08:00 distinct=3000 tx_us=50880 heap_peak_bytes=9494192 next_offset=1597440
+    bench335_integration_test.go:245: sample elapsed=1h0m0s consumer="post statistics" sent=1843200 active=0 writing=3000 fetch=1843201 added=1843200 offset=1382400 unaggregated=0 uncommitted=460800 heapMiB=3.7713
+    bench335_integration_test.go:245: sample elapsed=1h0m0s consumer="post hot" sent=1843200 active=3000 writing=0 fetch=1843201 added=1843200 offset=1597440 unaggregated=0 uncommitted=245760 heapMiB=3.7713
+batch consumer="post statistics" at=2026-12-02T16:30:30.799+08:00 distinct=3000 tx_us=49205 heap_peak_bytes=9494192 next_offset=1843200
+batch consumer="post hot" at=2026-12-02T16:35:30.826154+08:00 distinct=3000 tx_us=59988 heap_peak_bytes=10327800 next_offset=1858560
+batch consumer="post statistics" at=2026-12-02T16:45:30.806537+08:00 distinct=3000 tx_us=57665 heap_peak_bytes=10327800 next_offset=1858560
+    bench335_integration_test.go:402: max consumer="post statistics" active=3000 writing=3000 total=3256 fetch=1858561 added=1858560 successful=5 persist_attempts=5 commit_attempts=5 heap_peak_bytes=11176752
+    bench335_integration_test.go:402: max consumer="post hot" active=3000 writing=3000 total=3256 fetch=1858561 added=1858560 successful=5 persist_attempts=5 commit_attempts=5 heap_peak_bytes=11176752
+    bench335_integration_test.go:419: done mode=long baseMiB=2.26 drain=14m30.118s committed=1858560/1858560 checked=3000 mismatches=0 successful batches=5/5 aggregate rows=15000/15000
+--- PASS: TestBench335 (4500.47s)
+PASS
+
+[隔离栈独立查询 rpk group describe；仅在提交变化或首次到达生产末端时采样]
+时刻  消费组  分区  已提交的下一条  broker 末端  lag
+2026-12-02T16:29:31+08:00 post_hot_consumer_group_it_ada39c1fe4f6 0 1597440 1813248 215808
+2026-12-02T16:29:31+08:00 post_hot_consumer_group_it_f71c1c2335e1 0 1597440 1858560 261120
+2026-12-02T16:29:31+08:00 post_statistics_consumer_group_it_ada39c1fe4f6 0 1382400 1813248 430848
+2026-12-02T16:29:31+08:00 post_statistics_consumer_group_it_f71c1c2335e1 0 1843200 1858560 15360
+2026-12-02T16:30:31+08:00 post_statistics_consumer_group_it_ada39c1fe4f6 0 1843200 1843456 256
+2026-12-02T16:31:00+08:00 post_hot_consumer_group_it_ada39c1fe4f6 0 1597440 1858560 261120
+2026-12-02T16:31:00+08:00 post_statistics_consumer_group_it_ada39c1fe4f6 0 1843200 1858560 15360
+2026-12-02T16:34:03+08:00 post_hot_consumer_group_it_f71c1c2335e1 0 1858560 1858560 0
+2026-12-02T16:35:32+08:00 post_hot_consumer_group_it_ada39c1fe4f6 0 1858560 1858560 0
+2026-12-02T16:44:02+08:00 post_statistics_consumer_group_it_f71c1c2335e1 0 1858560 1858560 0
+2026-12-02T16:45:31+08:00 post_statistics_consumer_group_it_ada39c1fe4f6 0 1858560 1858560 0
