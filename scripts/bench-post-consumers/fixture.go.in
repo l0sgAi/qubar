@@ -1,0 +1,421 @@
+//go:build integration
+
+package redpanda_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"github.com/google/uuid"
+	"github.com/segmentio/kafka-go"
+	"interestBar/pkg/conf"
+	red "interestBar/pkg/server/storage/redis"
+	rp "interestBar/pkg/server/storage/redpanda"
+	domain "interestBar/pkg/shared/domain"
+	"interestBar/pkg/shared/testkit"
+	"os"
+	"runtime"
+	"strconv"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// 断言失败时保留本轮 PG/Redis 数据。运行日志记录精确的 circle、topic 和消费组。
+type keepFailed struct{ *testing.T }
+
+func (t keepFailed) Cleanup(f func()) {
+	t.T.Cleanup(func() {
+		if !t.Failed() {
+			f()
+		}
+	})
+}
+
+func TestBench335(t *testing.T) {
+	mode := os.Getenv("SCENE335")
+	blocks := 48
+	const width = 256
+	k, _ := strconv.Atoi(os.Getenv("QUBAR_REDPANDA_POST_BATCH_MAX_POSTS"))
+	switch mode {
+	case "healthy-hot", "blocked-hot", "blocked-tail", "stop", "rollback", "offset":
+	case "tail48":
+		blocks = 96
+	case "full", "calibrate":
+		if k < 1 || k%width != 0 {
+			t.Fatal("K must be a positive multiple of width")
+		}
+	case "long":
+		blocks = 7260
+	default:
+		t.Fatal("unknown scene")
+	}
+	total := blocks*width + 1
+	posts := total
+	switch mode {
+	case "long":
+		posts = 3000
+		total = blocks * width
+	case "full":
+		posts = 2*k + 1
+		total = posts
+	case "calibrate":
+		posts = 3 * k
+		total = posts
+	case "stop":
+		posts = k + 2
+		total = k + 1 // 剩余一条留在 broker
+	case "rollback", "offset":
+		posts = 3
+		total = 3
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Minute)
+	defer cancel()
+	db := testkit.PG(t)
+	testkit.Redis(t)
+	brokers := testkit.Redpanda(t)
+	cfg := conf.Config.Redpanda
+	circle, user := domain.NewID(), domain.NewID()
+	t.Logf("fixture mode=%s circle=%s topics=%s/%s groups=%s/%s", mode, circle, cfg.PostTopic, cfg.PostHotTopic, cfg.PostConsumerGroup, cfg.PostHotConsumerGroup)
+	ids := make([]uuid.UUID, posts)
+	for i := range ids {
+		ids[i] = domain.NewID()
+	}
+	testkit.CleanupRows(keepFailed{t}, "domains.post", "circle_id", circle)
+	for i := 0; i < len(ids); i += 512 {
+		chunk := ids[i:min(i+512, len(ids))]
+		vals := make([]any, len(chunk))
+		for j, id := range chunk {
+			vals[j] = id
+		}
+		testkit.CleanupRows(keepFailed{t}, "domains.post_stats", "post_id", vals...)
+		b, e := json.Marshal(chunk)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = db.Exec("INSERT INTO domains.post (id,circle_id,user_id) SELECT value::uuid,?,? FROM jsonb_array_elements_text(?::jsonb)", circle, user, string(b)).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+	if e := db.Exec("INSERT INTO domains.post_stats(post_id) VALUES (?)", ids[0]).Error; e != nil {
+		t.Fatal(e)
+	}
+	testkit.CleanupKeys(keepFailed{t}, red.GetCircleHotKey(circle))
+	client := kafka.Client{Addr: kafka.TCP(brokers...), Timeout: 3 * time.Second}
+	writer := kafka.Writer{Addr: kafka.TCP(brokers...), RequiredAcks: kafka.RequireAll, BatchSize: width, BatchTimeout: time.Millisecond}
+	defer writer.Close()
+	offset := func(topic, group string) int64 {
+		resp, e := client.OffsetFetch(ctx, &kafka.OffsetFetchRequest{GroupID: group, Topics: map[string][]int{topic: {0}}})
+		if e != nil || resp.Error != nil || len(resp.Topics[topic]) != 1 {
+			return -2
+		}
+		part := resp.Topics[topic][0]
+		if part.Error != nil {
+			return -2
+		}
+		return part.CommittedOffset
+	}
+	send := func(chunk []uuid.UUID, anchor bool) {
+		for _, topic := range []string{cfg.PostTopic, cfg.PostHotTopic} {
+			msgs := make([]kafka.Message, len(chunk))
+			for i, id := range chunk {
+				var event any = rp.PostHotMessage{PostID: id, Delta: 1}
+				if topic == cfg.PostTopic {
+					event = rp.PostStatisticsMessage{Type: rp.StatisticsTypePostView, PostID: id, Value: 1}
+				}
+				b, e := json.Marshal(event)
+				if e != nil {
+					t.Fatal(e)
+				}
+				if anchor {
+					b = append(b, bytes.Repeat([]byte(" "), 12000)...)
+				}
+				msgs[i] = kafka.Message{Topic: topic, Value: b}
+			}
+			if e := writer.WriteMessages(ctx, msgs...); e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
+	wait := func(name string, maxWait time.Duration, f func() bool) {
+		until := time.Now().Add(maxWait)
+		for !f() {
+			if time.Now().After(until) {
+				t.Fatalf("timeout: %s", name)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	if err := rp.StartPostStatisticsConsumer(); err != nil {
+		t.Fatal(err)
+	}
+	if err := rp.StartPostHotConsumer(); err != nil {
+		t.Fatal(err)
+	}
+	st, hot := rp.Stats335, rp.Hot335
+	defer rp.StopBatchConsumersGlobal()
+	blocked := mode == "blocked-hot" || mode == "blocked-tail" || mode == "tail48" || mode == "full" || mode == "stop"
+	var unlock func()
+	if blocked {
+		tx := db.Begin()
+		if tx.Error != nil {
+			t.Fatal(tx.Error)
+		}
+		defer tx.Rollback()
+		for _, q := range []string{"SELECT id FROM domains.post WHERE id=? FOR NO KEY UPDATE", "SELECT post_id FROM domains.post_stats WHERE post_id=? FOR NO KEY UPDATE"} {
+			var locked uuid.UUID
+			if e := tx.Raw(q, ids[0]).Row().Scan(&locked); e != nil {
+				t.Fatal(e)
+			}
+		}
+		var pid int
+		if e := tx.Raw("SELECT pg_backend_pid()").Scan(&pid).Error; e != nil {
+			t.Fatal(e)
+		}
+		unlock = func() {
+			if e := tx.Rollback().Error; e != nil {
+				t.Fatal(e)
+			}
+		}
+		if mode == "full" {
+			send(ids[:k], false)
+		} else {
+			send(ids[:1], true)
+		}
+		wait("two PG writers blocked", 25*time.Second, func() bool {
+			var n int
+			e := db.Raw("SELECT count(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))", pid).Scan(&n).Error
+			return e == nil && n == 2
+		})
+	} else if mode == "healthy-hot" {
+		send(ids[:1], true)
+		wait("anchor committed", 25*time.Second, func() bool {
+			return offset(cfg.PostTopic, cfg.PostConsumerGroup) == 1 && offset(cfg.PostHotTopic, cfg.PostHotConsumerGroup) == 1
+		})
+	}
+	heap := func() float64 {
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return float64(m.HeapAlloc) / (1024 * 1024)
+	}
+	baseHeap := heap()
+	expected := make([]int64, len(ids))
+	var peak atomic.Int64
+	if mode == "long" || mode == "calibrate" {
+		stop := make(chan struct{})
+		defer close(stop)
+		go func() {
+			ticker := time.NewTicker(5 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-stop:
+					return
+				case <-ticker.C:
+					var m runtime.MemStats
+					runtime.ReadMemStats(&m)
+					rp.Max335(&peak, int64(m.HeapAlloc))
+					rp.Max335(&st.HeapPeak, int64(m.HeapAlloc))
+					rp.Max335(&hot.HeapPeak, int64(m.HeapAlloc))
+				}
+			}
+		}()
+	}
+	assertPaused := func(n, w int) {
+		t.Helper()
+		for _, p := range []*rp.Probe335{st, hot} {
+			if p.Fetch.Load() != int64(n) || p.Added.Load() != int64(n) || p.Active.Load() != int64(k) || p.Writing.Load() != int64(w) {
+				t.Fatalf("pause %s: fetch/add/active/writing=%d/%d/%d/%d", p.Name, p.Fetch.Load(), p.Added.Load(), p.Active.Load(), p.Writing.Load())
+			}
+		}
+		if offset(cfg.PostTopic, cfg.PostConsumerGroup) != -1 || offset(cfg.PostHotTopic, cfg.PostHotConsumerGroup) != -1 {
+			t.Fatal("early commit")
+		}
+	}
+	sample := func(n int, elapsed time.Duration) float64 {
+		h := heap()
+		for _, p := range []*rp.Probe335{st, hot} {
+			topic, group := cfg.PostTopic, cfg.PostConsumerGroup
+			if p == hot {
+				topic, group = cfg.PostHotTopic, cfg.PostHotConsumerGroup
+			}
+			off := offset(topic, group)
+			t.Logf("sample elapsed=%s consumer=%q sent=%d active=%d writing=%d fetch=%d added=%d offset=%d unaggregated=%d uncommitted=%d heapMiB=%.4f", elapsed, p.Name, n, p.Active.Load(), p.Writing.Load(), p.Fetch.Load(), p.Added.Load(), off, int64(n)-p.Added.Load(), int64(n)-max(off, 0), h)
+		}
+		return h
+	}
+	drainLimit := 45 * time.Second
+	released := time.Now()
+	switch mode {
+	case "full", "stop":
+		first := 1
+		if mode == "full" {
+			first = k
+		}
+		send(ids[first:], false)
+		wait("second batch full", 25*time.Second, func() bool { return st.Active.Load() == int64(k) && hot.Active.Load() == int64(k) })
+		sample(posts, 0)
+		assertPaused(k+first, first)
+		time.Sleep(300 * time.Millisecond)
+		assertPaused(k+first, first)
+		if mode == "stop" {
+			stopped := make(chan struct{})
+			go func() { rp.StopBatchConsumersGlobal(); close(stopped) }()
+			for _, p := range []*rp.Probe335{st, hot} {
+				select {
+				case <-p.ReadDone:
+				case <-time.After(time.Second):
+					t.Fatal("reader did not exit")
+				}
+			}
+			assertPaused(k+first, first)
+			released = time.Now()
+			unlock()
+			select {
+			case <-stopped:
+			case <-time.After(drainLimit):
+				t.Fatal("stop did not drain")
+			}
+			t.Logf("stop read loops exited with locks held; both writers drained in %v", time.Since(released))
+		} else {
+			released = time.Now()
+			unlock()
+		}
+		for i := 0; i < total; i++ {
+			expected[i] = 1
+		}
+	case "rollback", "offset":
+		send(ids[:1], true)
+		select {
+		case <-st.Failed:
+		case <-time.After(25 * time.Second):
+			t.Fatal("missing fault")
+		}
+		var v int64
+		if e := db.Raw("SELECT view_count FROM domains.post_stats WHERE post_id=?", ids[0]).Scan(&v).Error; e != nil {
+			t.Fatal(e)
+		}
+		off := offset(cfg.PostTopic, cfg.PostConsumerGroup)
+		want := int64(0)
+		if mode == "offset" {
+			want = 1
+		}
+		// 在故障批仍被写协程持有时先纳入后续消息，核对两阶段的顺序。
+		send(ids[1:], true)
+		wait("later messages aggregated", 10*time.Second, func() bool { return st.Added.Load() == 3 })
+		close(st.Resume)
+		if off != -1 || v != want {
+			t.Fatalf("fault observed views=%d offset=%d", v, off)
+		}
+		for i := range expected {
+			expected[i] = 1
+		}
+		t.Logf("fault=%s anchor_views=%d broker_offset=%d", mode, v, off)
+		released = time.Now()
+	case "calibrate":
+		for i := 0; i < posts; i += width {
+			send(ids[i:i+width], false)
+		}
+		for i := range expected {
+			expected[i] = 1
+		}
+		released = time.Now()
+	default:
+		anchor := 1
+		if mode == "long" {
+			anchor = 0
+			drainLimit = 30 * time.Minute
+		} else {
+			expected[0] = 1
+		}
+		start := time.Now()
+		var h24, hLate float64
+		for n := 0; n < blocks; n++ {
+			chunk := make([]uuid.UUID, width)
+			for j := range chunk {
+				idx := n*width + j
+				switch mode {
+				case "long":
+					idx %= 3000
+				case "healthy-hot", "blocked-hot":
+					idx %= 128
+				}
+				idx += anchor
+				chunk[j] = ids[idx]
+				expected[idx]++
+			}
+			send(chunk, false)
+			elapsed := time.Duration(n+1) * 500 * time.Millisecond
+			time.Sleep(time.Until(start.Add(elapsed)))
+			if mode == "long" && (n+1)%1800 != 0 {
+				continue
+			}
+			if (n+1)%16 == 0 || mode == "long" {
+				h := sample((n+1)*width+anchor, elapsed)
+				if elapsed == 24*time.Second {
+					h24 = h
+				}
+				if elapsed > 24*time.Second {
+					hLate = max(hLate, h)
+				}
+				if k > 0 && (mode == "blocked-tail" || mode == "tail48") {
+					assertPaused(k+1, 1)
+				}
+			}
+		}
+		released = time.Now()
+		if blocked {
+			unlock()
+		}
+		if mode == "tail48" {
+			t.Logf("late_growth_MiB=%.4f at24=%.4f late_peak=%.4f", hLate-h24, h24, hLate)
+			if k > 0 && hLate-h24 > 1 {
+				t.Error("48s heap threshold exceeded")
+			}
+		}
+	}
+	wait("both committed end", drainLimit, func() bool {
+		return offset(cfg.PostTopic, cfg.PostConsumerGroup) == int64(total) && offset(cfg.PostHotTopic, cfg.PostHotConsumerGroup) == int64(total)
+	})
+	drain := time.Since(released)
+	type counts struct {
+		ID         uuid.UUID
+		Hot, Views int64
+	}
+	var got []counts
+	if e := db.Raw("SELECT p.id,p.hot,coalesce(s.view_count,0) AS views FROM domains.post p LEFT JOIN domains.post_stats s ON s.post_id=p.id WHERE p.circle_id=?", circle).Scan(&got).Error; e != nil {
+		t.Fatal(e)
+	}
+	if len(got) != len(ids) {
+		t.Fatal("missing fixture posts")
+	}
+	want := make(map[uuid.UUID]int64, len(ids))
+	for i, id := range ids {
+		want[id] = expected[i]
+	}
+	for _, r := range got {
+		if v, ok := want[r.ID]; !ok || r.Views != v || r.Hot != v {
+			t.Fatalf("mismatch id=%s got=%+v want=%d", r.ID, r, v)
+		}
+	}
+	for _, p := range []*rp.Probe335{st, hot} {
+		t.Logf("max consumer=%q active=%d writing=%d total=%d fetch=%d added=%d successful=%d persist_attempts=%d commit_attempts=%d heap_peak_bytes=%d", p.Name, p.MaxActive.Load(), p.MaxWriting.Load(), p.MaxTotal.Load(), p.Fetch.Load(), p.Added.Load(), p.Batches.Load(), p.Attempts.Load(), p.Commits.Load(), peak.Load())
+		if k > 0 && (p.MaxActive.Load() > int64(k) || p.MaxWriting.Load() > int64(k) || p.MaxTotal.Load() > 2*int64(k)) {
+			t.Error("capacity exceeded")
+		}
+		if (mode == "blocked-hot" || mode == "healthy-hot") && p.MaxActive.Load() > 128 {
+			t.Error("hot set exceeded 128")
+		}
+		if mode == "long" && p == st && p.Batches.Load() < 4 {
+			t.Error("insufficient timed flushes")
+		}
+	}
+	if mode == "rollback" && st.Attempts.Load() != st.Batches.Load()+1 {
+		t.Error("rollback retry count")
+	}
+	if mode == "offset" && (st.Commits.Load() != st.Batches.Load()+1 || st.Attempts.Load() != st.Batches.Load()) {
+		t.Error("commit-only retry count")
+	}
+	t.Logf("done mode=%s baseMiB=%.2f drain=%s committed=%d/%d checked=%d mismatches=0 successful batches=%d/%d aggregate rows=%d/%d", mode, baseHeap, drain.Round(time.Millisecond), total, total, len(got), st.Batches.Load(), hot.Batches.Load(), st.Rows.Load(), hot.Rows.Load())
+}
