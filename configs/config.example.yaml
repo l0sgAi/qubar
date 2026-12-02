@@ -108,6 +108,7 @@ redpanda:
   flush_messages: 1000 # 消费者批量刷新消息数量阈值
   post_topic: "post_statistics" # 帖子统计数据topic
   post_consumer_group: "post_statistics_consumer_group" # 帖子统计消费者组
+  post_batch_max_posts: 4096 # 帖子统计和热度各自每批最多聚合的不同帖子数
   post_flush_interval: 15 # 帖子统计刷新间隔(分钟)
   post_stats_ttl: 43 # 帖子统计Redis缓存TTL(分钟)
   like_event_topic: "like_events" # 点赞事件topic
@@ -122,7 +123,7 @@ redpanda:
   post_hot_topic: "post_hot" # 帖子热度增量topic
   post_hot_consumer_group: "post_hot_consumer_group" # 帖子热度消费者组
   post_hot_flush_interval: 13 # 帖子热度刷新间隔(分钟)
-  post_hot_flush_messages: 0 # 帖子热度批量刷新条数阈值；<=0 关闭条数触发，只按 post_hot_flush_interval flush（#130 D3）
+  post_hot_flush_messages: 0 # <=0 关闭按消息数触发，仍按刷新周期和每批不同帖子数上限刷写
   circle_hot_flush_interval: 34 # 圈子热度落库间隔(分钟)
   circle_hot_ttl: 50 # 圈子热度累加器key TTL(小时)
   post_interaction_topic: "post_interaction" # 帖子互动事件topic（CF 灌数）
