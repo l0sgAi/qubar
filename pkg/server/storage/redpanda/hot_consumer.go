@@ -23,7 +23,7 @@ type postHotRow struct {
 
 const defaultPostHotFlushMinutes = 13
 
-// postHotSpec 帖子热度：累加 postID -> ΣΔ，按「N 分钟」或「M 条」先到先 flush：
+// postHotSpec 帖子热度：累加 postID -> ΣΔ，按周期、消息数或不同帖子数上限先到先 flush：
 //   - 批量 UPDATE domains.post.hot（CDC 自动同步 ES）—— 失败整批重试，不提交 offset
 //   - fan-out：按 post.circle_id 聚合 circleID -> ΣΔ，INCR circle:hot:{circleID} 累加器
 //     （best-effort：DB 已落库后再失败不重试，避免 post.hot 重复累加）
@@ -39,6 +39,7 @@ func postHotSpec() batchConsumerSpec[PostHotMessage, postDeltaBuf] {
 		size:          postDeltaBufSize,
 		merge:         postDeltaBuf.merge,
 		persist:       persistPostHot,
+		maxEntries:    postBatchLimit(),
 		flushMessages: conf.Config.Redpanda.PostHotFlushMessages,
 	}
 }
