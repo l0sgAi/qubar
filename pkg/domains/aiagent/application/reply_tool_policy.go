@@ -38,7 +38,15 @@ func ValidReplyToolsConfig(c domain.ReplyToolsConfig, circleAgent bool) bool {
 
 // ResolveReplyPolicy 按最新授权收口。webReady 由服务端确认博查凭据和受限客户端可用后传入。
 func ResolveReplyPolicy(c conf.AiAgentReplyTools, saved domain.ReplyToolsConfig, scope ReplyScope, webReady bool) EffectivePolicy {
-	if !c.Enabled || !scope.eligible() || !ValidReplyToolsConfig(saved, scope.AgentCircleID != nil) {
+	if !scope.eligible() {
+		return EffectivePolicy{}
+	}
+	return resolveReplyToolSettings(c, saved, scope.AgentCircleID != nil, webReady)
+}
+
+// 管理端与执行端共享配置交集；执行时必须额外通过 ResolveReplyPolicy 的触发上下文检查。
+func resolveReplyToolSettings(c conf.AiAgentReplyTools, saved domain.ReplyToolsConfig, circleAgent, webReady bool) EffectivePolicy {
+	if !c.Enabled || !ValidReplyToolsConfig(saved, circleAgent) || !normalizeReplyLimits(&c) {
 		return EffectivePolicy{}
 	}
 	allowed := make(map[domain.ToolName]bool)
@@ -48,18 +56,6 @@ func ResolveReplyPolicy(c conf.AiAgentReplyTools, saved domain.ReplyToolsConfig,
 			return EffectivePolicy{}
 		}
 		allowed[name] = true
-	}
-	// 零值采用有限默认值，非法值不能扩大权限。
-	for v, ceiling := range map[*int]int{
-		&c.MaxCalls: 3, &c.MaxWebCalls: 1, &c.MaxResults: 5, &c.MaxRounds: 4, &c.TimeoutSec: 30,
-		&c.MaxQueryChars: 128, &c.MaxSummaryChars: 500, &c.MaxBodyChars: 4000, &c.MaxMaterialChars: 8000,
-	} {
-		if *v < 0 || *v > ceiling {
-			return EffectivePolicy{}
-		}
-		if *v == 0 {
-			*v = ceiling
-		}
 	}
 	if saved.Scope == "" {
 		saved.Scope = domain.ScopeCurrentCircle
@@ -85,4 +81,20 @@ func ResolveReplyPolicy(c conf.AiAgentReplyTools, saved domain.ReplyToolsConfig,
 		MaxQueryChars: c.MaxQueryChars, MaxSummaryChars: c.MaxSummaryChars, MaxBodyChars: c.MaxBodyChars,
 		MaxMaterialChars: c.MaxMaterialChars, PlatformWebDailyQuota: c.WebDailyQuota, WebFreshnessHours: h,
 	}
+}
+
+func normalizeReplyLimits(c *conf.AiAgentReplyTools) bool {
+	// 零值采用有限默认值，非法值不能扩大权限。
+	for v, ceiling := range map[*int]int{
+		&c.MaxCalls: 3, &c.MaxWebCalls: 1, &c.MaxResults: 5, &c.MaxRounds: 4, &c.TimeoutSec: 30,
+		&c.MaxQueryChars: 128, &c.MaxSummaryChars: 500, &c.MaxBodyChars: 4000, &c.MaxMaterialChars: 8000,
+	} {
+		if *v < 0 || *v > ceiling {
+			return false
+		}
+		if *v == 0 {
+			*v = ceiling
+		}
+	}
+	return true
 }

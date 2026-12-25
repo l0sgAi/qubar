@@ -34,27 +34,7 @@ func NewLLMCaller() agentapp.LLMCaller {
 
 // Generate 非流式单轮生成。
 func (l *llmEino) Generate(ctx context.Context, req agentapp.LLMRequest) (*agentapp.LLMResult, error) {
-	// #48：库里可能有本修复之前保存的 base_url，调用前再做一次静态校验（不合规 = 本次不调用）。
-	allowPrivate := conf.Config.AiAgent.AllowPrivateBaseURL
-	if req.BaseURL != "" {
-		if _, err := netguard.CheckURL(req.BaseURL, allowPrivate); err != nil {
-			return nil, fmt.Errorf("base_url rejected: %w", err)
-		}
-	}
-	httpClient := netguard.NewHTTPClient(llmTimeout(), allowPrivate)
-
-	var (
-		chatModel model.BaseChatModel
-		err       error
-	)
-	switch req.Protocol {
-	case domain.ProtocolOpenAI:
-		chatModel, err = l.newOpenAIModel(req, httpClient)
-	case domain.ProtocolAnthropic:
-		chatModel, err = l.newClaudeModel(req, httpClient)
-	default:
-		return nil, fmt.Errorf("protocol %q not implemented (supported: openai/anthropic)", req.Protocol)
-	}
+	chatModel, err := l.newModel(ctx, req, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -67,18 +47,46 @@ func (l *llmEino) Generate(ctx context.Context, req agentapp.LLMRequest) (*agent
 		return nil, err
 	}
 
+	return llmResult(resp), nil
+}
+
+func llmResult(resp *schema.Message) *agentapp.LLMResult {
 	result := &agentapp.LLMResult{Content: resp.Content}
-	if resp.ResponseMeta != nil {
+	if resp.ResponseMeta != nil && resp.ResponseMeta.Usage != nil {
 		result.PromptTokens = resp.ResponseMeta.Usage.PromptTokens
 		result.CompletionTokens = resp.ResponseMeta.Usage.CompletionTokens
 	}
-	return result, nil
+	return result
+}
+
+// 两条生成路径共用出站限制和模型参数。工具会话可以在受限传输外再限制单轮请求。
+func (l *llmEino) newModel(ctx context.Context, req agentapp.LLMRequest, wrap func(http.RoundTripper) http.RoundTripper) (model.ToolCallingChatModel, error) {
+	// #48：库里可能有本修复之前保存的 base_url，调用前再做一次静态校验（不合规 = 本次不调用）。
+	allowPrivate := conf.Config.AiAgent.AllowPrivateBaseURL
+	if req.BaseURL != "" {
+		if _, err := netguard.CheckURL(req.BaseURL, allowPrivate); err != nil {
+			return nil, fmt.Errorf("base_url rejected: %w", err)
+		}
+	}
+	httpClient := netguard.NewHTTPClient(llmTimeout(), allowPrivate)
+
+	if wrap != nil {
+		httpClient.Transport = wrap(httpClient.Transport)
+	}
+	switch req.Protocol {
+	case domain.ProtocolOpenAI:
+		return l.newOpenAIModel(ctx, req, httpClient)
+	case domain.ProtocolAnthropic:
+		return l.newClaudeModel(ctx, req, httpClient)
+	default:
+		return nil, fmt.Errorf("protocol %q not implemented (supported: openai/anthropic)", req.Protocol)
+	}
 }
 
 // newOpenAIModel 实例化 OpenAI 兼容模型（DeepSeek/Qwen/Kimi/中转站等均可走 base_url）。
 //
 // httpClient 为 netguard 受限客户端（拨号时校验目标 IP，#48）；其 Timeout 即单次调用超时。
-func (l *llmEino) newOpenAIModel(req agentapp.LLMRequest, httpClient *http.Client) (model.BaseChatModel, error) {
+func (l *llmEino) newOpenAIModel(ctx context.Context, req agentapp.LLMRequest, httpClient *http.Client) (model.ToolCallingChatModel, error) {
 	cfg := &openai.ChatModelConfig{
 		APIKey:     req.APIKey,
 		BaseURL:    req.BaseURL,
@@ -100,14 +108,14 @@ func (l *llmEino) newOpenAIModel(req agentapp.LLMRequest, httpClient *http.Clien
 	if v, ok := paramFloat(req.Params, "frequency_penalty"); ok {
 		cfg.FrequencyPenalty = float32Ptr(v)
 	}
-	return openai.NewChatModel(context.Background(), cfg)
+	return openai.NewChatModel(ctx, cfg)
 }
 
 // newClaudeModel 实例化 Anthropic Claude 模型。
 //
 // claude 的 MaxTokens 为必填项：未配置 max_tokens 时用 1024 兜底；
 // presence/frequency_penalty 为 OpenAI 特有参数，Claude 不支持，忽略。
-func (l *llmEino) newClaudeModel(req agentapp.LLMRequest, httpClient *http.Client) (model.BaseChatModel, error) {
+func (l *llmEino) newClaudeModel(ctx context.Context, req agentapp.LLMRequest, httpClient *http.Client) (model.ToolCallingChatModel, error) {
 	cfg := &claude.Config{
 		APIKey:         req.APIKey,
 		Model:          req.Model,
@@ -123,7 +131,7 @@ func (l *llmEino) newClaudeModel(req agentapp.LLMRequest, httpClient *http.Clien
 		cfg.MaxTokens = v
 	}
 	cfg.Temperature, cfg.TopP = claudeSampling(req.Model, req.Params)
-	return claude.NewChatModel(context.Background(), cfg)
+	return claude.NewChatModel(ctx, cfg)
 }
 
 // claudeGenRe 从模型名提取 Claude 家族与版本号：claude-haiku-5-5 → (5, 5)、
