@@ -7,8 +7,10 @@ import (
 	agentdomain "interestBar/pkg/domains/aiagent/domain"
 	agentinfra "interestBar/pkg/domains/aiagent/infrastructure"
 	agenthttp "interestBar/pkg/domains/aiagent/interfaces/http"
+	circledomain "interestBar/pkg/domains/circle/domain"
 	commentapp "interestBar/pkg/domains/comment/application"
 	postapp "interestBar/pkg/domains/post/application"
+	userinfra "interestBar/pkg/domains/user/infrastructure"
 	"interestBar/pkg/shared/routing"
 )
 
@@ -31,6 +33,23 @@ func newAgentReplyService(deps *Deps, postSvc postapp.PostService, commentSvc co
 	svc.SetCommentCreator(&agentCommentCreator{delegate: commentSvc})
 	svc.SetCandidateReader(&agentCandidateReader{post: postSvc, comment: commentSvc})
 	return svc
+}
+
+// 搜索、来源复核仅取摘要。正文读取单独装配，只有会话已授权的 get_post 可以使用。
+func newReplyToolDeps(deps *Deps, circles circledomain.CircleRepository, search agentapp.PublicPostSearch) agentapp.ReplyToolDeps {
+	db := deps.DB.Get()
+	briefs := NewAgentPublicPostReader(db, false)
+	reviewer := agentapp.NewPostSourceReviewer(briefs)
+	return agentapp.ReplyToolDeps{
+		Config:    func() conf.AiAgent { return conf.Config.AiAgent },
+		Access:    replyToolAccess{users: userinfra.NewUserRepository(db), circles: circles},
+		Model:     agentinfra.NewReplyModel(),
+		Site:      agentapp.NewSiteSearchTool(search, briefs),
+		Detail:    agentapp.NewGetPostTool(NewAgentPublicPostReader(db, true)),
+		Web:       agentinfra.NewWebSearchTool,
+		Reviewer:  reviewer,
+		Finalizer: agentapp.NewReplyFinalizer(reviewer),
+	}
 }
 
 // newAgentAutoPostService 构造全局机器人自动发帖服务（#101）：发帖日志 + eino LLM +
