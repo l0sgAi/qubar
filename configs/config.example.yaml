@@ -217,6 +217,23 @@ discover:
 
 # AI 机器人回复执行链路（<=0 时用代码内默认值）
 aiagent:
+  # 回复工具默认全关。白名单可选 site_search、get_post、web_search。联网另需授权、博查凭据和双日额度。
+  reply_tools:
+    enabled: false
+    allowed_tools: []
+    web_enabled: false
+    max_calls: 3
+    max_web_calls: 1
+    max_results: 5
+    max_rounds: 4
+    timeout_sec: 30
+    max_query_chars: 128
+    max_summary_chars: 500
+    max_body_chars: 4000
+    max_material_chars: 8000
+    web_daily_quota: 0
+    agent_web_daily_quota: 0
+    web_freshness_hours: 0
   # 机器人网络搜索热点来源（#100）：平台统一出 key，按机器人限制每日次数；api_key 为空时搜索关闭，启动不报错。
   # api_key 只放 configs/config.yaml 或环境变量 QUBAR_AIAGENT_SEARCH_API_KEY，绝不入库。
   # 只用搜索结果的标题 / 摘要 / 链接，不抓结果网页；出站同 LLM 直连不走代理（#48），优先选国内直连可达的服务商。
