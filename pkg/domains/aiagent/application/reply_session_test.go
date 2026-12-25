@@ -71,7 +71,7 @@ func TestReplySessionIsolation(t *testing.T) {
 	}
 	a.Sources()[0].PostID = excluded
 	args := `{"post_id":"` + post.String() + `"}`
-	contractCall(t, b, "1", detail.name, args, ToolDenied)
+	contractCall(t, b, "1", detail.name, args, ToolUnavailable)
 	r = contractCall(t, a, "2", detail.name, args, ToolOK)
 	if len(r.Materials) != 1 || r.Materials[0].Number != 1 || r.Materials[0].Text != "你好🙂" || !r.Materials[0].Truncated ||
 		len(a.Sources()) != 1 || detail.calls != 1 || a.RemainingChars() != p.MaxMaterialChars-6 {
