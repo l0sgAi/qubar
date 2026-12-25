@@ -13,7 +13,7 @@
 
 - **小改动**（错别字、文档、明显的 bug）：直接提 PR。
 - **较大的改动**（新接口、表结构变更、新领域）：先开 issue 对齐方案再写代码。想认领已有 issue，在下面评论即可。
-- Issue 模板在 [.github/ISSUE_TEMPLATE](.github/ISSUE_TEMPLATE)。新 issue 默认带 `agent:triage`，等维护者审核。
+- Issue 模板在 [.github/ISSUE_TEMPLATE](.github/ISSUE_TEMPLATE)。新 issue 默认带 `agent:triage`。维护者明确下达开发指令后，agent 可直接改分流标签并开工。
 - 发现安全问题？请不要公开提 issue，先私下联系维护者。
 
 ## 本地环境
@@ -73,11 +73,11 @@ make test-integration  # 连开发栈的集成测试（需先 make dev-up）
 
 ### 审查与合并
 
-- 每个 PR 都会跑 CI（`go` / `db` / `image` / `iac` / `gitleaks` / `integration`），除维护者审查外还有 Claude 自动审查。
+- 每个 PR 都会跑 CI（`go` / `db` / `image` / `iac` / `gitleaks` / `integration` / `web`），除维护者审查外还有 Claude 自动审查。
   需要仓库密钥的检查在 fork 来的 PR 上可能不会运行，由维护者处理。
 - 触及高风险路径的 PR 会被自动打上 `risk:high`，必须经维护者明确批准：`migrations/**`、`deploy/**`、`.github/**`、
   `Dockerfile`、`pkg/domains/auth/**`、`pkg/server/auth/**`、`pkg/util/netguard/**`、`pkg/util/crypto/**`、`pkg/conf/**`。
-  请在 PR 描述里显式说明这类改动。
+  请在 PR 描述里显式说明这类改动。维护者批准当前提交且所有必需检查通过后，可以委托本地 agent 合入 `develop`。
 - `develop` 有新提交时，把 `origin/develop` 合并进你的分支（或在 GitHub 上点 "Update branch"）。
 
 ## 关于 AI agent

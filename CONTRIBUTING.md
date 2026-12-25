@@ -15,7 +15,7 @@ Use Node 20.20.2 and run `npm --prefix web ci`, then `npm --prefix web run dev`.
 - **Anything larger** (new endpoints, schema changes, new domains): open an issue first so we can agree on the
   approach before you write code. Comment on an existing issue if you'd like to take it.
 - Issue templates live in [.github/ISSUE_TEMPLATE](.github/ISSUE_TEMPLATE). They are written in Chinese, but issues
-  in English are perfectly fine. New issues start as `agent:triage` until a maintainer reviews them.
+  in English are perfectly fine. New issues start as `agent:triage`. An explicit implementation request from a maintainer authorizes an agent to update the routing label and start work.
 - Found a security problem? Please don't open a public issue — contact the maintainer privately first.
 
 ## Local setup
@@ -81,12 +81,13 @@ make test-integration  # integration tests against the dev stack (needs make dev
 
 ### Review and merge
 
-- Every PR runs CI (`go` / `db` / `image` / `iac` / `gitleaks` / `integration`) and gets an automated Claude review
+- Every PR runs CI (`go` / `db` / `image` / `iac` / `gitleaks` / `integration` / `web`) and gets an automated Claude review
   in addition to a maintainer's review. Checks that need repository secrets may not run on PRs from forks;
   a maintainer will take care of those.
 - PRs touching high-risk paths are labeled `risk:high` automatically and always need explicit maintainer approval:
   `migrations/**`, `deploy/**`, `.github/**`, `Dockerfile`, `pkg/domains/auth/**`, `pkg/server/auth/**`,
   `pkg/util/netguard/**`, `pkg/util/crypto/**`, `pkg/conf/**`. Please call these changes out in the PR description.
+  A maintainer may delegate the merge into `develop` to a local agent after approving the current head and all required checks pass.
 - If `develop` moves ahead of your branch, merge `origin/develop` into it (or use "Update branch" on GitHub).
 
 ## A note on AI agents

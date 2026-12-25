@@ -1,5 +1,5 @@
 name: 任务（功能 / 改进）
-description: 写成 agent 可以直接开工的 spec；人审核后改标签 agent:triage → agent:ready
+description: 写清需求与验收标准。维护者下达实现指令后，agent 可直接分流到本地或 Actions
 labels: ["enhancement", "agent:triage"]
 body:
   - type: markdown

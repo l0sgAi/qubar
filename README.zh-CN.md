@@ -543,9 +543,9 @@ go test ./pkg/composition/middleware/...
 
 本仓库用 agent 协作开发（l0sgAi/qubar#67），规则写在 [CLAUDE.md](CLAUDE.md)：
 
-- **Issue**：用 issue 模板写清背景和验收标准，默认带 `agent:triage`；维护者审核后改成 `agent:ready`，Actions 里的 Claude 会自动认领并开 PR（同时最多 3 个）。
+- **Issue**：用模板写清背景和验收标准，默认带 `agent:triage`。维护者明确要求实现后，agent 可直接改为 `agent:local` 并开工；指定交给 Actions 时改为 `agent:ready`（同时最多 3 个）。
 - **PR**：目标分支 `develop`，按 PR 模板写清验证过程；必须通过 CI（`go` / `db` / `image` / `iac` / `gitleaks` / `integration`），每个 PR 由 Claude 自动审查。
-- **合并**：同仓库、非草稿、没有 `risk:high` / `hold` 的 PR 检查全绿后自动合并；触及迁移、部署、CI、鉴权、配置等路径的 PR 会被打上 `risk:high`，需要维护者评论 `/approve <head-sha>`。
+- **合并**：同仓库、非草稿、没有 `risk:high` / `hold` 的 PR 检查全绿后自动合并。高风险 PR 经维护者评论 `/approve <head-sha>` 批准当前提交且 Claude Review 和所有必需检查通过后，可委托本地 agent 合入 `develop`。发版仍由人操作。
 - **发版**：`develop → main` 触发生产发布，只由维护者操作。
 
 ## 📧 联系方式

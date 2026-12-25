@@ -7,15 +7,42 @@
 
 | 要做的事 | 怎么做 |
 |---|---|
-| 交给 Actions agent | issue 写清背景 / 验收标准后，把 `agent:triage` 改成 `agent:ready`；`agent-dispatch` 会在打标签时或每小时第 17 分钟认领（同时最多 3 个 `agent:wip`） |
-| 交给本地 session | 把 `agent:triage` 改成 `agent:local`，在 app 里为它开一个独立 worktree 的 session（brief 写明 issue 号、验收标准、禁止 `make dev-reset` / `dev-down`）；PR 开出后 issue 改 `agent:review`，并给 PR 打开 Auto-fix |
+| 交给 Actions agent | 直接要求“把 #N 交给 Actions 实现”，编排 agent 切到 `agent:ready`。`agent-dispatch` 会在打标签时或每小时第 17 分钟认领（同时最多 3 个 `agent:wip`） |
+| 交给本地会话 | 直接要求“实现 #N”，agent 自行切到 `agent:local`，在独立 worktree 开发。开 PR 后改 `agent:review`，由原会话跟进 CI 和 review |
 | 批准高风险 PR | 在 PR 的 Conversation 底部发**普通评论** `/approve <head-sha 前 7 位>`，或在终端：`gh pr comment <PR> -R l0sgAi/qubar --body "/approve <sha>"`。不是 Review changes → Approve |
-| 批准后又有新提交 | head sha 变了，之前的 `/approve` 自动失效，要对新 sha 再发一次 |
+| 让 agent 代合并高风险 PR | 可提前指定 PR 或合并顺序。本人批准当前提交后，agent 等全部必需检查成功再逐个合入 `develop`，无需再次确认 |
+| 批准后又有新提交 | head SHA 变了，之前的 `/approve` 自动失效，要对新 SHA 再发一次 |
 | 暂停某个 PR 的自动合并 | 打 `hold` 标签；去掉后 `pr-gate` 会重新评估 |
 | 发版 | 合并 `develop → main` 的 PR（merge commit）。只改工作流 / 文档时 release 只跑 `changes`，线上不变 |
-| 筛选巡检 issue | 看 `agent:found` 的 issue（`gh issue list -R l0sgAi/qubar -l agent:found`）：有价值就改成 `agent:triage` / `agent:ready` / `agent:local`，不需要就关闭。见下文「每日巡检」 |
+| 筛选巡检 issue | 查看 `agent:found`，决定做的直接下达实现指令，也可手工分流；不需要的可关闭。巡检本身不授权开发 |
 | 查看 / 重置 agent 预算 | 见下文「月度预算」 |
 | 看效果指标 | 每月 1 日 `agent-metrics` 自动跑；手动：`gh workflow run agent-metrics.yml -R l0sgAi/qubar -f month=2026-11`，看 run 的 Summary |
+
+### 给本地 agent 的执行入口
+
+从可信的 qubar 工作树根目录运行，使用已登录 GitHub CLI 的账号。不要从待审核的 PR 检出并直接执行其修改过的权限脚本。以下编号只作示例，省略 `--execute` 均只读。人工指令由接收任务的 agent 判断，脚本只检查 GitHub 状态，不会从 issue 文本自动推断授权。
+
+```bash
+# 收到“实现 #42”后直接运行
+python3 scripts/agent-workflow.py start 42 --execute
+
+# 另一种选择，仅在指定由 Actions 实现时使用
+python3 scripts/agent-workflow.py start 42 --actions --execute
+
+# 对已交代合并的高风险 PR 先检查，条件通过后可直接执行
+python3 scripts/agent-workflow.py merge 80
+python3 scripts/agent-workflow.py merge 80 --execute
+```
+
+**开工。** 只对明确指定的开放 issue 逐个处理，保留其他标签。初始为 `agent:triage`、`agent:found` 或尚无分流标签均可。已是目标模式时不重复打标，已有其他分工、`hold`、`agent:wip` 或 `agent:review` 时不接管。一次给出多个任务时由编排会话统一分配。单纯咨询、审查、规划、整理清单或新建 issue 不启动开发。
+
+**合并。** 建议先同步 `develop`，等 CI 和 Claude Review 完成再人工批准，以免解决冲突后重复确认。沿用普通 PR 评论 `/approve <当前 head SHA>`。没有写权限的用户、bot 或 agent 均不能代批。仅聊天确认、旧 SHA、普通 PR 的 `not risk:high` 成功状态都不能满足高风险闸口。
+
+1. 只允许同仓库、目标为 `develop` 的开放高风险 PR。草稿、`hold`、已开自动合并、落后、冲突或状态不确定均停止。
+2. 检查实时必需项及仓库规定的九个检查，包含 `web`、`claude-review` 和 `risk-gate`。核对风险状态记录的审批人、仍存在的真人批准评论及其当前写权限。Dependabot 自动豁免不能代替实际审查。
+3. 再读 PR，确认 base 与 head 未变化，用完整 head SHA 锁定一次普通 merge commit。不得使用 `--admin`、`--auto`、直接推保护分支或自行写入通过状态。下一张 PR 重新核验。向 `main` 合并和生产发布只由人执行。
+
+若 `pr-gate` 未启动（#376），先核对涉及路径及 `risk:high` 标签，再用已有入口 `gh workflow run pr-gate.yml -R l0sgAi/qubar --ref develop -f pr=<PR>` 补跑。它只重算闸口，不会代批或启动自动合并。未得到有效状态前不得合并。
 
 ### 选哪种模式
 
