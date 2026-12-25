@@ -102,7 +102,7 @@ func TestCreateAndUpdate_RejectPrivateBaseURL(t *testing.T) {
 	_, err := validateAndBuildAgent(context.Background(), CreateAgentInput{
 		Name: "bot", APIProtocol: "openai", Model: "gpt-x", TriggerMode: 3,
 		BaseURL: "https://169.254.169.254/",
-	})
+	}, false)
 	if !IsInvalidBaseURLErr(err) {
 		t.Fatalf("create: want errInvalidBaseURL, got %v", err)
 	}
