@@ -246,3 +246,33 @@ func TestReplyTools_CapabilitiesAndRevocation(t *testing.T) {
 		t.Fatalf("停用后未保留保存值或未关闭工具: %+v %v", vo, err)
 	}
 }
+
+func TestReplyTools_SearchKeyReadiness(t *testing.T) {
+	enableReplyToolAdminTest(t)
+	repo := newFakeAgentRepo()
+	svc := newGlobalAgentSvc(repo)
+	a := seedGlobalAgent(repo)
+	a.AutoConfig = domain.AutoConfigJSON{domain.AutoConfigKeyReplyTools: json.RawMessage(`{"web_search":true,"web_daily_quota":1}`)}
+	for _, tc := range []struct {
+		name, key, status string
+	}{
+		{"首尾空白与合法边界", " \t!test~\n", "available"},
+		{"全空白", " \t", "not_configured"},
+		{"中间空格", "a b", "not_configured"},
+		{"中间换行", "a\nb", "not_configured"},
+		{"控制字符", "a\x7fb", "not_configured"},
+		{"非ASCII", "a测b", "not_configured"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conf.Config.AiAgent.Search.APIKey = tc.key
+			caps, err := svc.ReplyToolCapabilities(t.Context(), adminID)
+			if err != nil || caps.Tools[domain.ToolWebSearch] != tc.status {
+				t.Errorf("联网能力应为 %s，得到 %+v, %v", tc.status, caps, err)
+			}
+			vo, err := svc.GetAgent(t.Context(), adminID, a.ID)
+			if err != nil || !vo.AutoConfig.ReplyTools.WebSearch || vo.EffectiveReplyTools.WebSearch != (tc.status == "available") {
+				t.Errorf("保存值应保留，生效值应与联网能力一致，错误 %v", err)
+			}
+		})
+	}
+}

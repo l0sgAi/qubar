@@ -39,7 +39,9 @@ func (s *circleAgentServiceImpl) CircleReplyToolCapabilities(ctx context.Context
 
 // 只检查本地配置，不请求服务商、解析域名或消耗额度。与博查适配器的构造条件一致。
 func replySearchConfigured(c conf.AiAgent) bool {
-	if strings.TrimSpace(c.Search.APIKey) == "" || !strings.EqualFold(strings.TrimSpace(c.Search.Provider), "bocha") {
+	key := strings.TrimSpace(c.Search.APIKey)
+	if !strings.EqualFold(strings.TrimSpace(c.Search.Provider), "bocha") || key == "" ||
+		strings.IndexFunc(key, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
 		return false
 	}
 	if endpoint := strings.TrimSpace(c.Search.Endpoint); endpoint != "" {
