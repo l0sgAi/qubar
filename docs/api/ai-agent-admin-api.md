@@ -9,6 +9,8 @@
 
 ---
 
+回复工具的能力查询、保存与生效值、额度和请求样例见[回复工具管理接口](agent-reply-tools.md)。创建前可直接查询 `GET /agent/reply-tools`。
+
 ## 0. TL;DR -- 前端四件事
 
 1. **全部接口需登录 + 管理员**：请求头带 `satoken: <token>`；非管理员统一返回 **403**（不是 401）。
@@ -68,7 +70,8 @@ Content-Type: application/json   （POST/PUT）
 | `trigger_keywords` | string[] | 触发关键词；仅 mode=2 时有意义（匹配**评论内容**，不区分大小写子串） |
 | `max_replies_per_hour` | int | 每小时回复上限，0=不限，默认 30 |
 | `min_interval_sec` | int | 两次回复最小间隔秒，0=不限，默认 60 |
-| `auto_config` | object | 自主行为配置：`auto_reply`（自动回复高热度帖子 / 评论，§2.5）、`auto_post`（hot 圈自动发帖，§2.6）。未配置的子对象回显 `enabled=false` 的零值 |
+| `auto_config` | object | 自主行为配置：`auto_reply`（自动回复高热度帖子 / 评论，§2.5）、`auto_post`（hot 圈自动发帖，§2.6）、`reply_tools`（回复工具）。默认全关 |
+| `effective_reply_tools` | object | 当前平台与机器人回复工具设置的交集，只读 |
 | `status` | int | 1=启用，0=停用 |
 | `create_time` / `update_time` | string(RFC3339) | 时间戳 |
 
@@ -307,7 +310,7 @@ Content-Type: application/json   （POST/PUT）
 - `api_key` 传**空串 = 清除 key**（`has_api_key` 变 false）；要「保持不变」就不传该字段。
 - `filter_prompt` 传**空串 = 关闭判定**（回到命中即回复）；不传 = 保持原条件。
 - `llm_params` / `trigger_keywords` 是**整体替换**语义（传了就覆盖全量），不是合并。
-- `auto_config.auto_reply` / `auto_config.auto_post` 传了即**整体替换该子对象**（未传的字段按 0 / false / 空处理，会参与校验）；不传则保持不变，两个子对象互不影响。
+- `auto_config.auto_reply` / `auto_config.auto_post` / `auto_config.reply_tools` 传了即**整体替换该子对象**（未传的字段按 0 / false / 空处理，会参与校验）；不传则保持不变，三个子对象互不影响。
 - `trigger_mode` 改为 2 时，同请求需带非空 `trigger_keywords`（或已存关键词非空）。
 - 空请求体（无任何可更新字段）返回 400（`at least one field to update`）。
 - `name` 改名会做唯一性检查，撞名返回 409。
