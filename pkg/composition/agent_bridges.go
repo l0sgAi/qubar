@@ -12,6 +12,7 @@ import (
 	agentapp "interestBar/pkg/domains/aiagent/application"
 	agentdomain "interestBar/pkg/domains/aiagent/domain"
 	circleapp "interestBar/pkg/domains/circle/application"
+	circledomain "interestBar/pkg/domains/circle/domain"
 	commentapp "interestBar/pkg/domains/comment/application"
 	postapp "interestBar/pkg/domains/post/application"
 	userapp "interestBar/pkg/domains/user/application"
@@ -39,6 +40,26 @@ func (b *agentRoleReader) GetUserRole(ctx context.Context, userID uuid.UUID) (in
 		return 0, false, nil
 	}
 	return user.Role, true, nil
+}
+
+// replyToolAccess 仅供回复工具复核，绕过用户角色和私密圈集合缓存。
+type replyToolAccess struct {
+	users   userdomain.UserRepository
+	circles circledomain.CircleRepository
+}
+
+func (a replyToolAccess) GetUserRole(ctx context.Context, id uuid.UUID) (int, bool, error) {
+	u, err := a.users.GetByID(ctx, id)
+	if err != nil || u == nil || u.Status != userdomain.UserStatusActive {
+		return 0, false, err
+	}
+	return u.Role, true, nil
+}
+
+func (a replyToolAccess) IsPublicCircle(ctx context.Context, id uuid.UUID) bool {
+	c, err := a.circles.GetByID(ctx, id)
+	return err == nil && c != nil && c.ID == id && c.Deleted == 0 &&
+		c.JoinType == circledomain.CircleJoinTypeDirect && c.Status == circledomain.CircleStatusNormal
 }
 
 // agentBotUserCreator 桥接 aiagent.BotUserCreator -> 直写 domains.users（role=2 机器人账号）。
