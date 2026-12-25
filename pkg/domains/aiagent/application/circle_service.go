@@ -54,6 +54,8 @@ type CircleRoleReader interface {
 // （fail-closed：CircleRoleReader 未注入一律拒绝），handler 无需（也不应）自行判断，
 // 防止新增入口漏检。
 type CircleAgentService interface {
+	// CircleReplyToolCapabilities 管理员只读，圈主可写，空列表也可查询。
+	CircleReplyToolCapabilities(ctx context.Context, operatorID, circleID uuid.UUID) (*ReplyToolCapabilities, error)
 	// CreateCircleAgent 创建圈内机器人（admin+，每圈 ≤MaxAgentsPerCircle，超限 409）。
 	CreateCircleAgent(ctx context.Context, operatorID, circleID uuid.UUID, input CreateAgentInput) (*AgentVO, error)
 	// GetCircleAgent 圈内机器人详情（该圈 admin+）。
@@ -102,14 +104,19 @@ func (s *circleAgentServiceImpl) SetBotUserMentionSyncer(m BotUserMentionSyncer)
 // 端口未注入/非成员/圈子不存在/状态非 normal（禁言/拉黑/待审/退出）一律拒绝
 // （fail-closed；非成员不暴露"你不是成员"细节，防成员身份探测）。
 func (s *circleAgentServiceImpl) requireCircleManager(ctx context.Context, circleID, operatorID uuid.UUID) error {
+	_, err := s.circleManagerRole(ctx, circleID, operatorID)
+	return err
+}
+
+func (s *circleAgentServiceImpl) circleManagerRole(ctx context.Context, circleID, operatorID uuid.UUID) (int16, error) {
 	if s.circleRoles == nil {
-		return errNotCircleAdmin
+		return 0, errNotCircleAdmin
 	}
 	role, status, ok, err := s.circleRoles.GetCircleMembership(ctx, circleID, operatorID)
 	if err != nil || !ok || role < circleRoleAdmin || status != memberStatusNormal {
-		return errNotCircleAdmin
+		return 0, errNotCircleAdmin
 	}
-	return nil
+	return role, nil
 }
 
 // requireCircleOwner 校验操作者是该圈圈主（role=30）且成员状态正常。
@@ -143,15 +150,19 @@ func (s *circleAgentServiceImpl) loadCircleAgent(ctx context.Context, agentID uu
 
 // CreateCircleAgent 创建圈内机器人。
 func (s *circleAgentServiceImpl) CreateCircleAgent(ctx context.Context, operatorID, circleID uuid.UUID, input CreateAgentInput) (*AgentVO, error) {
-	if err := s.requireCircleManager(ctx, circleID, operatorID); err != nil {
+	role, err := s.circleManagerRole(ctx, circleID, operatorID)
+	if err != nil {
 		return nil, err
+	}
+	if input.AutoConfig != nil && input.AutoConfig.ReplyTools != nil && role != circleRoleOwner {
+		return nil, errNotCircleOwner
 	}
 	if input.AutoConfig != nil && input.AutoConfig.AutoPost != nil {
 		return nil, errAutoPostGlobalOnly // 圈内机器人自动发帖见 #102
 	}
 
 	// 复用全局链路的校验函数组 + api_key 加密 + 默认值补齐（语义一致，防规则漂移）。
-	agent, err := validateAndBuildAgent(ctx, input)
+	agent, err := validateAndBuildAgent(ctx, input, true)
 	if err != nil {
 		return nil, err
 	}
@@ -248,8 +259,9 @@ func (s *circleAgentServiceImpl) UpdateCircleAgent(ctx context.Context, operator
 	if err != nil {
 		return nil, err
 	}
-	if input.APIProtocol != nil || input.BaseURL != nil || input.APIKey != nil {
-		// 凭据字段（计费凭据由圈主持有）：对齐 UpdateCircleProfile「身份字段仅圈主」先例。
+	if input.APIProtocol != nil || input.BaseURL != nil || input.APIKey != nil ||
+		(input.AutoConfig != nil && input.AutoConfig.ReplyTools != nil) {
+		// 凭据和回复工具都涉及费用，混合提交也必须整单鉴权。
 		if err := s.requireCircleOwner(ctx, *agent.CircleID, operatorID); err != nil {
 			return nil, err
 		}

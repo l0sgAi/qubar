@@ -255,3 +255,22 @@ func writeCircleAgentError(c appctx.AppContext, err error) {
 		httputil.InternalError(c)
 	}
 }
+
+// CircleReplyToolCapabilities GET /circle/agent/reply-tools?circle_id=...。
+func (h *CircleAgentHandler) CircleReplyToolCapabilities(c appctx.AppContext) {
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+	circleID, err := uuid.Parse(c.Query("circle_id"))
+	if err != nil || circleID == uuid.Nil {
+		httputil.BadRequest(c, "Invalid circle id")
+		return
+	}
+	caps, err := h.svc.CircleReplyToolCapabilities(c, userID, circleID)
+	if err != nil {
+		writeCircleAgentError(c, err)
+		return
+	}
+	httputil.Success(c, caps)
+}
