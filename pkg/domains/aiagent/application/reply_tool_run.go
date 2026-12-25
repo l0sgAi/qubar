@@ -1,0 +1,208 @@
+package application
+
+import (
+	"context"
+	"time"
+
+	"interestBar/pkg/conf"
+	"interestBar/pkg/domains/aiagent/domain"
+
+	"github.com/google/uuid"
+	"go.uber.org/zap"
+)
+
+// ReplyToolAccess 只读权威数据，不能依赖角色、私密圈集合缓存或系统评论身份。
+type ReplyToolAccess interface {
+	RoleReader
+	IsPublicCircle(context.Context, uuid.UUID) bool
+}
+
+// ReplyToolDeps 在装配根注入。配置随请求重读，联网适配器仅在本次回复内使用。
+type ReplyToolDeps struct {
+	Config       func() conf.AiAgent
+	Access       ReplyToolAccess
+	Model        ReplyModel
+	Site, Detail Tool
+	Web          func(conf.AiAgentSearch, bool, string) (Tool, bool)
+	Reviewer     SourceReviewer
+	Finalizer    ReplyFinalizer
+}
+
+func (s *replyServiceImpl) SetReplyTools(d ReplyToolDeps) { s.tools = d }
+
+// replyToolRun 记录一次已授权回复的边界。权限变化后即使模型继续作答，也不再发布。
+type replyToolRun struct {
+	s        *replyServiceImpl
+	run      *replyRun
+	agent    *domain.AiAgent
+	post     *PostBrief
+	session  *ReplySession
+	config   conf.AiAgent
+	deadline time.Time
+	cancel   context.CancelFunc
+	revoked  bool
+	usage    Usage
+}
+
+// 未开通或无法确认公开的场景沿用原生成路径，不发送新增字段。
+func (s *replyServiceImpl) prepareTools(ctx context.Context, a *domain.AiAgent, post *PostBrief, run *replyRun, start time.Time) (*replyToolRun, error) {
+	d := s.tools
+	if run.source != domain.TriggerSourceMention && run.source != domain.TriggerSourceManual ||
+		d.Config == nil || d.Access == nil || d.Model == nil || d.Finalizer == nil || d.Reviewer == nil || post.CircleID == uuid.Nil {
+		return nil, nil
+	}
+	cfg := d.Config()
+	if !cfg.ReplyTools.Enabled {
+		return nil, nil
+	}
+	saved, err := a.AutoConfig.ReplyTools()
+	limits := resolveReplyToolSettings(cfg.ReplyTools, saved, a.CircleID != nil, true)
+	if err != nil || !limits.Enabled() {
+		return nil, nil
+	}
+	// 从进入执行链计时。权限查询与后续生成共享截止时间，超时不能另起一轮普通生成。
+	deadline := start.Add(min(replyTimeout(), time.Duration(limits.TimeoutSec)*time.Second))
+	check, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	if !d.Access.IsPublicCircle(check, post.CircleID) || check.Err() != nil {
+		return nil, check.Err()
+	}
+	scope := ReplyScope{AgentID: a.ID, AgentCircleID: a.CircleID, PostID: post.ID, CircleID: post.CircleID, Trigger: run.source, Public: true}
+	var web Tool
+	var ready bool
+	if d.Web != nil && limits.WebSearch {
+		web, ready = d.Web(cfg.Search, cfg.AllowPrivateBaseURL, post.Title)
+	}
+	p := ResolveReplyPolicy(cfg.ReplyTools, saved, scope, ready && web != nil)
+	if !p.Enabled() {
+		return nil, nil
+	}
+	var tools []Tool
+	for _, t := range []Tool{d.Site, d.Detail, web} {
+		if t != nil && p.Allows(t.Name()) {
+			tools = append(tools, t)
+		}
+	}
+	session, err := NewReplySession(scope, p, tools...)
+	if err != nil {
+		return nil, nil
+	}
+	return &replyToolRun{s: s, run: run, agent: a, post: post, session: session, config: cfg, deadline: deadline}, nil
+}
+
+func (r *replyToolRun) authorized(ctx context.Context) bool {
+	if r.revoked || ctx.Err() != nil {
+		return false
+	}
+	d, scope, p := r.s.tools, r.session.Scope(), r.session.Policy()
+	a, err := r.s.agentRepo.GetByID(ctx, scope.AgentID)
+	if err != nil || a == nil || a.ID != scope.AgentID || a.Status != domain.AgentStatusEnabled || a.Deleted != 0 ||
+		a.LinkedUserID != r.agent.LinkedUserID || (a.CircleID == nil) != (scope.AgentCircleID == nil) ||
+		!agentInScope(a, scope.CircleID) || !a.UpdateTime.Equal(r.agent.UpdateTime) ||
+		a.APIProtocol != r.agent.APIProtocol || a.BaseURL != r.agent.BaseURL || a.Model != r.agent.Model || a.APIKeyEnc != r.agent.APIKeyEnc {
+		return false
+	}
+	if scope.Trigger == domain.TriggerSourceManual {
+		if a.TriggerMode != domain.TriggerModeManual {
+			return false
+		}
+		if a.CircleID != nil {
+			if r.s.requireCircleOwnerForReply(ctx, *a.CircleID, r.run.operatorID) != nil {
+				return false
+			}
+		} else if role, ok, err := d.Access.GetUserRole(ctx, r.run.operatorID); err != nil || !ok || role != roleAdmin {
+			return false
+		}
+	} else if r.post.AuthorID != r.run.operatorID || a.LinkedUserID == r.post.AuthorID {
+		return false
+	}
+	post, err := r.s.postReader.GetPostBrief(ctx, scope.PostID)
+	if err != nil || post == nil || *post != *r.post || post.Status != 1 || post.IsLock != 0 || !d.Access.IsPublicCircle(ctx, scope.CircleID) {
+		return false
+	}
+	cfg := d.Config()
+	saved, err := a.AutoConfig.ReplyTools()
+	return err == nil && ctx.Err() == nil && cfg.AllowPrivateBaseURL == r.config.AllowPrivateBaseURL &&
+		(!p.WebSearch || cfg.Search == r.config.Search) && ResolveReplyPolicy(cfg.ReplyTools, saved, scope, p.WebSearch) == p
+}
+
+// 调用前阻止越权读取、扣费或外发，回填前再核验所有已读站内材料，包括模型没有引用的帖子。
+func (r *replyToolRun) Execute(ctx context.Context, call ToolCall) (ToolResult, error) {
+	if r.authorized(ctx) && r.sourcesVisible(ctx) {
+		res, err := r.session.Execute(ctx, call)
+		if r.authorized(ctx) && r.sourcesVisible(ctx) {
+			return res, err
+		}
+	}
+	if ctx.Err() != nil {
+		return ToolResult{CallID: call.ID, Status: replyContextStatus(ctx.Err())}, ctx.Err()
+	}
+	r.revoked = true
+	r.cancel()
+	return ToolResult{CallID: call.ID, Status: ToolDenied}, context.Canceled
+}
+
+func (r *replyToolRun) sourcesVisible(ctx context.Context) bool {
+	var ids []uuid.UUID
+	for _, src := range r.session.Sources() {
+		if src.PostID != uuid.Nil {
+			ids = append(ids, src.PostID)
+		}
+	}
+	return len(ids) == 0 || r.s.tools.Reviewer.Recheck(ctx, r.session.Scope(), ids) == nil
+}
+
+func (r *replyToolRun) generate(ctx context.Context, req LLMRequest) (string, ToolStatus) {
+	if !r.authorized(ctx) {
+		return "", ToolDenied
+	}
+	if r.session.Policy().GetPost {
+		req.SystemPrompt += "\n以下是服务端提供的当前帖标识，仅供 get_post 使用。\ntrigger_post_id=" + r.post.ID.String()
+	}
+	draft, usage, err := r.s.tools.Model.GenerateWithTools(ctx, req, r.session.Policy(), r)
+	r.usage = usage
+	if r.revoked {
+		r.usage.Fallback = ToolDenied
+		return "", ToolDenied
+	}
+	if ctx.Err() != nil || err != nil {
+		return "", ToolUnavailable
+	}
+	// 生成网页链接前会校验来源域名。若模型生成期间撤销联网授权，连这一步也不再执行。
+	if r.session.Policy().WebSearch && !r.authorized(ctx) {
+		return "", ToolDenied
+	}
+	content, err := r.s.tools.Finalizer.Finalize(ctx, r.session, draft)
+	if err != nil {
+		return "", ToolBadResponse
+	}
+	if !r.authorized(ctx) {
+		return "", ToolDenied
+	}
+	return content, ToolOK
+}
+
+// 日志只接受固定枚举，模型提供的未知工具名、调用 ID、原始参数及错误一律不透传。
+func safeToolStatus(s ToolStatus) string {
+	switch s {
+	case "", ToolOK, ToolEmpty, ToolInvalid, ToolDenied, ToolLimit, ToolQuota, ToolTimeout, ToolCanceled, ToolUnavailable, ToolBadResponse, ToolUnsupported:
+		return string(s)
+	default:
+		return string(ToolInvalid)
+	}
+}
+
+func (r *replyToolRun) logTo(base *zap.Logger, start time.Time, status ToolStatus) {
+	log := base.With(zap.String("agent_id", r.agent.ID.String()), zap.String("post_id", r.post.ID.String()))
+	for i, call := range r.usage.Calls {
+		name := call.Name
+		if !name.Valid() {
+			name = ""
+		}
+		log.Info("agent reply tool", zap.String("tool", string(name)), zap.Int("attempt", i+1),
+			zap.String("status", safeToolStatus(call.Status)), zap.Int64("duration_ms", call.Duration.Milliseconds()))
+	}
+	log.Info("agent reply session", zap.String("status", safeToolStatus(status)), zap.String("fallback", safeToolStatus(r.usage.Fallback)),
+		zap.Int("calls", len(r.usage.Calls)), zap.Int("rounds", r.usage.Rounds), zap.Int64("duration_ms", time.Since(start).Milliseconds()),
+		zap.Int("prompt_tokens", r.usage.PromptTokens), zap.Int("completion_tokens", r.usage.CompletionTokens))
+}
