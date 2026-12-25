@@ -28,7 +28,6 @@ const (
 	maxTopicSourceRunes  = 100
 	maxTopicURLBytes     = 2048
 	maxBochaBodyBytes    = 2 << 20 // 响应体上限 2MB
-	maxBochaErrMsgRunes  = 200
 )
 
 // bochaSource 博查 Web Search 适配器。只读取搜索结果的标题 / 摘要 / 链接 / 时间，
@@ -62,8 +61,7 @@ type bochaRequest struct {
 }
 
 type bochaResponse struct {
-	Code int    `json:"code"`
-	Msg  string `json:"msg"`
+	Code int `json:"code"`
 	Data *struct {
 		WebPages *struct {
 			Value []bochaWebPage `json:"value"`
@@ -80,14 +78,24 @@ type bochaWebPage struct {
 	DatePublished string `json:"datePublished"`
 }
 
+var (
+	errBochaInvalid  = errors.New("bocha search: decode response")
+	errBochaRejected = errors.New("bocha search: non-success status")
+)
+
 // Search opts 已由 quotaHotTopicSource 补齐默认值。
 func (b *bochaSource) Search(ctx context.Context, query string, opts domain.SearchOptions) ([]domain.TopicItem, error) {
-	body, err := json.Marshal(bochaRequest{
+	return b.search(ctx, bochaRequest{
 		Query:     query,
 		Freshness: bochaFreshness(opts.FreshnessHours),
 		Summary:   true,
 		Count:     opts.MaxResults,
 	})
+}
+
+// search 只执行一次博查请求。发帖和回复在各自入口确定时效与预算。
+func (b *bochaSource) search(ctx context.Context, params bochaRequest) ([]domain.TopicItem, error) {
+	body, err := json.Marshal(params)
 	if err != nil {
 		return nil, fmt.Errorf("bocha search: encode request: %w", err)
 	}
@@ -106,24 +114,28 @@ func (b *bochaSource) Search(ctx context.Context, query string, opts domain.Sear
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// 不回显响应体：服务商报错信息可能回带请求头片段
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBochaBodyBytes))
-		return nil, fmt.Errorf("bocha search: http status %d", resp.StatusCode)
+		return nil, fmt.Errorf("%w: http status %d", errBochaRejected, resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBochaBodyBytes+1))
+	if err != nil {
+		return nil, b.redact(fmt.Errorf("bocha search: read response: %w", err))
 	}
 	var out bochaResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBochaBodyBytes)).Decode(&out); err != nil {
-		return nil, b.redact(fmt.Errorf("bocha search: decode response: %w", err))
+	if len(raw) > maxBochaBodyBytes || json.Unmarshal(raw, &out) != nil {
+		return nil, errBochaInvalid
 	}
 	if out.Code != 0 && out.Code != http.StatusOK {
-		return nil, b.redact(fmt.Errorf("bocha search: api code %d: %s", out.Code, truncateRunes(out.Msg, maxBochaErrMsgRunes)))
+		return nil, fmt.Errorf("%w: api code %d", errBochaRejected, out.Code)
 	}
 	if out.Data == nil {
-		return nil, errors.New("bocha search: response missing data")
+		return nil, fmt.Errorf("%w: missing data", errBochaInvalid)
 	}
 	if out.Data.WebPages == nil {
 		return []domain.TopicItem{}, nil // 无匹配结果
 	}
-	items := make([]domain.TopicItem, 0, min(len(out.Data.WebPages.Value), opts.MaxResults))
+	items := make([]domain.TopicItem, 0, min(len(out.Data.WebPages.Value), params.Count))
 	for _, p := range out.Data.WebPages.Value {
-		if len(items) >= opts.MaxResults {
+		if len(items) >= params.Count {
 			break
 		}
 		if item, ok := toTopicItem(p); ok {
