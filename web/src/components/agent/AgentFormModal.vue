@@ -3,11 +3,11 @@
     v-model:show="visible"
     :mask-closable="false"
     preset="card"
-    :style="{ width: '640px', borderRadius: '24px' }"
+    :style="{ width: 'min(640px, 96vw)', borderRadius: '24px' }"
     :title="modalTitle"
     :segmented="{ content: 'soft' }"
     :bordered="false"
-    size="huge"
+    :size="isMobile ? 'small' : 'huge'"
   >
     <NForm
       ref="formRef"
@@ -386,6 +386,22 @@
           </NFormItem>
         </template>
       </div>
+
+      <div class="form-section">
+        <div class="section-header">
+          <span class="section-dot" />
+          <span class="section-title">{{ t('agent.replyTools.section') }}</span>
+        </div>
+        <AgentReplyTools
+          v-model="formData.reply_tools"
+          :circle="isCircle"
+          :agent="agent"
+          :capabilities="capabilities"
+          :access="toolAccess"
+          :error-field="toolError?.field"
+          :error-message="toolErrorMessage"
+        />
+      </div>
     </NForm>
 
     <!-- 头像裁剪弹窗（1:1，仅预览圆形头像；确认后直接上传回填 URL） -->
@@ -425,10 +441,13 @@ import {
   NAvatar, NUpload, useMessage
 } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
-import { createAgent, updateAgent } from '@/api/agent'
-import { createCircleAgent, updateCircleAgent } from '@/api/circle'
+import { createAgent, updateAgent, getReplyToolCapabilities } from '@/api/agent'
+import { createCircleAgent, updateCircleAgent, getCircleReplyToolCapabilities } from '@/api/circle'
+import AgentReplyTools from './AgentReplyTools.vue'
+import { validCapabilities, normalizeReplyTools, replyToolsError } from '@/utils/agentReplyTools'
 import ImageCropperModal from '@/components/common/ImageCropperModal.vue'
 import { autoPostError, normalizeAutoPost } from '@/utils/agentAutoPost'
+import { useBreakpoint } from '@/composables/useBreakpoint'
 import { useImageUpload } from '@/composables/useImageUpload'
 import {
   AUTO_REPLY_THRESHOLD_MAX, AUTO_REPLY_WINDOW_HOURS_MAX, AUTO_REPLY_MAX_PER_HOUR_MAX,
@@ -452,12 +471,15 @@ const props = defineProps({
   // 编辑模式下凭据字段（api_protocol/base_url/api_key）是否可改：
   // 圈内仅圈主（30）可改，管理员编辑时传 false——整组隐藏且 diff 跳过，
   // 避免混提凭据字段触发后端 403。创建不受限（admin+ 均可带凭据创建）
-  canEditCredentials: { type: Boolean, default: true }
+  canEditCredentials: { type: Boolean, default: true },
+  // 回复工具的创建和编辑均需超管或圈主，并以能力接口再次确认。
+  canEditReplyTools: { type: Boolean, default: false }
 })
 const emit = defineEmits(['update:show', 'success'])
 
 const { t } = useI18n()
 const message = useMessage()
+const { isMobile } = useBreakpoint()
 
 const visible = computed({
   get: () => props.show,
@@ -519,7 +541,8 @@ const emptyForm = () => ({
   min_interval_sec: 60,
   // 自动回复高热度帖子 / 评论（auto_config.auto_reply），默认关闭
   auto_reply: emptyAutoReply(),
-  auto_post: normalizeAutoPost()
+  auto_post: normalizeAutoPost(),
+  reply_tools: normalizeReplyTools(props.agent?.auto_config?.reply_tools)
 })
 
 const formData = ref(emptyForm())
@@ -575,11 +598,36 @@ const handleCropConfirm = (payload) => {
   releaseCropperSrc()
 }
 
+const capabilities = ref(null)
+const capabilityStatus = ref('loading')
+const toolAccess = computed(() => {
+  if (!props.canEditReplyTools) return 'forbidden'
+  if (!capabilities.value) return capabilityStatus.value
+  return capabilities.value.can_edit ? 'editable' : 'forbidden'
+})
+
+// 仅修改工具时校验当前上限。平台收紧额度后仍允许单独修改其他字段。
+const toolsChanged = computed(() => toolAccess.value === 'editable' &&
+  JSON.stringify(formData.value.reply_tools) !== JSON.stringify(normalizeReplyTools(props.agent?.auto_config?.reply_tools)))
+const toolError = computed(() => toolsChanged.value
+  ? replyToolsError(formData.value.reply_tools, capabilities.value, isCircle.value)
+  : null)
+
+const toolErrorMessage = computed(() => {
+  const error = toolError.value
+  if (!error) return ''
+  return t('agent.replyTools.' + error.key, { ...error, label: t('agent.replyTools.' + error.field) })
+})
+
 // 弹窗打开时以当前 agent 初始化表单（编辑）或重置为默认值（创建）
 watch(
-  () => props.show,
-  show => {
+  [() => props.show, () => props.agent?.id, () => props.scope, () => props.circleId],
+  async ([show], _, onCleanup) => {
+    capabilities.value = null
+    capabilityStatus.value = 'loading'
     if (!show) return
+    let current = true
+    onCleanup(() => { current = false })
     const fresh = emptyForm()
     if (props.agent) {
       const a = props.agent
@@ -602,6 +650,18 @@ watch(
       if (!isCircle.value) fresh.auto_post = normalizeAutoPost(a.auto_config?.auto_post ?? {})
     }
     formData.value = fresh
+
+    // 旧版后端没有能力接口；仅将工具区降为只读，不阻塞其他配置。
+    try {
+      const res = isCircle.value
+        ? await getCircleReplyToolCapabilities(props.circleId)
+        : await getReplyToolCapabilities()
+      if (!current) return
+      if (validCapabilities(res.data)) capabilities.value = res.data
+      else capabilityStatus.value = 'unavailable'
+    } catch (error) {
+      if (current) capabilityStatus.value = (error.status ?? error.code) === 403 ? 'forbidden' : 'unavailable'
+    }
   },
   { immediate: true }
 )
@@ -653,7 +713,7 @@ const buildLlmParams = () => {
 
 const sortedJson = obj => JSON.stringify(obj, Object.keys(obj).sort())
 
-// 后端分别替换提供的子对象，另一个子对象缺席即保留。
+// 后端分别替换提供的子对象，未提交的子对象保留。
 const putAutoConfigChanges = (payload, agent) => {
   const f = formData.value
   const config = autoReplyChanged(f.auto_reply, agent) ? buildAutoConfig(f.auto_reply) : {}
@@ -662,6 +722,7 @@ const putAutoConfigChanges = (payload, agent) => {
     const original = normalizeAutoPost(agent?.auto_config?.auto_post ?? {})
     if (JSON.stringify(post) !== JSON.stringify(original)) config.auto_post = post
   }
+  if (toolsChanged.value) config.reply_tools = normalizeReplyTools(f.reply_tools)
   if (Object.keys(config).length) payload.auto_config = config
 }
 
@@ -751,6 +812,11 @@ const handleSubmit = async () => {
       JSON.stringify([...(props.agent.trigger_keywords || [])].sort())
   if (f.trigger_mode === 2 && (willSubmitTrigger || props.agent?.trigger_mode !== 2) && !f.trigger_keywords.length) {
     message.warning(t('agent.form.keywordsRequired'))
+    return
+  }
+
+  if (toolError.value) {
+    message.warning(toolErrorMessage.value)
     return
   }
 
@@ -994,5 +1060,20 @@ const handleSubmit = async () => {
   display: flex;
   justify-content: flex-end;
   gap: 12px;
+}
+
+@media (max-width: 768px) {
+  .api-grid, .rate-row, .llm-params {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .avatar-row {
+    flex-wrap: wrap;
+  }
+
+  .agent-form {
+    max-height: min(65dvh, calc(100dvh - 180px));
+    padding-right: 0;
+  }
 }
 </style>
