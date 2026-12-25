@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -30,14 +31,19 @@ func TestReplyModelBudgetsAndInvalidCalls(t *testing.T) {
 			{"duplicate", []app.ToolCall{valid("a"), valid("a")}, []app.ToolStatus{app.ToolEmpty, app.ToolInvalid}, true},
 			{"empty-id", []app.ToolCall{valid("")}, []app.ToolStatus{app.ToolInvalid}, true},
 			{"malformed", []app.ToolCall{invoke("a", domain.ToolSiteSearch, `{"query":2}`), invoke("b", domain.ToolSiteSearch, `{"query":"x","id":"secret"}`), invoke("c", domain.ToolSiteSearch, `{"query":"x","query":"y"}`), valid("d")}, []app.ToolStatus{app.ToolInvalid, app.ToolInvalid, app.ToolInvalid, app.ToolLimit}, false},
-			{"unauthorized", []app.ToolCall{invoke("a", "secret", `{}`), invoke("b", domain.ToolWebSearch, `{"query":"secret"}`), invoke("c", domain.ToolGetPost, fmt.Sprintf(`{"post_id":"%s"}`, sharedomain.NewID()))}, []app.ToolStatus{app.ToolInvalid, app.ToolDenied, app.ToolDenied}, false},
+			// 本组只启用站内搜索，明确区分未知工具与未启用工具。
+			{"unauthorized", []app.ToolCall{
+				invoke("a", "secret", `{}`),
+				invoke("b", domain.ToolWebSearch, `{"query":"secret"}`),
+				invoke("c", domain.ToolGetPost, fmt.Sprintf(`{"post_id":"%s"}`, sharedomain.NewID())),
+			}, []app.ToolStatus{app.ToolInvalid, app.ToolDenied, app.ToolDenied}, false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				hits := 0
 				s := replySession(t, replyScope(), 3, 4, fakeReplyTool{domain.ToolSiteSearch, func(context.Context, app.ToolInput) ([]app.ToolSource, app.ToolStatus, error) {
 					hits++
 					return nil, app.ToolEmpty, nil
-				}}, fakeReplyTool{name: domain.ToolGetPost})
+				}})
 				m := serveReplies(t, proto, modelStep{calls: tc.calls}, modelStep{text: "回答"})
 				_, u, err := m.run(t.Context(), s)
 				if (err != nil) != tc.stop || len(u.Calls) != len(tc.want) {
@@ -61,6 +67,51 @@ func TestReplyModelBudgetsAndInvalidCalls(t *testing.T) {
 					}
 				}
 			})
+		}
+	})
+}
+
+type observedReplyExecutor struct {
+	app.ToolExecutor
+	results []app.ToolResult
+}
+
+func (e *observedReplyExecutor) Execute(ctx context.Context, call app.ToolCall) (app.ToolResult, error) {
+	r, err := e.ToolExecutor.Execute(ctx, call)
+	e.results = append(e.results, r)
+	return r, err
+}
+
+// 已启用详情工具时，猜测 ID 的拒绝状态由会话定义。模型层须原样回填安全状态，
+// 同时确保未执行详情读取，未登记材料，也未把原始参数或虚假引用交给下一轮。
+func TestReplyModelGuessedPostID(t *testing.T) {
+	eachReplyProtocol(t, func(t *testing.T, proto string) {
+		hits := 0
+		s := replySession(t, replyScope(), 1, 2, fakeReplyTool{domain.ToolGetPost, func(context.Context, app.ToolInput) ([]app.ToolSource, app.ToolStatus, error) {
+			hits++
+			return nil, app.ToolEmpty, nil
+		}})
+		observer := &observedReplyExecutor{ToolExecutor: s}
+		id := sharedomain.NewID().String()
+		call := invoke("guess", domain.ToolGetPost, fmt.Sprintf(`{"post_id":"%s"}`, id))
+		m := serveReplies(t, proto, modelStep{calls: []app.ToolCall{call}}, modelStep{text: `{"content":"已查证","used_sources":[1]}`})
+		d, u, err := NewReplyModel().GenerateWithTools(t.Context(), m.req, s.Policy(), observer)
+		if err != nil || hits != 0 || len(s.Sources()) != 0 || len(observer.results) != 1 || len(u.Calls) != 1 {
+			t.Fatal(err, hits, s.Sources(), observer.results, u)
+		}
+		r := observer.results[0]
+		if r.CallID != call.ID || r.Status == "" || r.Status == app.ToolOK || len(r.Materials) != 0 ||
+			u.Calls[0].Name != call.Name || u.Calls[0].Status != r.Status || u.Fallback != r.Status {
+			t.Fatal(r, u)
+		}
+		if len(d.UsedSources) != 0 || !strings.Contains(d.Content, "未找到") {
+			t.Fatal(d)
+		}
+		payload, err := json.Marshal(r)
+		b := m.requests()
+		if err != nil || len(b) != 2 || !strings.Contains(b[1], fmt.Sprintf("%q", payload)) ||
+			strings.Contains(b[1], id) || strings.Contains(b[1], "post_id") || strings.Contains(b[1], "materials") {
+			t.Fatal(err, b)
 		}
 	})
 }
