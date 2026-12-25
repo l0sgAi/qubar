@@ -1,8 +1,11 @@
 package infrastructure
 
 import (
+	"net/netip"
 	"regexp"
+	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"interestBar/pkg/domains/aiagent/domain"
@@ -40,18 +43,40 @@ func publicWebQuery(raw, title string, limit int) (string, bool) {
 	return strings.Join(words, " "), true
 }
 
-// 只做静态检查，不解析 DNS，不访问结果地址。HTTP 展示链接沿用 HTTPS 的主机检查。
+// 对齐发布端 #367 的静态规则。只校验链接，发布前仍须独立复核 DNS。
+var webSourceHost = regexp.MustCompile(`^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z][A-Za-z0-9-]{1,62}$`)
+
 func publicWebLink(raw string) bool {
-	u, ok := safeResultURL(raw)
-	if !ok || !strings.ContainsAny(u.Hostname(), ".:") {
+	// URL.String 会转义路径中的控制字符，必须在转义前检查原文。
+	if len(raw) > maxTopicURLBytes || !utf8.ValidString(raw) || strings.ContainsAny(raw, "\\<>\"") ||
+		strings.IndexFunc(raw, func(r rune) bool {
+			return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r != ' ' && unicode.IsSpace(r)
+		}) >= 0 {
 		return false
 	}
-	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	u, ok := safeResultURL(raw)
+	if !ok || strings.HasSuffix(u.Host, ":") || len(u.String()) > maxTopicURLBytes {
+		return false
+	}
+	host := u.Hostname()
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if ip.Zone() != "" || ip.Is4() && strings.HasPrefix(u.Host, "[") {
+			return false
+		}
+	} else if len(host) > 253 || strings.ContainsAny(u.Host, "[]") || !webSourceHost.MatchString(host) {
+		return false
+	}
+	host = strings.ToLower(host)
 	if strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
 		return false
 	}
-	u.Scheme = "https"
-	_, err := netguard.CheckURL(u.String(), false)
+	if port := u.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return false
+		}
+	}
+	// 两种展示协议共用严格主机校验，保留来源的原始协议。
+	_, err := netguard.CheckURL("https://"+u.Host, false)
 	return err == nil
 }
 

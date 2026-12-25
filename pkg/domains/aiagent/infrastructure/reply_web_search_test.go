@@ -215,3 +215,31 @@ func TestWebSearchCancelAndTimeout(t *testing.T) {
 		}
 	}
 }
+
+// 在 URL 规范化和来源编号之前剔除不兼容结果，后续可用项仍可填满结果上限。
+func TestWebSearchKeepsOnlyPublishableSources(t *testing.T) {
+	t.Parallel()
+	srv := fakeBocha(t, jsonHandler(200, `{"data":{"webPages":{"value":[
+		{"name":"非法域名","url":"https://新闻.example.com/","snippet":"甲"},
+		{"name":"控制字符","url":"https://news.example.org/a\u202eb","snippet":"乙"},
+		{"name":"合法来源","url":"https://news.example.org:443/a","snippet":"丙"},
+		{"name":"非法端口","url":"https://news.example.org:65536/","snippet":"丁"},
+		{"name":"另一来源","url":"https://news.example.org/b","snippet":"戊"}
+	]}}}`))
+	tool := testWebTool(t, srv.URL)
+	tool.consume = func(context.Context, uuid.UUID, int, int) error { return nil }
+	scope := webScope()
+	p := webPolicy(scope)
+	p.MaxResults = 2
+	s := webSession(t, scope, p, tool)
+	got, err := s.Execute(t.Context(), webCall("mixed"))
+	sources := s.Sources()
+	if err != nil || got.Status != agentapp.ToolOK || len(got.Materials) != 2 || len(sources) != 2 {
+		t.Fatalf("result=%+v sources=%+v err=%v", got, sources, err)
+	}
+	for i, want := range []string{"https://news.example.org:443/a", "https://news.example.org/b"} {
+		if sources[i].URL != want || sources[i].Number != i+1 || got.Materials[i].Number != i+1 || got.Materials[i].Title != sources[i].Title {
+			t.Fatalf("unexpected source=%+v material=%+v", sources[i], got.Materials[i])
+		}
+	}
+}

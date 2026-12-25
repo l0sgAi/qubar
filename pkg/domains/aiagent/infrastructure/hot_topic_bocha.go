@@ -33,9 +33,10 @@ const (
 // bochaSource 博查 Web Search 适配器。只读取搜索结果的标题 / 摘要 / 链接 / 时间，
 // 绝不请求结果里的 URL（SSRF，见 #100）。出站走 netguard 受限客户端：直连不走代理（#48）。
 type bochaSource struct {
-	endpoint string
-	apiKey   string
-	client   *http.Client
+	endpoint  string
+	apiKey    string
+	client    *http.Client
+	acceptURL func(string) bool // 回复在 URL 规范化前校验原文，自动发帖留空。
 }
 
 func newBochaSource(endpoint, apiKey string, timeout time.Duration, allowPrivate bool) (*bochaSource, error) {
@@ -137,6 +138,9 @@ func (b *bochaSource) search(ctx context.Context, params bochaRequest) ([]domain
 	for _, p := range out.Data.WebPages.Value {
 		if len(items) >= params.Count {
 			break
+		}
+		if b.acceptURL != nil && !b.acceptURL(p.URL) {
+			continue
 		}
 		if item, ok := toTopicItem(p); ok {
 			items = append(items, item)

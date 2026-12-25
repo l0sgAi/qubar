@@ -24,6 +24,7 @@ func newReplyBocha(cfg conf.AiAgentSearch, allowPrivate bool) *bochaSource {
 	if err != nil {
 		return nil
 	}
+	src.acceptURL = publicWebLink
 	src.client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return src
 }
