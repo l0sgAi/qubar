@@ -123,9 +123,20 @@ func siteSearchFailure(ctx context.Context, err error) ([]ToolSource, ToolStatus
 	return nil, ToolUnavailable, nil
 }
 
-// 只提供纯文本摘要，去掉标记、链接及常见联系方式，不向模型传递正文或附件。
-var siteSearchSensitive = regexp.MustCompile(`(?i)<[^>]*>|(?:www\.|mailto:|tel:|data:|\w+://)[^\s<>]+|[\w.+-]+@[\w.-]+\.[a-z]+|(?:\+?86[- ]?)?1[3-9](?:[- ]?[0-9]){9}`)
+// 标题和摘要都先清洗完整文本，再交由会话按字符预算截断，避免泄露部分联系方式或凭据。
+var siteSearchMarkup = regexp.MustCompile(`<[^>]*>`)
+
+const siteSearchMobile = `(?:\+?86[ -]?)?1[3-9](?:[ -]?\d){9}`
+
+var siteSearchSensitive = regexp.MustCompile(`(?i)(?:[a-z][a-z0-9+.-]*://|www\.|data:|mailto:|tel:)[^\s<>，。！？]+|` +
+	`[\w.%+\-]+@[\w.\-]+\.[a-z]+|` + siteSearchMobile + `|` +
+	`(?:微信号?|wechat|qq|手机|电话|邮箱)\s*[:：=]?\s*(?:` + siteSearchMobile + `|[a-z0-9@.%_+\-]+)|` +
+	`(?:bearer\s+|(?:password|cookie|api[_-]?key|access[_-]?key(?:[_-]?id)?|secret(?:[_-]?access[_-]?key)?|token|signature)\s*["']?\s*[:：=]\s*(?:bearer\s+)?)` +
+	`(?:"[^"]*"|'[^']*'|[^\s，。！？]+)`)
 
 func siteSearchText(s string) string {
-	return strings.Join(strings.Fields(siteSearchSensitive.ReplaceAllString(html.UnescapeString(s), " ")), " ")
+	// 还原实体后再去掉标签并统一空白，覆盖标签包裹的值和不换行空格。
+	plain := siteSearchMarkup.ReplaceAllString(html.UnescapeString(s), "")
+	plain = strings.Join(strings.Fields(plain), " ")
+	return strings.Join(strings.Fields(siteSearchSensitive.ReplaceAllString(plain, " ")), " ")
 }

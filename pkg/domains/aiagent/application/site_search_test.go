@@ -207,3 +207,43 @@ func TestSiteSearchFailureAndCancellation(t *testing.T) {
 		})
 	}
 }
+
+func TestSiteSearchPrivateText(t *testing.T) {
+	t.Parallel()
+	for _, value := range []string{
+		"微信号：demo_ID-88", "微信 demo77", "WeChat=sample", "QQ: 1234567",
+		"手机：+86 138 1234 5678", "电话 010-12345678", "邮箱：abc+demo@example.org",
+		"token=sample", "Bearer sample.jwt.value", "password: 'sample value'", "Cookie: sid=sample",
+		"api-key=sample", "API_KEY: sample", "AccessKeyId=sample", "secret_access_key=sample",
+		"signature=sample", "token&#61;sample", "token=<b>sample</b>", "Bearer&nbsp;sample",
+		"git+ssh://example.org/path", "mailto:demo@example.org",
+	} {
+		if got := siteSearchText("公开 " + value + " 材料"); got != "公开 材料" {
+			t.Errorf("清洗 %q 后得到 %q", value, got)
+		}
+	}
+}
+
+func TestSiteSearchRedactsBeforeClipping(t *testing.T) {
+	t.Parallel()
+	scope := siteScope()
+	id, masked := sharedomain.NewID(), sharedomain.NewID()
+	// 原文的第 20 个字符在敏感值中间。清洗后，预算应留给后面的公开文字。
+	stub := &siteSearchStub{hits: []uuid.UUID{masked, id}, posts: map[uuid.UUID]PostExcerpt{
+		masked: {ID: masked, CircleID: scope.CircleID, Title: "无摘要", Summary: "微信号:example token=sample"},
+		id: {ID: id, CircleID: scope.CircleID, Title: "夜景 微信号：abcdefghijklmnopqrst " + strings.Repeat("星", 30),
+			Summary: "对焦 Bearer abcdefghijklmnopqrst " + strings.Repeat("月", 30)},
+	}}
+	s := siteSession(t, scope, stub, 2, 27)
+	got, err := s.Execute(t.Context(), siteCall(`{"query":"夜景"}`))
+	if err != nil || got.Status != ToolOK || len(got.Materials) != 1 || s.CanReadPost(masked) || !s.CanReadPost(id) {
+		t.Fatalf("纯敏感摘要不得登记来源或授权详情：%+v %v", got, err)
+	}
+	m := got.Materials[0]
+	if m.Title != "夜景 "+strings.Repeat("星", 17) || m.Text != "对焦 月月月月" || !m.Truncated || s.RemainingChars() != 0 {
+		t.Fatalf("清洗与截断顺序不符：%+v", m)
+	}
+	if sources := s.Sources(); len(sources) != 1 || sources[0].Title != m.Title || sources[0].Text != m.Text {
+		t.Fatalf("服务端来源与入模材料不一致：%+v", sources)
+	}
+}
