@@ -93,7 +93,8 @@ func (s *ReplySession) Execute(ctx context.Context, call ToolCall) (ToolResult, 
 		return r, nil
 	}
 	if call.Name == domain.ToolGetPost && !s.CanReadPost(input.PostID) {
-		r.Status = ToolDenied
+		// 与查无此帖、已撤回或转私密统一，不向模型区分未授权 ID。
+		r.Status = ToolUnavailable
 		return r, nil
 	}
 	if call.Name == domain.ToolWebSearch {
