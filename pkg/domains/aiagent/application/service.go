@@ -95,16 +95,19 @@ type CreateAgentInput struct {
 }
 
 // AutoConfigInput 自主行为配置入参（auto_config）。子对象按顶层 key 独立写入：
-// 传了 auto_reply 即整体替换该子对象，未传的子对象（含其他自主行为）保持不变。
+// 显式提交的子对象整体替换，未传的子对象保持不变。
 type AutoConfigInput struct {
-	AutoReply *domain.AutoReplyConfig `json:"auto_reply"`
-	AutoPost  *domain.AutoPostConfig  `json:"auto_post"` // 仅全局机器人（圈内机器人接口不接收）
+	// 延迟到鉴权后严格解码，区分省略与显式 null，避免未知字段被静默丢弃。
+	ReplyTools json.RawMessage         `json:"reply_tools,omitempty"`
+	AutoReply  *domain.AutoReplyConfig `json:"auto_reply"`
+	AutoPost   *domain.AutoPostConfig  `json:"auto_post"` // 仅全局机器人（圈内机器人接口不接收）
 }
 
 // AutoConfigVO 自主行为配置视图（未配置的子对象回显零值，即 enabled=false）。
 type AutoConfigVO struct {
-	AutoReply domain.AutoReplyConfig `json:"auto_reply"`
-	AutoPost  domain.AutoPostConfig  `json:"auto_post"`
+	ReplyTools domain.ReplyToolsConfig `json:"reply_tools"`
+	AutoReply  domain.AutoReplyConfig  `json:"auto_reply"`
+	AutoPost   domain.AutoPostConfig   `json:"auto_post"`
 }
 
 // UpdateAgentInput 更新机器人入参（指针字段，部分更新语义，同 user.UpdateProfileInput）。
@@ -149,6 +152,9 @@ type AgentVO struct {
 	Status            int                    `json:"status"`
 	CreateTime        time.Time              `json:"create_time"`
 	UpdateTime        time.Time              `json:"update_time"`
+
+	// 只读的平台配置交集，不替代回复时的公开性和授权复核。
+	EffectiveReplyTools domain.ReplyToolsConfig `json:"effective_reply_tools"`
 }
 
 // AgentListResult 机器人列表（offset 分页）。
@@ -164,6 +170,8 @@ type AgentListResult struct {
 // 所有方法第一个业务参数为操作者 userID，service 内统一做 role=1 校验，
 // handler 无需（也不应）自行判断，防止新增入口漏检。
 type AgentService interface {
+	// ReplyToolCapabilities 查询创建和编辑表单可用的工具及上限。
+	ReplyToolCapabilities(ctx context.Context, adminID uuid.UUID) (*ReplyToolCapabilities, error)
 	// CreateAgent 创建机器人（自动创建关联系统用户 role=2）。
 	CreateAgent(ctx context.Context, adminID uuid.UUID, input CreateAgentInput) (*AgentVO, error)
 	// GetAgent 获取机器人详情。
@@ -224,7 +232,7 @@ func (s *agentServiceImpl) CreateAgent(ctx context.Context, adminID uuid.UUID, i
 		return nil, err
 	}
 
-	agent, err := validateAndBuildAgent(ctx, input)
+	agent, err := validateAndBuildAgent(ctx, input, false)
 	if err != nil {
 		return nil, err
 	}
@@ -521,6 +529,7 @@ func toVO(a *domain.AiAgent) AgentVO {
 	if vo.TriggerKeywords == nil {
 		vo.TriggerKeywords = []string{}
 	}
+	vo.AutoConfig.ReplyTools, vo.EffectiveReplyTools = replyToolViews(a)
 	if ar, err := a.AutoConfig.AutoReply(); err == nil {
 		vo.AutoConfig.AutoReply = ar
 	} else {
@@ -568,7 +577,7 @@ func botEmailForID(agentID uuid.UUID) string {
 // validateAndBuildAgent 校验创建入参并构建实体公共部分（全局/圈内创建共用）。
 // 全量过 validateXxx 函数组 + api_key 加密 + 默认值补齐；ID/LinkedUserID/CircleID/
 // CreatorID 等归属字段由调用方按各自链路补齐。
-func validateAndBuildAgent(ctx context.Context, input CreateAgentInput) (*domain.AiAgent, error) {
+func validateAndBuildAgent(ctx context.Context, input CreateAgentInput, circle bool) (*domain.AiAgent, error) {
 	name := utils.SanitizeForPg(strings.TrimSpace(input.Name))
 	if err := validateName(name); err != nil {
 		return nil, err
@@ -602,7 +611,7 @@ func validateAndBuildAgent(ctx context.Context, input CreateAgentInput) (*domain
 			return nil, err
 		}
 	}
-	autoConfig, err := buildAutoConfigPatch(input.AutoConfig)
+	autoConfig, err := buildAutoConfigPatch(input.AutoConfig, circle)
 	if err != nil {
 		return nil, err
 	}
@@ -760,7 +769,7 @@ func buildAgentUpdateFields(ctx context.Context, repo domain.AgentRepository, ag
 	if scope != uuid.Nil && input.AutoConfig != nil && input.AutoConfig.AutoPost != nil {
 		return nil, errAutoPostGlobalOnly // 圈内机器人自动发帖见 #102
 	}
-	patch, err := buildAutoConfigPatch(input.AutoConfig)
+	patch, err := buildAutoConfigPatch(input.AutoConfig, scope != uuid.Nil)
 	if err != nil {
 		return nil, err
 	}
@@ -933,10 +942,17 @@ func buildAutoReply(cfg domain.AutoReplyConfig) (json.RawMessage, error) {
 }
 
 // buildAutoConfigPatch 校验并序列化传入的自主行为子对象（未传的子对象不出现在补丁里）。
-func buildAutoConfigPatch(in *AutoConfigInput) (domain.AutoConfigPatch, error) {
+func buildAutoConfigPatch(in *AutoConfigInput, circle bool) (domain.AutoConfigPatch, error) {
 	patch := domain.AutoConfigPatch{}
 	if in == nil {
 		return patch, nil
+	}
+	if in.ReplyTools != nil {
+		raw, err := buildReplyTools(in.ReplyTools, circle)
+		if err != nil {
+			return nil, err
+		}
+		patch[domain.AutoConfigKeyReplyTools] = raw
 	}
 	if in.AutoReply != nil {
 		raw, err := buildAutoReply(*in.AutoReply)
