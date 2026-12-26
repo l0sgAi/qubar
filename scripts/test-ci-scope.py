@@ -40,6 +40,10 @@ class ScopeTest(unittest.TestCase):
         self.assertEqual(ci.scope("pull_request", {"pull_request": {"base": {"ref": "main"}}}, MERGE), ci.ALL)
         self.assertEqual(ci.scope("workflow_dispatch", {}, HEAD), ci.ALL)
 
+    def test_nightly_dispatch_without_inputs_is_full(self):
+        for inputs in (None, {}, {"pr": ""}):
+            self.assertEqual(ci.scope("workflow_dispatch", {"inputs": inputs}, HEAD), ci.ALL)
+
     def test_only_verified_merge_is_light(self):
         event = dict(ref="refs/heads/develop", forced=False, before=BASE)
         merged = dict(PR, merged_at="now", merge_commit_sha=MERGE)

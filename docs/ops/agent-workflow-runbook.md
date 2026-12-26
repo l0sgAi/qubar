@@ -47,7 +47,7 @@ python3 scripts/agent-workflow.py finish 80 --issue 42 --sha "$HEAD_SHA" --execu
 
 - `scope` 总是运行工作流测试和发布预演。对 develop PR 按基线与合并结果计算差异，重命名同时覆盖旧路径。纯 Web 只构建 Web，普通说明文档省略重任务，生产 Go 变动保留跨端验证。迁移跑 DB 和集成。公共脚本、依赖、未知范围、主分支 PR 和普通手动派发全量执行。各必需检查核对实际结果，范围失败或应跑未跑均失败。密钥扫描、独立审查、风险检查继续生效。
 - 只有普通双亲合并、第一父提交等于推送前基线、第二父提交已包含基线、树完全一致、对应同仓库已合并 PR 且 head 最近一次 CI 成功时，develop 才只做轻量验证。其他推送回退全量。每日北京时间 03:23 从默认分支派发 develop 全量回归。需要复核时执行 `gh workflow run ci.yml --ref develop`。
-- [合入失败样本](https://github.com/l0sgAi/qubar/actions/runs/51801915589) 的 integration 在 `TestSharePost_ConcurrentSameUser` 观察到 2 次分享，期望 1 次，见 #284。带 integration 标签的命令也执行普通单测。保留这层覆盖，避免遗漏同包混合测试。lint 与 vet、单测并行，后两者共用 Go 编译缓存。lint 工具及分析缓存按工具链、依赖和规则隔离。
+- [合入失败样本](https://github.com/l0sgAi/qubar/actions/runs/51801915589) 的 integration 在 `TestSharePost_ConcurrentSameUser` 观察到 2 次分享，期望 1 次，见 #284。带 integration 标签的命令也执行普通单测。保留这层覆盖，避免遗漏同包混合测试。lint 与 vet、单测并行，后两者共用 Go 编译缓存。CI 校验官方工具包 SHA-256 后使用与 Makefile 同版本的 lint，版本不匹配时按 Makefile 源码安装。分析缓存按工具链、依赖和规则隔离。
 - [#379](https://github.com/l0sgAi/qubar/pull/379) 的[原 PR CI](https://github.com/l0sgAi/qubar/actions/runs/51810786461) 用时 232 秒，累计 8.90 runner 分钟。[合入后](https://github.com/l0sgAi/qubar/actions/runs/51812271367) 用时 184 秒，累计 8.65 分钟。回放相同提交，PR 只选中 Web，合入只保留轻量验证。回放不计为实际节省。用 Actions 的运行起止时间计算耗时，各 job 执行秒数之和除以 60 计算 runner 分钟。单列 PR 打开到最后必需项通过的时间、人工等待及独立审查，见本次 PR 的实测记录。
 - 本次变更沿用旧审批机制，不能审批自身。合入 develop 后先运行 CI，全流程审批、调度和定时任务待维护者与 #360 一同发布到 main 后启用。用新授权的高风险 PR 核对摘要、状态链接和新 SHA 拒绝旧批准，再检查低风险自动合并与次日全量运行。异常时暂停相关 PR，改用真人审批和手动全量 CI，经普通回退 PR 恢复旧版工作流，由维护者发布。不得关闭分支保护。
 

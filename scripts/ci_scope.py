@@ -73,7 +73,7 @@ def scope(event, payload, sha):
             return set()
     if event == "pull_request" and payload["pull_request"]["base"]["ref"] == "develop":
         base = payload["pull_request"]["base"]["sha"]
-    elif event == "workflow_dispatch" and payload.get("inputs", {}).get("pr"):
+    elif event == "workflow_dispatch" and (payload.get("inputs") or {}).get("pr"):
         number = payload["inputs"]["pr"]
         if not re.fullmatch(r"[1-9][0-9]*", number):
             return ALL
