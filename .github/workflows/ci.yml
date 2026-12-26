@@ -7,17 +7,50 @@ on:
   push:
     branches: [develop]
   workflow_dispatch: # pr-sync 用 GITHUB_TOKEN 更新分支后补跑（GITHUB_TOKEN 的 push 不会触发 pull_request）
+    inputs:
+      pr:
+        description: pr-sync 补跑的 PR 编号，留空跑全量
+        required: false
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || inputs.pr || github.ref }}-${{ github.event_name == 'workflow_dispatch' && !inputs.pr && 'full' || 'change' }}
   cancel-in-progress: true
 
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.scope.outputs.go }}
+      integration: ${{ steps.scope.outputs.integration }}
+      image: ${{ steps.scope.outputs.image }}
+      db: ${{ steps.scope.outputs.db }}
+      iac: ${{ steps.scope.outputs.iac }}
+      web: ${{ steps.scope.outputs.web }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: 工作流与发布规则回归
+        run: |
+          python3 scripts/test-agent-workflow.py
+          python3 scripts/test-ci-scope.py
+          node --test scripts/test-agent-gate.cjs
+          python3 scripts/test-product-release.py
+          scripts/test-stage-product.sh
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_scope.py
+
   # 与本机 make verify 同一套 make 目标（db job 覆盖其余的 migrate-check / migrate-test）
-  go:
+  run-go:
+    needs: scope
+    if: needs.scope.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -25,12 +58,44 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make fmt-check vet
-      - run: make lint
       - run: make test
+
+  lint:
+    needs: scope
+    if: needs.scope.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/cache@v5
+        with:
+          path: ~/.cache/golangci-lint
+          key: lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Makefile', 'go.mod', 'go.sum', '.golangci.yml') }}-${{ github.sha }}
+          restore-keys: |
+            lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Makefile', 'go.mod', 'go.sum', '.golangci.yml') }}-
+      - name: 安装与 Makefile 同版本的 lint 工具
+        run: |
+          # 冷缓存下避免现场编译 lint 工具链。版本变化时回到 Makefile 的源码安装流程。
+          version=2.14.0
+          if grep -Fxq "GOLANGCI_LINT_VERSION := v$version" Makefile; then
+            package="golangci-lint-$version-linux-amd64"
+            archive="$RUNNER_TEMP/lint.tar.gz"
+            curl -fsSL --retry 3 -o "$archive" \
+              "https://github.com/golangci/golangci-lint/releases/download/v$version/$package.tar.gz"
+            echo "ab90aeb7b066f92a33415b638a50fe5344bbb75a0d32ad30cc248d88f81032ab  $archive" | sha256sum -c -
+            mkdir -p bin
+            tar -xOf "$archive" "$package/golangci-lint" > "bin/golangci-lint-v$version"
+            chmod +x "bin/golangci-lint-v$version"
+          fi
+      - run: make lint
 
   # 集成测试：起与本机相同的开发栈（deploy/compose/dev）→ 迁移 → make test-integration。
   # 只起测试用到的 PG / Redis / Redpanda（ES 镜像要现场构建 IK，当前没有 ES 集成测试）。
-  integration:
+  run-integration:
+    needs: scope
+    if: needs.scope.outputs.integration == 'true'
     runs-on: ubuntu-latest
     env:
       QUBAR_TEST_REQUIRE_STACK: "1" # 栈不可达时失败而不是 Skip
@@ -47,7 +112,9 @@ jobs:
         if: failure()
         run: docker compose -f deploy/compose/dev/compose.yml logs --tail=200 postgres redis redpanda
 
-  image:
+  run-image:
+    needs: scope
+    if: needs.scope.outputs.image == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -62,7 +129,9 @@ jobs:
           cache-to: type=gha,mode=max
 
   # 数据库迁移：规范检查 + Squawk + 临时 PG18 从零回放（规则见 migrations/README.md）
-  db:
+  run-db:
+    needs: scope
+    if: needs.scope.outputs.db == 'true'
     runs-on: ubuntu-latest
     env:
       MIGRATE_IMAGE: migrate/migrate:v4.20.1 # 与 deploy/ansible/group_vars/all.yml migrate_image 一致
@@ -147,7 +216,9 @@ jobs:
           path: schema.sql
           retention-days: 14
 
-  iac:
+  run-iac:
+    needs: scope
+    if: needs.scope.outputs.iac == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -185,54 +256,33 @@ jobs:
       - name: shellcheck
         run: shellcheck deploy/scripts/*.sh scripts/*.sh
 
-  web-scope:
-    runs-on: ubuntu-latest
-    outputs:
-      required: ${{ steps.scope.outputs.required }}
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - name: 预演产品版本与组件范围
-        run: |
-          python3 scripts/test-product-release.py
-          scripts/test-stage-product.sh
-      - id: scope
-        env:
-          BASE_REF: ${{ github.base_ref }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          # pr-sync 手动补跑完整 web 检查。普通 PR 用合并基线，push 用事件前一 SHA。
-          required=true
-          base=$BEFORE
-          if [ -n "$BASE_REF" ]; then base=$(git merge-base HEAD "origin/$BASE_REF"); fi
-          if [ -n "$base" ] && git cat-file -e "$base^{commit}"; then
-            if git diff --quiet "$base" HEAD -- web cmd pkg go.mod go.sum docs/api ':(glob)docs/**/*frontend*' .github scripts Makefile; then
-              required=false
-            else
-              test "$?" -eq 1
-            fi
-          fi
-          echo "required=$required" >> "$GITHUB_OUTPUT"
-
-  web-build:
-    permissions:
-      contents: read
-      actions: read
-    needs: web-scope
-    if: needs.web-scope.outputs.required == 'true'
+  run-web:
+    needs: scope
+    if: needs.scope.outputs.web == 'true'
     uses: ./.github/workflows/web-build.yml
 
-  web:
-    needs: [web-scope, web-build]
+  # 保持分支规则的六个固定名称。每个结果都要与范围一致，不能把意外跳过当成功。
+  results:
+    name: ${{ matrix.check }}
     if: always()
+    needs: [scope, run-go, lint, run-integration, run-image, run-db, run-iac, run-web]
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [go, integration, image, db, iac, web]
     runs-on: ubuntu-latest
     steps:
-      - name: 检查范围与实际结果必须一致
+      - name: 核验实际执行结果
         env:
-          SCOPE: ${{ needs.web-scope.result }}
-          REQUIRED: ${{ needs.web-scope.outputs.required }}
-          BUILD: ${{ needs.web-build.result }}
+          SCOPE: ${{ needs.scope.result }}
+          REQUIRED: ${{ needs.scope.outputs[matrix.check] }}
+          RESULT: ${{ needs[format('run-{0}', matrix.check)].result }}
+          LINT: ${{ needs.lint.result }}
+          CHECK: ${{ matrix.check }}
         run: |
           test "$SCOPE" = success
-          case "$REQUIRED/$BUILD" in true/success|false/skipped) ;; *) exit 1 ;; esac
+          verify_result() {
+            case "$REQUIRED/$1" in true/success|false/skipped) ;; *) exit 1 ;; esac
+          }
+          verify_result "$RESULT"
+          if [ "$CHECK" = go ]; then verify_result "$LINT"; fi

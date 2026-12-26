@@ -1,4 +1,4 @@
-<!-- 一个 PR 只解决一个 issue；目标分支 develop。规则见 CLAUDE.md -->
+<!-- 一个完整需求优先一个 PR，允许多个 commit；目标分支 develop。规则见 CLAUDE.md -->
 
 Closes #
 
@@ -17,5 +17,5 @@ Closes #
 
 ## 风险
 
-- [ ] 触及高风险路径（迁移、部署、CI、鉴权 / 加密 / SSRF、配置、agent 规则）：已自动打 `risk:high`，需人工审核，不开 auto-merge
+- [ ] 触及高风险路径（迁移、部署、CI、鉴权 / 加密 / SSRF、配置、agent 规则）：已说明影响，保留 `risk:high`，须真人或经全流程授权的 Agent 审批，不开 auto-merge
 - [ ] 包含迁移：兼容正在运行的旧版本应用（expand / contract，见 migrations/README.md）

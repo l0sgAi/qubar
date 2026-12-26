@@ -1,18 +1,13 @@
-# PR 闸口（l0sgAi/qubar#67 P3），三个 job 串行，保证后面的 job 看到的是最终标签：
+# PR 闸口（l0sgAi/qubar#67 P3），先打标签，再执行审批和自动合并判断，保证后面的 job 看到的是最终标签：
 #   label：按 .github/labeler.yml 的路径给 PR 打 risk:high（只加不减；只在 opened / synchronize / reopened 时跑，
 #          人手动去掉 risk:high 后不会被立刻加回来）。
 #   gate ：给 PR 头提交写 commit status `risk-gate`（develop 分支规则的必需检查）：
 #          - 没有 risk:high → success；
-#          - 有 risk:high → 需要有写权限的人（非 bot）评论 `/approve <head-sha>`（至少 7 位），
-#            新的 push 会改变 head sha，之前的 /approve 自动失效。
-#   automerge：同仓库、非草稿、目标 develop、无 risk:high / hold 的 PR 开 auto-merge，必需检查全绿后合并。
-#          Dependabot PR 不做特殊处理（有意为之）：只改 go.mod / go.sum 的会自动合并；改 .github/** 的 Actions 版本 PR
-#          有 risk:high，要 /approve 后手动合并。不想自动合并某个依赖 PR 时打 hold。
-# pull_request_target / issue_comment 都从默认分支（main）取本文件，PR 无法改它来放行自己；不 checkout、不执行 PR 代码。
-# 因此合并到 develop 后要等发版到 main 才生效。
-# 已知限制：在本机以你的账号运行的 agent 理论上也能以你的身份评论 /approve（.claude/settings.json 已禁止 agent 评论）；
-# Actions 里的 agent 是 claude[bot]，评论不会被计入。
+#          - 有 risk:high → 真人评论，或本地 agent 经维护者全流程授权后从 main 派发。
+#   automerge：仅处理无 risk:high / hold 的同仓库非草稿 develop PR。
+# 特权任务不 checkout，不执行 PR 代码。新审批入口随 main 发布后生效。
 name: pr-gate
+run-name: ${{ inputs.agent_sha && format('Agent PR#{0} {1}', inputs.pr, inputs.agent_sha) || format('Risk gate PR#{0}', github.event.pull_request.number || github.event.issue.number || inputs.pr) }}
 
 on:
   pull_request_target:
@@ -24,6 +19,12 @@ on:
       pr:
         description: PR 编号
         required: true
+      agent_sha:
+        description: 仅全流程授权时填写当前 PR 完整 head SHA
+        required: false
+      source:
+        description: 对话授权引用 chat:<会话或指令标识>，不要填写对话内容
+        required: false
 
 permissions:
   contents: read
@@ -47,7 +48,7 @@ jobs:
   gate:
     needs: label
     if: >-
-      always() && needs.label.result != 'failure' &&
+      always() && contains(fromJSON('["success","skipped"]'), needs.label.result) &&
       (github.event_name != 'issue_comment' ||
        (github.event.issue.pull_request && startsWith(github.event.comment.body, '/approve')))
     runs-on: ubuntu-latest
@@ -55,6 +56,8 @@ jobs:
       - uses: actions/github-script@v9
         env:
           PR_INPUT: ${{ inputs.pr }}
+          AGENT_SHA: ${{ inputs.agent_sha }}
+          SOURCE: ${{ inputs.source }}
         with:
           script: |
             const { owner, repo } = context.repo;
@@ -64,7 +67,37 @@ jobs:
             const set = (state, description) =>
               github.rest.repos.createCommitStatus({ owner, repo, sha, state, context: 'risk-gate', description: description.slice(0, 140) });
 
-            const labels = (await github.rest.issues.listLabelsOnIssue({ owner, repo, issue_number: number, per_page: 100 })).data.map(l => l.name);
+            const labels = pr.labels.map(l => l.name);
+            const { AGENT_SHA: expected, SOURCE: source } = process.env;
+            if (expected || source) {
+              // 禁止重跑旧授权、从功能分支派发，或使用 PR 文本提供的身份。
+              const actor = context.actor;
+              if (context.eventName !== 'workflow_dispatch' || context.ref !== 'refs/heads/main' ||
+                  context.payload.repository.default_branch !== 'main' || process.env.GITHUB_RUN_ATTEMPT !== '1' ||
+                  context.payload.sender?.type !== 'User' || actor !== context.payload.sender.login ||
+                  !/^chat:[a-zA-Z0-9_-]{1,80}$/.test(source) || !/^[a-f0-9]{40}$/.test(expected) || expected !== sha ||
+                  pr.state !== 'open' || pr.draft !== false || pr.base.ref !== 'develop' ||
+                  pr.head.repo?.full_name !== context.payload.repository.full_name || pr.auto_merge ||
+                  !labels.includes('risk:high') || labels.includes('hold')) {
+                throw new Error('授权来源、PR 状态或提交不匹配');
+              }
+              const { data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: actor });
+              if (!['admin', 'maintain', 'write'].includes(perm.permission)) throw new Error('缺少写权限');
+              const { data: diff } = await github.rest.repos.compareCommitsWithBasehead({
+                owner, repo, basehead: `${pr.base.sha}...${sha}`, per_page: 1
+              });
+              if (diff.status !== 'ahead') throw new Error('请先同步 develop');
+              const url = `${process.env.GITHUB_SERVER_URL}/${owner}/${repo}/actions/runs/${context.runId}`;
+              const record = { source, actor, pr: number, sha, time: new Date().toISOString(), url };
+              await core.summary.addHeading('Agent 全流程授权').addCodeBlock(JSON.stringify(record), 'json').write();
+              await github.rest.repos.createCommitStatus({ owner, repo, sha, state: 'success', context: 'risk-gate',
+                description: `agent PR#${number} ${sha} by ${actor}`, target_url: url });
+              return;
+            }
+            if (labels.includes('hold')) {
+              await set('pending', 'hold');
+              return;
+            }
             if (!labels.includes('risk:high')) {
               await set('success', 'not risk:high');
               return;
@@ -82,11 +115,11 @@ jobs:
                 return;
               }
             }
-            await set('pending', `risk:high: maintainer must comment /approve ${sha.slice(0, 7)}`);
+            await set('pending', `risk:high: delegated approval or /approve ${sha.slice(0, 7)}`);
 
   automerge:
     needs: label
-    if: always() && needs.label.result != 'failure' && github.event_name == 'pull_request_target'
+    if: always() && contains(fromJSON('["success","skipped"]'), needs.label.result) && github.event_name == 'pull_request_target'
     runs-on: ubuntu-latest
     permissions:
       contents: write

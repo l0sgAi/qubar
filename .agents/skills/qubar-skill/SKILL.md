@@ -41,6 +41,9 @@ qubar（Go module `interestBar`）是一个 DDD 模块化单体的兴趣社区�
 
 ## 开工检查清单（每次实施前过一遍）
 
+默认一个完整需求、一个 issue、一个 PR，允许多个 commit，描述写 `Closes #N`。不按行数拆单。仅因上下文容量、独立交付验收、兼容性或独立发布回滚需要才拆分。共享上下文或需边做边对齐的工作一律由单智能体完成。只有边界完全解耦、接口契约已锁定、改动文件互不重叠、可独立验证且收益明确时才允许并行，优先由主智能体统一集成。
+评估或建单不启动开发。普通开发授权止于 PR 和修复。仅明确委托全流程时按 [维护手册](../../../docs/ops/agent-workflow-runbook.md) 核验当前 SHA、审批和合入 develop。
+
 1. **有没有现成的？** 先翻 `references/domain-guide.md` 或 grep，确认要加的能力不是某个域已实现的方法（如 `circleRepo.GetByIDs`、`UserFacade.GetBriefs`）。**复用优先于新建。**
 2. **改动落在哪一层？** 每层职责固定（见"四层职责"）。别把 infra 接口写进 application，别把 ES/Redis import 进 domain。
 3. **要不要跨域？** 跨域必须走 Facade/Port 接口 + composition 桥接器，**禁止** import 兄弟域包。
