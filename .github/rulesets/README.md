@@ -8,7 +8,7 @@ GitHub 上的分支规则、仓库设置和标签不在代码里，这里记录�
 - 只能通过 PR 合入；禁止 force push、禁止删除分支。
 - 必须通过的检查：`web` / `go` / `db` / `image` / `iac` / `gitleaks` / `integration`，以及 P3 的 `risk-gate`（`pr-gate.yml`）和 `claude-review`（`claude-review.yml`），且来源限定为 GitHub Actions（`integration_id: 15368`），防止伪造的同名 status 放行。新规则在工作流合入、PR 和补跑都上报 web 后由管理员按下文应用。
 - 要求分支与 develop 保持最新（strict）。没有 merge queue（个人账号仓库不支持），由它防止两个各自绿的 PR 合并后互相冲突；落后时 `gh pr update-branch <PR>` 或在 PR 页面点 Update branch。
-- 不要求 approve：仓库只有一个人，GitHub 不允许作者 approve 自己的 PR。人工审核由必需检查 `risk-gate` 强制：带 `risk:high` 的 PR 要维护者评论 `/approve <head-sha>` 才能合并（新的 push 会让之前的批准失效）。
+- 由 `risk-gate` 核验高风险审批，保留真人 `/approve <head-sha>`，允许受托的本地 Agent 经 main 工作流独立审批。新提交需重新审批。见[维护手册](../../docs/ops/agent-workflow-runbook.md)。
 - `claude-review` 是必需检查：没配 `CLAUDE_CODE_OAUTH_TOKEN` 或额度用完时所有 PR 都会卡住，需要 admin 在 PR 上越过规则合并。
 - admin 可以在 PR 上越过规则合并（`bypass_mode: pull_request`），但不能直接 push 到 develop。
 - **生效顺序**：`pr-gate`（`pull_request_target`）和所有 claude-code-action 工作流都只按默认分支（main）上的版本运行。
@@ -60,22 +60,22 @@ gh api -X PATCH repos/l0sgAi/qubar -F allow_auto_merge=true -F delete_branch_on_
 
 | 标签 | 含义 |
 |---|---|
-| `agent:triage` | 新 issue，spec 待人审核（issue 模板默认带上） |
-| `agent:ready` | spec 已审核，由 Actions 的 `agent-dispatch` 认领 |
-| `agent:local` | spec 已审核，由本地 Claude Code session 实现；不被 `agent-dispatch` 认领，不打 `agent:wip` |
+| `agent:triage` | 新 issue 等待分流，维护者下达开发指令后 agent 可直接切换标签 |
+| `agent:ready` | 已授权交给 Actions 的 `agent-dispatch` 认领 |
+| `agent:local` | 已授权由本地 Codex / Claude Code 会话实现；不被 `agent-dispatch` 认领，不打 `agent:wip` |
 | `agent:wip` | Actions agent 开发中（只用于 `agent:ready` 模式） |
 | `agent:review` | PR 已开，等 CI / review |
-| `agent:found` | AI 巡检发现的问题，待人筛选 |
-| `risk:high` | 触及高风险路径：不开 auto-merge，`risk-gate` 等 `/approve <head-sha>`（`pr-gate` 按 `.github/labeler.yml` 自动打） |
+| `agent:found` | 巡检或开发时发现的问题，维护者明确指定实现后可由 agent 分流 |
+| `risk:high` | 触及高风险路径：不开 auto-merge，`risk-gate` 等当前 SHA 的有效审批（`pr-gate` 按 `.github/labeler.yml` 自动打） |
 | `hold` | 暂停：关闭 auto-merge（人手动打，或 agent-fix 达到 3 次上限时自动打） |
 
 ```bash
-gh label create agent:triage --color FBCA04 --description "新 issue，spec 待人审核" --force
+gh label create agent:triage --color FBCA04 --description "等待分流，维护者下达实现指令后 agent 可改标签" --force
 gh label create agent:ready  --color 0E8A16 --description "spec 已审核，agent 可认领" --force
 gh label create agent:local  --color 0E8A16 --description "由本地 session 实现（不被 agent-dispatch 认领）" --force
 gh label create agent:wip    --color 1D76DB --description "agent 开发中" --force
 gh label create agent:review --color 5319E7 --description "PR 已开，等 CI / review" --force
 gh label create agent:found  --color C5DEF5 --description "AI 巡检发现，待人筛选" --force
-gh label create risk:high    --color B60205 --description "高风险路径，必须人工审核，不开 auto-merge" --force
+gh label create risk:high    --color B60205 --description "高风险路径，需要显式审批，不开 auto-merge" --force
 gh label create hold         --color 000000 --description "暂停 auto-merge，等人处理" --force
 ```
