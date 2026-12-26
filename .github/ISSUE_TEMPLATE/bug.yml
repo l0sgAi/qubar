@@ -39,6 +39,6 @@ body:
       label: 风险等级
       options:
         - 低：单领域内业务逻辑 / 测试 / 文档
-        - 高：需要人工审核
+        - 高：需要显式审批
     validations:
       required: true

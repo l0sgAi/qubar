@@ -13,7 +13,7 @@
 
 - **小改动**（错别字、文档、明显的 bug）：直接提 PR。
 - **较大的改动**（新接口、表结构变更、新领域）：先开 issue 对齐方案再写代码。想认领已有 issue，在下面评论即可。
-- Issue 模板在 [.github/ISSUE_TEMPLATE](.github/ISSUE_TEMPLATE)。新 issue 默认带 `agent:triage`，等维护者审核。
+- Issue 模板在 [.github/ISSUE_TEMPLATE](.github/ISSUE_TEMPLATE)。新 issue 默认带 `agent:triage`。维护者明确下达开发指令后，agent 可直接改分流标签并开工。
 - 发现安全问题？请不要公开提 issue，先私下联系维护者。
 
 ## 本地环境
@@ -68,16 +68,16 @@ make test-integration  # 连开发栈的集成测试（需先 make dev-up）
 - 分支命名：`feature/<slug>-<yyyymmdd>`，修 issue 用 `fix/<issue号>-<slug>`。
 - commit 用英文 [Conventional Commits](https://www.conventionalcommits.org/)，如 `feat(post): add draft status`、
   `fix(auth): handle expired state (#48)`。
-- 一个 PR 只解决一个 issue（描述里写 `Closes #N`）；业务代码改动尽量 ≤ 500 行（测试不计），大需求拆成多个 issue。
+- 默认一个完整需求、一个 issue、一个 PR，允许多个 commit，描述写 `Closes #N`。不按行数拆单。仅因上下文容量、独立交付验收、兼容性或独立发布回滚需要才拆分。
 - 按 [PR 模板](.github/pull_request_template.md) 填写：做了什么、怎么验证的（`make verify` 结果、调用过的接口）、哪些没验证。
 
 ### 审查与合并
 
-- 每个 PR 都会跑 CI（`go` / `db` / `image` / `iac` / `gitleaks` / `integration`），除维护者审查外还有 Claude 自动审查。
+- 每个 PR 都会跑 CI（`go` / `db` / `image` / `iac` / `gitleaks` / `integration` / `web`），除维护者审查外还有 Claude 自动审查。
   需要仓库密钥的检查在 fork 来的 PR 上可能不会运行，由维护者处理。
-- 触及高风险路径的 PR 会被自动打上 `risk:high`，必须经维护者明确批准：`migrations/**`、`deploy/**`、`.github/**`、
+- 触及高风险路径的 PR 会被自动打上 `risk:high`，需要显式审批：`migrations/**`、`deploy/**`、`.github/**`、
   `Dockerfile`、`pkg/domains/auth/**`、`pkg/server/auth/**`、`pkg/util/netguard/**`、`pkg/util/crypto/**`、`pkg/conf/**`。
-  请在 PR 描述里显式说明这类改动。
+  请在 PR 描述里显式说明这类改动。授权全流程时，本地 Agent 可以走独立审批通道，所有必需检查通过后合入 `develop`。
 - `develop` 有新提交时，把 `origin/develop` 合并进你的分支（或在 GitHub 上点 "Update branch"）。
 
 ## 关于 AI agent
