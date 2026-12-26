@@ -19,7 +19,7 @@ REQUIRED = "go db image iac gitleaks integration web risk-gate claude-review".sp
 class WorkflowTest(unittest.TestCase):
     def setUp(self):
         self.issue = {"state": "open", "labels": [{"name": "enhancement"}, {"name": "agent:triage"}]}
-        self.pr = dict(state="OPEN", isDraft=False, isCrossRepository=False, baseRefName="develop",
+        self.pr = dict(body="Closes #42", state="OPEN", isDraft=False, isCrossRepository=False, baseRefName="develop",
                        baseRefOid="1" * 40, headRefOid=HEAD, mergeable="MERGEABLE", mergeStateStatus="CLEAN",
                        labels=[{"name": "risk:high"}], autoMergeRequest=None, reviewDecision="")
         self.checks = {name: dict(name=name, state="SUCCESS", description="") for name in REQUIRED}
@@ -38,6 +38,8 @@ class WorkflowTest(unittest.TestCase):
     def github(self, *args):
         if args == ("api", f"repos/{REPO}/issues/42"):
             return self.issue
+        if args[:2] == ("api", f"repos/{REPO}/actions/runs/123"):
+            return self.run_record
         if args[:2] == ("pr", "view"):
             self.views += 1
             return {**self.pr, **(self.changed if self.views > 1 else {})}
@@ -49,7 +51,11 @@ class WorkflowTest(unittest.TestCase):
             return [[], [self.comment]]
         if args == ("api", f"repos/{REPO}/collaborators/alice/permission"):
             return {"permission": self.permission}
-        if args[:2] == ("issue", "edit"):
+        if args[:2] == ("issue", "close"):
+            self.issue["state"] = "closed"
+        elif args[:2] in (("workflow", "run"), ("pr", "create")) or "/update-branch" in args[1]:
+            pass
+        elif args[:2] == ("issue", "edit"):
             self.issue["labels"] = [{"name": "enhancement"}, {"name": args[args.index("--add-label") + 1]}]
         elif args[:2] != ("pr", "merge"):
             self.fail(f"意外的 gh 调用 {args}")
@@ -141,6 +147,64 @@ class WorkflowTest(unittest.TestCase):
                 self.reject_merge()
         self.permission = "read"
         self.reject_merge()
+
+
+    def test_agent_approval_pins_source_and_head(self):
+        self.pr["mergeStateStatus"] = "BLOCKED"
+        for sha, source in [(HEAD, ""), (HEAD, "issue:42"), ("b" * 40, "chat:123")]:
+            with self.assertRaises(RuntimeError):
+                workflow.approve(42, sha, source, True)
+        workflow.approve(42, HEAD, "chat:123")
+        self.assertFalse(self.writes)
+        workflow.approve(42, HEAD, "chat:123", True)
+        self.assertEqual(self.writes, [("workflow", "run", "pr-gate.yml", "-R", REPO, "--ref", "main",
+                                        "-f", "pr=42", "-f", "agent_sha=" + HEAD, "-f", "source=chat:123")])
+
+    def test_agent_approval_provenance(self):
+        self.run_record = dict(display_title=f"Agent PR#42 {HEAD}", path=".github/workflows/pr-gate.yml", head_branch="main", event="workflow_dispatch",
+                               conclusion="success", run_attempt=1, actor=dict(login="alice", type="User"),
+                               head_repository={"full_name": REPO})
+        gate = self.checks["risk-gate"]
+        gate.update(description=f"agent PR#42 {HEAD} by alice", link=f"https://github.com/{REPO}/actions/runs/123")
+        workflow.merge(42, expected=HEAD)
+        for change in [dict(display_title="Risk gate PR#42"), dict(head_branch="develop"), dict(run_attempt=2), dict(conclusion="failure"),
+                       dict(actor=dict(login="bob", type="User")), dict(event="push"), dict(path="other.yml")]:
+            with patch.dict(self.run_record, change):
+                self.reject_merge()
+        for change in [dict(link="https://example.org"), dict(description=f"agent PR#43 {HEAD} by alice")]:
+            with patch.dict(gate, change):
+                self.reject_merge()
+        self.permission = "read"
+        self.reject_merge()
+
+    def test_sync_and_finish(self):
+        with patch.dict(self.pr, mergeStateStatus="BEHIND"):
+            workflow.sync(42, True)
+        self.assertIn("expected_head_sha=" + HEAD, self.writes.pop())
+        with self.assertRaises(RuntimeError):
+            workflow.finish(42, 43, HEAD, True)
+        with self.assertRaises(RuntimeError):
+            workflow.finish(42, 42, "b" * 40, True)
+        self.assertFalse(self.writes)
+        self.issue["labels"] = [{"name": "agent:review"}]
+        self.pr["state"] = "MERGED"
+        workflow.finish(42, 42, HEAD, True)
+        self.assertEqual(self.issue["state"], "closed")
+        self.assertEqual(len(self.writes), 1)
+        workflow.finish(42, 42, HEAD, True)
+        self.assertEqual(len(self.writes), 1)
+
+    def test_pr_requires_explicit_link_and_local_assignment(self):
+        self.assertFalse(workflow.linked("Closes #42\nCloses #43", 42))
+        self.assertTrue(workflow.linked("Closes #42\r\n", 42))
+        with self.assertRaises(RuntimeError):
+            workflow.create_pr(42, "title", "body", True)
+        self.issue["labels"] = [{"name": "agent:local"}]
+        with patch.object(Path, "read_text", return_value="Closes #42"), \
+                patch("subprocess.check_output", return_value="feature/example"):
+            workflow.create_pr(42, "title", "body", True)
+        self.assertEqual(self.writes[0][:2], ("pr", "create"))
+        self.assertEqual(self.writes[1][-1], "agent:review")
 
 
 if __name__ == "__main__":

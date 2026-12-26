@@ -124,14 +124,14 @@ jobs:
             规则：
             - 每一条都要自己读代码确认，写清文件路径和行号；不确定的不报。宁缺毋滥，没有值得报的就返回空数组。
             - open-issues.txt 或 closed-patrol.txt 已经覆盖的问题不要报。
-            - 每条是一个 PR 能做完的小任务（业务代码不超过 ~500 行）。
+            - 每条对应一个完整需求，合并紧密耦合的问题，不按行数拆单。
             把结果放进结构化输出的 `findings`（按价值从高到低，不超过上面的条数），每条：
             - key：稳定的去重键，格式 `<kind>:<主要文件路径>:<符号或主题>`，例如 `todo:pkg/domains/post/service/post.go:ListHot`；
               同一个问题哪天巡检都要生成同样的 key。
             - kind：test-gap / todo / doc-drift / dependency。template：缺陷用 bug，其余用 task。
             - title：Conventional Commits 风格、中文描述，例如 `test(post): 补充 ListHot 分页边界的单元测试`。
             - fields：按 .github/ISSUE_TEMPLATE/<template>.yml 的 body 填写，键是各字段的 id（markdown 块除外），值是 Markdown；
-              dropdown 字段的值必须与模板 options 里的某一项完全相同；涉及 CLAUDE.md「需要人工审核的改动」路径的选「高」。
+              dropdown 字段的值必须与模板 options 里的某一项完全相同；涉及 CLAUDE.md「需要显式审批的改动」路径的选「高」。
             issue 由工作流根据你的输出创建。
           claude_args: >-
             --max-turns 80

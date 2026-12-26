@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        一个 issue 对应一个 PR。业务代码预计超过 ~500 行（测试不计）就拆成多个 issue。
+        默认一个完整需求、一个 issue、一个 PR，允许多个 commit，描述写 `Closes #N`。不按行数拆单。仅因上下文容量、独立交付验收、兼容性或独立发布回滚需要才拆分。
         写清「做完是什么样」，agent 才能自己判断是否完成。
   - type: textarea
     id: background
@@ -41,7 +41,7 @@ body:
       description: 涉及迁移、部署、CI、鉴权 / 加密 / SSRF、配置、agent 规则的选「高」（见 CLAUDE.md）
       options:
         - 低：单领域内业务逻辑 / 测试 / 文档
-        - 高：需要人工审核
+        - 高：需要显式审批
     validations:
       required: true
   - type: textarea

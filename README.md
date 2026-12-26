@@ -545,7 +545,7 @@ This repo is developed with agents (l0sgAi/qubar#67); the rules live in [CLAUDE.
 
 - **Issues** start as `agent:triage`. When a maintainer explicitly requests implementation, the agent can set `agent:local` and start work. If the maintainer requests GitHub Actions, the agent sets `agent:ready` instead (at most 3 concurrent jobs).
 - **PRs**: target `develop` and follow the PR template; CI must pass (`go` / `db` / `image` / `iac` / `gitleaks` / `integration`), and every PR gets an automatic Claude review.
-- **Merging**: same-repo, non-draft PRs without `risk:high` / `hold` merge automatically once checks pass. A local agent may merge a high-risk PR into `develop` on a maintainer's behalf after the maintainer comments `/approve <head-sha>` for the current commit and Claude Review and all required checks pass. Releases remain manual.
+- **Merging**: Low-risk PRs merge automatically after checks pass unless paused. For high-risk PRs, a maintainer may approve the current commit or explicitly delegate approval and merge into `develop` through the [agent workflow](docs/ops/agent-workflow-runbook.md). Releases remain manual.
 - **Releases**: `develop → main` deploys to production and is done by maintainers only.
 
 ## 📧 Contact

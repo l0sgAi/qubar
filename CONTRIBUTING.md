@@ -74,8 +74,8 @@ make test-integration  # integration tests against the dev stack (needs make dev
 - Branch names: `feature/<slug>-<yyyymmdd>`, or `fix/<issue-number>-<slug>` for issue fixes.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/) in English, e.g.
   `feat(post): add draft status` or `fix(auth): handle expired state (#48)`.
-- One PR solves one issue (`Closes #N` in the description). Try to keep business-code changes under ~500 lines
-  (tests excluded); split larger work into several issues.
+- Prefer one issue and one PR per complete requirement (`Closes #N`). Keep coupled work together across commits.
+  Split only for context capacity, independent acceptance, staged compatibility, release or rollback needs.
 - Fill in the [PR template](.github/pull_request_template.md): what changed, how you verified it
   (`make verify` result, endpoints you called), and what you couldn't verify.
 
@@ -84,10 +84,10 @@ make test-integration  # integration tests against the dev stack (needs make dev
 - Every PR runs CI (`go` / `db` / `image` / `iac` / `gitleaks` / `integration` / `web`) and gets an automated Claude review
   in addition to a maintainer's review. Checks that need repository secrets may not run on PRs from forks;
   a maintainer will take care of those.
-- PRs touching high-risk paths are labeled `risk:high` automatically and always need explicit maintainer approval:
+- PRs touching high-risk paths are labeled `risk:high` automatically and require explicit approval:
   `migrations/**`, `deploy/**`, `.github/**`, `Dockerfile`, `pkg/domains/auth/**`, `pkg/server/auth/**`,
   `pkg/util/netguard/**`, `pkg/util/crypto/**`, `pkg/conf/**`. Please call these changes out in the PR description.
-  A maintainer may delegate the merge into `develop` to a local agent after approving the current head and all required checks pass.
+  With explicit end-to-end authorization, a local agent may request approval for the exact head through the trusted workflow and merge into `develop` once all checks pass.
 - If `develop` moves ahead of your branch, merge `origin/develop` into it (or use "Update branch" on GitHub).
 
 ## A note on AI agents
