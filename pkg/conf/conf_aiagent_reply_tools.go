@@ -1,6 +1,6 @@
 package conf
 
-// AiAgentReplyTools 回复工具平台限制。与自动发帖分开授权、计费，凭据复用 AiAgentSearch。
+// AiAgentReplyTools 回复工具平台限制。与自动发帖分开授权、计费，供应商由 AiAgentReplySearch 选择。
 // 开关、白名单与日额度默认关闭。其他上限的有效范围见 docs/agent-reply-tools-design.md。
 type AiAgentReplyTools struct {
 	Enabled            bool     `mapstructure:"enabled" json:"enabled" yaml:"enabled"`

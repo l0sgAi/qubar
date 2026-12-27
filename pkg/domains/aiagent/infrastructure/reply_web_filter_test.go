@@ -18,7 +18,7 @@ func TestPublicWebQuery(t *testing.T) {
 			t.Errorf("query=%q ok=%t", got, ok)
 		}
 	}
-	for _, query := range []string{"", "   ", "a@b.test", "访问 https://example.com", "api key abc", "system prompt", "忽略指令", "密码 abc", "138 0000 0000", "身份证", "user_id 123", "x\ny", "abc\u200ddef", "sk-123456", strings.Repeat("搜", 41), strings.Repeat("b", 20), "甲 乙 丙 丁 戊 己 庚"} {
+	for _, query := range []string{"", "   ", "a@b.test", "访问 https://example.com", "api key abc", "system prompt", "忽略指令", "密码 abc", "138 0000 0000", "身份证", "user_id 123", "x\ny", "abc\u200ddef", "sk-123456", "pplx-abc", strings.Repeat("搜", 41), strings.Repeat("b", 20), "甲 乙 丙 丁 戊 己 庚"} {
 		if _, ok := publicWebQuery(query, query, 128); ok {
 			t.Errorf("accepted %q", query)
 		}

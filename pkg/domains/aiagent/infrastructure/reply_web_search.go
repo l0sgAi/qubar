@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"interestBar/pkg/conf"
 	agentapp "interestBar/pkg/domains/aiagent/application"
 	"interestBar/pkg/domains/aiagent/domain"
 	redispkg "interestBar/pkg/server/storage/redis"
@@ -15,17 +14,25 @@ import (
 )
 
 type webSearchTool struct {
-	source  *bochaSource
+	source  domain.ReplyWebSearch
+	apiKey  string
 	title   string
 	consume func(context.Context, uuid.UUID, int, int) error
 }
 
 // NewWebSearchTool 按回复构造，publicTitle 仅取已确认公开的触发帖标题。
 // 返回的可用性用于 ResolveReplyPolicy，不替代平台授权、机器人开关和会话校验。
-func NewWebSearchTool(search conf.AiAgentSearch, allowPrivate bool, publicTitle string) (agentapp.Tool, bool) {
+func NewWebSearchTool(search agentapp.ReplySearchConfig, publicTitle string) (agentapp.Tool, bool) {
 	q := replyWebQuota{now: time.Now, key: redispkg.GetAiAgentReplyWebQuotaKey}
-	t := &webSearchTool{source: newReplyBocha(search, allowPrivate), title: strings.TrimSpace(publicTitle), consume: q.consume}
-	return t, t.source != nil && t.title != ""
+	t := &webSearchTool{apiKey: search.APIKey, title: strings.TrimSpace(publicTitle), consume: q.consume}
+	if t.title == "" || t.apiKey == "" {
+		return nil, false
+	}
+	t.source = newReplyWebSource(search)
+	if t.source == nil {
+		return nil, false
+	}
+	return t, true
 }
 
 func (*webSearchTool) Name() domain.ToolName { return domain.ToolWebSearch }
@@ -41,9 +48,13 @@ func (t *webSearchTool) Execute(ctx context.Context, s *agentapp.ReplySession, i
 		p.PlatformWebDailyQuota <= 0 || p.PlatformWebDailyQuota > 10000 || p.WebDailyQuota <= 0 || len(s.Sources()) != 0 {
 		return nil, agentapp.ToolDenied, nil
 	}
-	freshness, allowed := replyFreshness(p.WebFreshnessHours)
+	switch p.WebFreshnessHours {
+	case 0, 24, 168, 720:
+	default:
+		return nil, agentapp.ToolDenied, nil
+	}
 	query, safe := publicWebQuery(in.Query, t.title, p.MaxQueryChars)
-	if !allowed || !safe || strings.Contains(query, t.source.apiKey) {
+	if !safe || strings.Contains(query, t.apiKey) {
 		return nil, agentapp.ToolDenied, nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -57,7 +68,7 @@ func (t *webSearchTool) Execute(ctx context.Context, s *agentapp.ReplySession, i
 		return nil, webFailure(err), nil
 	}
 
-	items, err := t.source.search(ctx, bochaRequest{Query: query, Count: p.MaxResults, Summary: true, Freshness: freshness})
+	items, err := t.source.SearchReply(ctx, domain.ReplyWebQuery{Query: query, MaxResults: p.MaxResults, FreshnessHours: p.WebFreshnessHours})
 	if ctx.Err() != nil {
 		return nil, webFailure(ctx.Err()), ctx.Err()
 	}
@@ -66,7 +77,7 @@ func (t *webSearchTool) Execute(ctx context.Context, s *agentapp.ReplySession, i
 	}
 	out := make([]agentapp.ToolSource, 0, len(items))
 	for _, raw := range items {
-		item, ok := safeWebItem(raw, t.source.apiKey)
+		item, ok := safeWebItem(raw, t.apiKey)
 		if !ok {
 			continue
 		}
@@ -91,9 +102,24 @@ func webFailure(err error) agentapp.ToolStatus {
 		return agentapp.ToolTimeout
 	case errors.Is(err, domain.ErrSearchQuotaExhausted):
 		return agentapp.ToolQuota
-	case errors.Is(err, errBochaInvalid):
+	case errors.Is(err, domain.ErrWebRateLimited):
+		return agentapp.ToolRateLimited
+	case errors.Is(err, domain.ErrWebResponse):
 		return agentapp.ToolBadResponse
 	default:
 		return agentapp.ToolUnavailable
 	}
+}
+
+// 抹掉传输层错误细节，只保留可观测分类。
+func replySearchError(err error) error {
+	if err == nil {
+		return nil
+	}
+	for _, kind := range []error{context.Canceled, context.DeadlineExceeded, domain.ErrWebRateLimited, domain.ErrWebResponse} {
+		if errors.Is(err, kind) {
+			return kind
+		}
+	}
+	return domain.ErrWebUnavailable
 }

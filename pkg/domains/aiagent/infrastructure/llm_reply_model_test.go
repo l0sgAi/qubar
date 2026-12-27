@@ -294,7 +294,7 @@ func TestReplyModelErrorsAfterExecution(t *testing.T) {
 
 func TestReplyModelSafeFailure(t *testing.T) {
 	eachReplyProtocol(t, func(t *testing.T, proto string) {
-		for _, status := range []app.ToolStatus{app.ToolEmpty, app.ToolDenied, app.ToolQuota, app.ToolTimeout, app.ToolUnavailable} {
+		for _, status := range []app.ToolStatus{app.ToolEmpty, app.ToolDenied, app.ToolQuota, app.ToolTimeout, app.ToolUnavailable, app.ToolRateLimited} {
 			s := replySession(t, replyScope(), 1, 2, fakeReplyTool{domain.ToolSiteSearch, func(context.Context, app.ToolInput) ([]app.ToolSource, app.ToolStatus, error) {
 				return nil, status, errors.New("secret")
 			}})
@@ -303,7 +303,11 @@ func TestReplyModelSafeFailure(t *testing.T) {
 			if err != nil || !strings.Contains(d.Content, "未找到") || u.Fallback != status || len(u.Calls) != 1 || u.Calls[0].Status != status {
 				t.Fatal(err, d, u)
 			}
-			if body := m.requests()[1]; strings.Contains(body, "secret") || !strings.Contains(body, string(status)) {
+			modelStatus := status
+			if status == app.ToolRateLimited {
+				modelStatus = app.ToolUnavailable
+			}
+			if body := m.requests()[1]; strings.Contains(body, "secret") || strings.Contains(body, "rate_limited") || !strings.Contains(body, string(modelStatus)) {
 				t.Fatal(body)
 			}
 		}
