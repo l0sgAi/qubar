@@ -28,8 +28,9 @@ CI / 运维 ─► Cloudflare Access(ssh.qubar.site) ───────┘ ss
 
 `release.yml` 中的后端部署步骤如下。
 
-1. `deploy/**` 有变更 → **infra**：`terraform apply` → `ansible-playbook site.yml`（幂等）
-2. 应用代码有变更 → **test → build**：`ghcr.io/l0sgai/qubar:<sha>`（linux/amd64）
+0. **changes** 先校验 [IaC 工具链](../docs/ops/iac-toolchain.md)并禁网预检。首版使用 Git 离线包和固定上游输入，受审切换后用 GHCR digest 和独立 R2 备份。失败停止，不进入生产。见[设计](../docs/design/iac-toolchain.md)。
+1. 应用变更 → **test → build**，按 SHA 构建应用。产品发布先 **stage** 固定候选和恢复点。
+2. `deploy/**` 或生产流程变更 → **infra**，复核同次归档后执行 `terraform apply` → `ansible-playbook site.yml`（幂等）。
 3. `migrations/**` 有变更或有新镜像 → **migrate**：同步 `migrations/` 到 `/opt/qubar/migrate/migrations/` →
    `db-migrate.sh`（以 `qubar_owner` 跑 `migrate up`，再重跑 `grants.sql` 补授权、把新 CDC 表加进 `dbz_pub`）。
    **失败则不发布应用**，线上旧版本不受影响

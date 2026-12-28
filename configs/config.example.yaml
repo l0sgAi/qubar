@@ -217,7 +217,7 @@ discover:
 
 # AI 机器人回复执行链路（<=0 时用代码内默认值）
 aiagent:
-  # 回复工具默认全关。白名单可选 site_search、get_post、web_search。联网另需授权、博查凭据和双日额度。
+  # 回复工具默认全关。白名单可选 site_search、get_post、web_search。联网另需授权、搜索凭据和双日额度。
   reply_tools:
     enabled: false
     allowed_tools: []
@@ -234,6 +234,13 @@ aiagent:
     web_daily_quota: 0
     agent_web_daily_quota: 0
     web_freshness_hours: 0
+  # 回复专用。新模板关闭。旧配置省略整段时仅兼容已授权的博查。切换前先关闭 web_enabled。
+  reply_search:
+    provider: "off"          # perplexity（固定 Fast）或 bocha（沿用下方 search 的博查端点与凭据）
+    perplexity_api_key: ""   # 仅通过 QUBAR_AIAGENT_REPLY_SEARCH_PERPLEXITY_API_KEY 或私有配置注入
+    timeout_sec: 4           # Perplexity 单次超时，秒
+    country: ""              # 默认全球，可选 SG
+    languages: []            # 可选 ISO 639-1 语言过滤，例如 [en, zh]
   # 机器人网络搜索热点来源（#100）：平台统一出 key，按机器人限制每日次数；api_key 为空时搜索关闭，启动不报错。
   # api_key 只放 configs/config.yaml 或环境变量 QUBAR_AIAGENT_SEARCH_API_KEY，绝不入库。
   # 只用搜索结果的标题 / 摘要 / 链接，不抓结果网页；出站同 LLM 直连不走代理（#48），优先选国内直连可达的服务商。

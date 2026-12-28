@@ -2,6 +2,10 @@
 
 前端在 `web/`，Go 模块、迁移和部署目录在仓库根。业务提交进 `develop`，发布负责人用 **Create a merge commit** 将 `develop` 合入 `main`。[跨仓交接与验收](https://github.com/l0sgAi/qubar-frontend/issues/62)
 
+## 生产变更前的 IaC 预检
+
+涉及生产的运行必须先通过 changes 的 IaC 预检，再允许推送镜像、创建候选或执行生产操作。infra、migrate、deploy 逐作业校验同次归档。先查 `iac-preflight-<attempt>/preflight.json` 的版本、摘要、来源与失败阶段。工具链未就绪时停止，恢复后重跑全部作业。首次启用、配置权限、双源故障和版本回退见 [IaC 工具链手册](iac-toolchain.md)。工具链回退和 API rollback 分开处理。若 apply 已开始，先核对 state 和主机实际状态，禁止直接重放写入或回退数据库。
+
 ## 发布范围
 
 `release-prod` 串行处理发布和 Pages 预览。API 与 Web 对比最近发布的产品 tag。基础设施和迁移对比最近成功 release 的 SHA。发布前可在有完整历史的仓库执行 `python3 scripts/release-plan.py <上次运行SHA> <候选SHA> <上个产品tag>` 和 `python3 scripts/test-product-release.py`。
@@ -47,3 +51,33 @@
 - 修复环境后在原运行选择 **Re-run all jobs**。新 runner 从同一草稿取回原镜像 digest 和静态包，跳过重建。发生恢复后，最终发布要求本次 attempt 成功部署相同候选。只重跑失败的末尾步骤不足以发布。如果候选业务代码必须更换，由负责人先确认恢复后的线上组合，保存草稿产物及摘要，再撤回草稿并发起新版本。
 - 只有自动冒烟和受保护的账号验收成功后才写入 `manifest.json`、给实际运行的镜像打产品号标签并发布 Latest。清单含产品 SHA、API 镜像、Pages SHA-256、可下载 URL、部署运行和上一份恢复清单。
 - 首次统一发布和恢复演练均完成后，在交接单回填链接并归档旧仓。保留历史 PR、review、部署和截图。未发布的 `feature/like-optimization-20260926`（`36ad196`）与 `feature/mobile-compatibility-20260911`（`06886d8`）继续保存在旧仓，归档前由维护者逐一记录移植 issue 或放弃原因。
+
+## v3 候选验收与故障处置（#389）
+
+[项目进度与查询](../releases/README.md) · [需求映射和权限](agent-workflow-runbook.md#发布验收与进度交接) · [报告格式](../templates/workflow/acceptance.md)
+
+### 不访问生产的预演
+
+本地需要完整历史、Go 工具链、Python 3.12+、Node 20.20.2、Docker 及镜像下载能力。第一组只用临时 Git 和本地替身。第二组临时克隆合并树，构建两组本地 API / Pages，所有实测进程共用独立的无外网回环空间。不得把生产 URL、凭据、数据库或压测脚本传给预演。
+
+```bash
+python3 -B scripts/test-release-acceptance.py
+python3 -B scripts/release/rehearse.py --mode history --from v0.10.0 --to v0.10.1
+python3 -B scripts/release/rehearse.py --mode history --from v0.10.1 --to 9d16bf582d2eaf23e2a9eea854061e9ee44a26e0
+docker build -t qubar-dev/elasticsearch-ik:8.15.3 deploy/images/elasticsearch-ik
+docker build -t custom/cp-kafka-connect-debezium:7.7.1 deploy/images/kafka-connect
+python3 -B scripts/release/rehearse.py --mode isolated --base origin/main --head HEAD --cdc --inject-regression
+```
+
+输出位于新建的 `tmp/rehearsal-*`。历史模式使用脱敏历史夹具，隔离模式没有真实 PR 或审批的部分明确列缺口。`--inject-regression` 只给隔离候选注入延迟和演练阈值，预期该项为 FAIL；若没有检测到预期回归，演练命令本身失败。演练成功依然禁止发布。不要把演练阈值当作业务服务等级目标。实际发布使用原始 digest 和 tar，前版不能取回时停止。
+
+### 发布负责人的顺序
+
+1. 先处理遗留草稿。旧运行仍按原流程操作，超时先核实真实组件、恢复点和人工检查。不能把历史成功记录移植到新 SHA。工作流文件本身属于 infra 范围，上线前核对 Terraform 和 Ansible 影响。只有人可以推进 main。
+2. `changes` 按既有双基线计算版本和范围，先完成 IaC 预检并上传同次归档，再由 `collect` 记录材料。用同一运行和 attempt 的 `iac-preflight-<attempt>/preflight.json` 核对工具链来源和身份。`stage` 在创建草稿时写一次中文说明，后续只允许人工在生成区外补充。生成区缺失或审核期间正文变化时停止，由人核对后重新审核。独立配置下发须由发布负责人在原 `force_infra` 操作同时标记 `config_change`。仅编辑 Secret 不代表已经生效。
+3. `exercise` 隔离运行，`verify-acceptance` 重新核对证据再生成双格式报告。`archive-candidate` 在生产操作前将本轮脱敏报告存至草稿。按 `run_id-attempt` 查找。每次必须检查来源、未映射、性能样本、数据收敛及清理结果。失败、意外跳过或必需证据不足时不部署。
+4. 自动冒烟后按上表用真实账号检查 OAuth、关注、私信及 SSE、分享和邀请。浏览器测试中的 OAuth 使用回调替身，不能覆盖真实提供商。五组全部通过后，环境审核人在 `product-acceptance` 的审核备注中仅粘贴本轮 smoke 摘要提供的 `qubar/运行号/尝试号/计划短摘要/accounts-v1`。不写账号或请求。缺少本轮记录、旧批准、审核拒绝或回执不符时禁止发布。
+5. 正式发布前核对当前镜像、静态包、清单、候选 SHA、审批和每个步骤的尝试号，归档并回读报告。草稿仅修改发布状态和 Latest 标记。已正式发布的同版重部署复核现有组合，不覆盖该版本的附件。不能单靠 Latest 判断现行组合。
+6. 缺映射先在受保护 PR 补规则。基础设施失败先核实实际生效范围，数据库只向前修复。Pages 或人工验收失败按原条件恢复并复测。只重跑末尾步骤无法取得本轮全部回执。新 SHA 须先处置原草稿。归档或网络响应失败先回读 Release、标签和附件，已发布时只补记录，不重复部署。取消时检查是否有未回收容器，按本轮随机 `qubar.acceptance` 标签逐个核对，禁止清理共享开发栈。
+
+若 `exercise` 在写入附件前中断，或本轮证据缺失、摘要不符，`verify-acceptance` 保持失败。查看 `unverified-<attempt>` 中的 `report.md / report.json`。这份不完整报告仅列已核实来源的条款和阻断原因，没有可用于放行的 plan_id。等待人工验收时保留采集时间，来源复核忽略仅更新时间变化，正文、关联、契约或用例变化仍须重验。

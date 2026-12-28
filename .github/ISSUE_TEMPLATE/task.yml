@@ -18,7 +18,7 @@ body:
     id: acceptance
     attributes:
       label: 验收标准
-      description: 可验证的结果，尽量写成可测试的条目（接口行为、数据变化、性能指标）
+      description: 每条独立写明操作、预期、权限与异常边界。性能注明场景、样本量与阈值，数据同步注明时限，列出设计、契约和人工验收条件。
       value: |
         - [ ] 
         - [ ] `make verify` 通过

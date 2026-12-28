@@ -1,9 +1,15 @@
 name: prod-access
 description: >-
-  Terraform init（R2 backend）→ 可选 apply → 读取输出到 $RUNNER_TEMP/tf-outputs.json（0600，敏感值已 mask）
-  → 安装 cloudflared → 配置经 Cloudflare Access 的 SSH（Host ssh.qubar.site，用户 deploy）。
+  校验并预检同次发布镜像 → 准备 cloudflared / jq → Terraform（可选 apply）
+  → 从已掩码的输出配置经 Cloudflare Access 的 SSH。
 
 inputs:
+  iac-sha:
+    description: 预检镜像归档 SHA-256
+    required: true
+  iac-identity:
+    description: 预检镜像内容指纹
+    required: true
   apply:
     description: "true 时执行 terraform apply"
     default: "false"
@@ -21,10 +27,30 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: hashicorp/setup-terraform@v4
+    - uses: actions/download-artifact@v8
       with:
-        terraform_version: "1.16.4"
-        terraform_wrapper: false
+        name: iac-handoff
+        path: ${{ runner.temp }}/iac
+    - name: Verify IaC handoff
+      shell: bash
+      env:
+        IAC_SHA: ${{ inputs.iac-sha }}
+        IAC_IDENTITY: ${{ inputs.iac-identity }}
+      run: python3 deploy/iac/handoff.py
+
+    - name: Prepare SSH tools
+      shell: bash
+      run: |
+        set -euo pipefail
+        cid=$(docker create --pull=never "$IAC_IMAGE")
+        trap 'docker rm "$cid" >/dev/null' EXIT
+        for tool in cloudflared jq; do
+          docker cp "$cid:/usr/local/bin/$tool" "$RUNNER_TEMP/$tool"
+          sudo install -m 0755 "$RUNNER_TEMP/$tool" "/usr/local/bin/$tool"
+        done
+        /usr/local/bin/cloudflared --version
+        jq --version
+        ssh -V
 
     - name: Terraform
       shell: bash
@@ -33,28 +59,22 @@ runs:
         AWS_ACCESS_KEY_ID: ${{ inputs.r2-access-key-id }}
         AWS_SECRET_ACCESS_KEY: ${{ inputs.r2-secret-access-key }}
         CLOUDFLARE_API_TOKEN: ${{ inputs.cloudflare-api-token }}
-        TF_IN_AUTOMATION: "1"
-        TF_INPUT: "0"
+        APPLY: ${{ inputs.apply }}
       run: |
         set -euo pipefail
-        terraform init -no-color
-        if [ "${{ inputs.apply }}" = "true" ]; then
-          terraform apply -auto-approve -no-color
-        fi
+        umask 077
         out="$RUNNER_TEMP/tf-outputs.json"
-        (umask 077; terraform output -json > "$out")
+        docker run --rm --pull=never -v "$PWD:/tf:ro" -w /tf \
+          -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e CLOUDFLARE_API_TOKEN \
+          -e APPLY -e TF_DATA_DIR=/tmp/tf "$IAC_IMAGE" bash -ec '
+            terraform init -lockfile=readonly -no-color >&2
+            if [[ "$APPLY" == true ]]; then
+              terraform apply -auto-approve -no-color >&2
+            fi
+            terraform output -json' > "$out"
         for k in tunnel_token ci_access_client_id ci_access_client_secret; do
           echo "::add-mask::$(jq -r ".${k}.value" "$out")"
         done
-
-    - name: cloudflared
-      shell: bash
-      run: |
-        set -euo pipefail
-        curl -fsSL -o "$RUNNER_TEMP/cloudflared" \
-          https://github.com/cloudflare/cloudflared/releases/download/2026.10.0/cloudflared-linux-amd64
-        sudo install -m 0755 "$RUNNER_TEMP/cloudflared" /usr/local/bin/cloudflared
-        cloudflared --version
 
     - name: SSH via Cloudflare Access
       shell: bash

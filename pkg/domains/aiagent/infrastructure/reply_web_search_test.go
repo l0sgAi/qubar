@@ -44,7 +44,7 @@ func webCall(id string) agentapp.ToolCall {
 
 func testWebTool(t *testing.T, url string) *webSearchTool {
 	t.Helper()
-	tool, ready := NewWebSearchTool(replyBochaConfig(url), true, "本周摄影展几点开幕")
+	tool, ready := legacyWebTool(replyBochaConfig(url), true, "本周摄影展几点开幕")
 	if !ready {
 		t.Fatal("tool disabled")
 	}
@@ -124,7 +124,7 @@ func TestWebSearchDeniedBeforeQuota(t *testing.T) {
 		t.Fatal(got.Status)
 	}
 
-	for _, args := range []string{`{"query":"摄影展","endpoint":"http://evil"}`, `{"query":"摄影展","headers":{}}`, `{"query":"无关内容"}`, `{"query":"13800000000"}`, `{"query":"https://example.org"}`} {
+	for _, args := range []string{`{"query":"摄影展","provider":"perplexity"}`, `{"query":"摄影展","api_key":"other"}`, `{"query":"摄影展","endpoint":"http://evil"}`, `{"query":"摄影展","headers":{}}`, `{"query":"无关内容"}`, `{"query":"13800000000"}`, `{"query":"https://example.org"}`} {
 		call := webCall("bad")
 		call.Args = json.RawMessage(args)
 		got, _ := webSession(t, scope, p, tool).Execute(t.Context(), call)
@@ -141,11 +141,11 @@ func TestWebSearchDeniedBeforeQuota(t *testing.T) {
 		t.Fatal("private session enabled")
 	}
 	for _, cfg := range []conf.AiAgentSearch{{}, replyBochaConfig("file:///a")} {
-		if _, ok := NewWebSearchTool(cfg, true, "摄影展"); ok {
+		if _, ok := legacyWebTool(cfg, true, "摄影展"); ok {
 			t.Fatal("invalid provider enabled")
 		}
 	}
-	if _, ok := NewWebSearchTool(replyBochaConfig(srv.URL), true, ""); ok {
+	if _, ok := legacyWebTool(replyBochaConfig(srv.URL), true, ""); ok {
 		t.Fatal("unknown title enabled")
 	}
 }
@@ -159,6 +159,7 @@ func TestWebSearchFailureStatus(t *testing.T) {
 		quota error
 		want  agentapp.ToolStatus
 	}{
+		{"限流", 429, "", nil, agentapp.ToolRateLimited},
 		{"http", 502, "secret", nil, agentapp.ToolUnavailable},
 		{"api", 200, `{"code":403,"msg":"secret"}`, nil, agentapp.ToolUnavailable},
 		{"invalid", 200, "secret", nil, agentapp.ToolBadResponse},
@@ -206,7 +207,7 @@ func TestWebSearchCancelAndTimeout(t *testing.T) {
 		t.Cleanup(func() { close(release) })
 		scope := webScope()
 		tool := testWebTool(t, srv.URL)
-		tool.source.client.Timeout = 250 * time.Millisecond
+		tool.source.(*bochaSource).client.Timeout = 250 * time.Millisecond
 		var charges int
 		tool.consume = func(context.Context, uuid.UUID, int, int) error { charges++; return nil }
 		got, err := webSession(t, scope, webPolicy(scope), tool).Execute(ctx, webCall("a"))
@@ -242,4 +243,8 @@ func TestWebSearchKeepsOnlyPublishableSources(t *testing.T) {
 			t.Fatalf("unexpected source=%+v material=%+v", sources[i], got.Materials[i])
 		}
 	}
+}
+
+func legacyWebTool(cfg conf.AiAgentSearch, allow bool, title string) (agentapp.Tool, bool) {
+	return NewWebSearchTool(agentapp.ResolveReplySearch(conf.AiAgent{Search: cfg, AllowPrivateBaseURL: allow}), title)
 }

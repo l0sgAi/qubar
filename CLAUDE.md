@@ -4,6 +4,10 @@ Go 模块化单体（module `interestBar`）：Hertz + GORM/PostgreSQL 18 + Redi
 **写任何代码前先读 `.agents/skills/qubar-skill/SKILL.md`**（分层、命名、跨域 Facade、加配置 / 加领域的步骤）。
 仓库有 `.codegraph/` 索引，定位代码优先用 codegraph。
 
+## 项目进度与发布验收
+
+接手先读 [STATUS](docs/project/STATUS.md)、[Sprint 索引](docs/project/sprints/README.md)和[更新规则](docs/releases/README.md)。通过 `python3 -B scripts/release/status.py --live` 只读复核，快照、合入、部署、正式发布与启用分开判断。仅指定进度维护者刷新索引。每项交付维护自己的变更片段、条款映射与证据，见[验收手册](docs/ops/agent-workflow-runbook.md#发布验收与进度交接)。缺证据或跳过绝不记为通过。
+
 ## 命令
 
 ```bash
@@ -24,6 +28,8 @@ make dev-psql q="select ..."   # 查开发库
 - **开发栈 `qubar-dev` 由所有 worktree / session 共享**（同一个 compose 项目）：并行开发时**禁止 `make dev-reset` / `make dev-down`**，
   会清掉或停掉别的 session 正在用的栈。测试数据靠随机 ID 隔离，不需要重置。
 - 开发栈没有 CDC：ES 里的业务索引不会随 PG 自动同步；S3 / OAuth / 邮件是占位配置。依赖这些的改动在 PR 里写明未验证的部分。
+
+- IaC 变更按 [工具链手册](docs/ops/iac-toolchain.md)运行离线测试。禁止日常 CI 和生产临时解析 Galaxy、PyPI 或 Terraform Registry。制品发布、生产切换和高风险合并分别核对授权，普通 PR 不持有制品写权限。
 
 ## 分支与 PR
 

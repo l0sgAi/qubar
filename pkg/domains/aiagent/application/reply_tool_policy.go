@@ -36,7 +36,7 @@ func ValidReplyToolsConfig(c domain.ReplyToolsConfig, circleAgent bool) bool {
 		c.WebDailyQuota >= 0 && c.WebDailyQuota <= 1000
 }
 
-// ResolveReplyPolicy 按最新授权收口。webReady 由服务端确认博查凭据和受限客户端可用后传入。
+// ResolveReplyPolicy 按最新授权收口。webReady 由服务端确认搜索凭据和受限客户端可用后传入。
 func ResolveReplyPolicy(c conf.AiAgentReplyTools, saved domain.ReplyToolsConfig, scope ReplyScope, webReady bool) EffectivePolicy {
 	if !scope.eligible() {
 		return EffectivePolicy{}
