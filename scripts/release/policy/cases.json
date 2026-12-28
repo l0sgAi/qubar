@@ -124,5 +124,487 @@
   "external": [
     "独立凭据实测、费用和目标环境开关复核",
     "manual"
+  ],
+  "ai_policy": [
+    "平台和单机取更严上限，缺省停用，圈内不得选择全站",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyToolPolicyIntersection"
+  ],
+  "ai_closed": [
+    "关闭、空白名单、越界、非公开或错误触发均不开放工具",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyToolPolicyFailClosed"
+  ],
+  "ai_web_auth": [
+    "联网单独校验开关、凭据、时效、平台及单机额度",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyToolWebAuthorization"
+  ],
+  "ai_session": [
+    "会话隔离触发帖和检索授权，同帖复用编号并累计材料长度",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplySessionIsolation"
+  ],
+  "ai_budget": [
+    "受限材料不含真实链接，预算外候选不获授权",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplySessionBudgetAndURL"
+  ],
+  "ai_register": [
+    "拒绝未知和重复注册，非法调用计次，联网仅一次",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplySessionRegistrationAndLimits"
+  ],
+  "ai_args": [
+    "只执行合法 JSON 入参，错误调用不触发工具",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplySessionStrictInput"
+  ],
+  "ai_failure": [
+    "失败、取消和超时不登记材料或读帖权限",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplySessionFailureDoesNotGrantAccess"
+  ],
+  "ai_roundtrip": [
+    "全局和圈内创建编辑后列表、详情一致，旧客户端保留设置，空对象清空",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyTools_RoundTrip"
+  ],
+  "ai_roles": [
+    "校验创建与更新的角色和范围，拒绝混合越权且不写库",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyTools_Permissions"
+  ],
+  "ai_validate": [
+    "拒绝非法范围、端点、密钥、未知或重复字段及越界额度",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyTools_StrictValidation"
+  ],
+  "ai_caps": [
+    "区分已保存和有效权限，平台收紧立即生效且能力响应不泄密",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyTools_CapabilitiesAndRevocation"
+  ],
+  "ai_scope": [
+    "全局默认同圈，仅显式请求可查全部公开圈，圈内机器人不能越圈",
+    "unit",
+    "domains/aiagent/application",
+    "TestSiteSearchScope"
+  ],
+  "ai_query": [
+    "拒绝空值、超长文本、重复参数和自带范围、DSL 或分页的查询",
+    "unit",
+    "domains/aiagent/application",
+    "TestSiteSearchStrictQuery"
+  ],
+  "ai_batch": [
+    "候选去重并批量读取，保留相关性顺序，剔除触发帖",
+    "unit",
+    "domains/aiagent/application",
+    "TestSiteSearchBatchAndOrder"
+  ],
+  "ai_grant": [
+    "结果条数和材料预算共同限制本轮可读帖子",
+    "unit",
+    "domains/aiagent/application",
+    "TestSiteSearchOnlyReturnedIDsAuthorized"
+  ],
+  "ai_redact": [
+    "先清洗摘要再截断，纯敏感结果不入模、不授权",
+    "unit",
+    "domains/aiagent/application",
+    "TestSiteSearchRedactsBeforeClipping"
+  ],
+  "ai_search_fault": [
+    "空集、索引故障、权限未知、超时或取消不泄漏材料",
+    "unit",
+    "domains/aiagent/application",
+    "TestSiteSearchFailureAndCancellation"
+  ],
+  "ai_post_id": [
+    "拒绝非帖子 ID 及额外字段",
+    "unit",
+    "domains/aiagent/application",
+    "TestGetPostInvalidInput"
+  ],
+  "ai_post_grant": [
+    "详情只接受本次检索实际返回的帖子，复用检索来源",
+    "unit",
+    "domains/aiagent/application",
+    "TestGetPostOnlyReturnedIDsInThisSession"
+  ],
+  "ai_post_text": [
+    "单开只读触发帖，按字符及剩余预算截断并标明节选",
+    "unit",
+    "domains/aiagent/application",
+    "TestGetPostOnlyTriggerAndRuneLimits"
+  ],
+  "ai_post_revoked": [
+    "读取或来源复核失败时停止交付，越权和不可见不泄露内容",
+    "unit",
+    "domains/aiagent/application",
+    "TestGetPostAndSourceReviewFailClosed"
+  ],
+  "ai_post_clean": [
+    "正文清理标记、链接及敏感信息",
+    "unit",
+    "domains/aiagent/application",
+    "TestPublicPostText"
+  ],
+  "ai_cite": [
+    "站内和网页编号分开，同帖去重，按首次引用排序并复核未引用的材料",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyCitationsSession"
+  ],
+  "ai_cite_empty": [
+    "普通回复无需引用，无可用材料不能声称已查证",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyCitationsNoSources"
+  ],
+  "ai_cite_body": [
+    "拒绝空正文、伪造来源、模型链接、外部资源和危险标记",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyCitationsUntrustedBody"
+  ],
+  "ai_cite_limit": [
+    "不可信标题用安全替代文本，正文和来源整体限长",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyCitationsLengthAndUnsafeTitle"
+  ],
+  "ai_cite_url": [
+    "仅允许经公开地址校验的网页，拒绝危险协议及混合解析，转义特殊字符",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyCitationsWebURL"
+  ],
+  "ai_cite_reject": [
+    "引用含非法来源时丢弃整篇回答",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyCitationsRejectWholeAnswer"
+  ],
+  "ai_revoke": [
+    "调用与发布前检查角色、模型、帖子及材料变化，撤权后不生成评论",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyToolsRevocation"
+  ],
+  "ai_plain": [
+    "私密或未知、关闭、跨圈、定时、关键词、限频时不走工具模型",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyToolsOriginalPath"
+  ],
+  "ai_logs": [
+    "取消后不重试，调用状态及降级原因脱敏，汇总用量",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyToolLogsAndCancellation"
+  ],
+  "ai_provider": [
+    "管理端与运行时一致，兼容旧博查配置并拒绝错配凭据和未知供应商",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplySearchAdminAndRuntime"
+  ],
+  "ai_switch": [
+    "换供应商、撤键或更换过滤条件时不得继续旧请求或发布",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplySearchRecheckBeforeOutbound"
+  ],
+  "ai_templates": [
+    "示例及开发模板均关闭联网和工具，凭据为空，限额与默认值一致",
+    "unit",
+    "conf",
+    "TestReplyToolsConfigTemplates"
+  ],
+  "ai_reload": [
+    "刷新移除配置不会沿用旧授权和密钥",
+    "unit",
+    "conf",
+    "TestReplySearchReload"
+  ],
+  "ai_routes": [
+    "两个真实 Hertz 入口正确处理授权、跨域、非法配置和敏感字段",
+    "unit",
+    "domains/aiagent/interfaces/http",
+    "TestReplyToolRoutes"
+  ],
+  "ai_read_only": [
+    "桥接仅读取一次批量公开帖子，触发帖失效或圈内越权时拒绝",
+    "unit",
+    "composition",
+    "TestAgentPublicPostReaderOnlyBatchRead"
+  ],
+  "ai_post_pg": [
+    "真实数据库复核帖子与圈子状态，转私密后拒绝整批来源",
+    "pg",
+    "composition",
+    "TestAgentGetPostRechecksPublicCircle"
+  ],
+  "ai_entry": [
+    "实库核验全局及圈内权限、最小间隔、公开圈变化、评论数与日志",
+    "pg",
+    "composition",
+    "TestReplyToolEntryGates"
+  ],
+  "ai_merge": [
+    "并发更新回复工具及其他自动化配置时 JSONB 各键互不覆盖",
+    "pg",
+    "domains/aiagent/infrastructure",
+    "TestAgentRepo_ConcurrentReplyTools"
+  ],
+  "ai_quota": [
+    "并发扣次同时满足平台和机器人上限，检查 Redis 过期时间",
+    "pg",
+    "domains/aiagent/infrastructure",
+    "TestReplyWebQuotaConcurrent"
+  ],
+  "ai_midnight": [
+    "上海自然日跨日重置，平台和机器人额度独立于发帖",
+    "pg",
+    "domains/aiagent/infrastructure",
+    "TestReplyWebQuotaMidnightAndAutoPost"
+  ],
+  "ai_ledger": [
+    "Redis 账本损坏时拒绝扣次，不写部分状态",
+    "pg",
+    "domains/aiagent/infrastructure",
+    "TestReplyWebQuotaCorruptLedger"
+  ],
+  "ai_billed": [
+    "请求失败仍占用额度，不重复请求供应商",
+    "pg",
+    "domains/aiagent/infrastructure",
+    "TestWebSearchFailedRequestUsesQuota"
+  ],
+  "ai_once": [
+    "双模型协议遇到重复联网和后续错误时 Redis 仅计一次",
+    "pg",
+    "domains/aiagent/infrastructure",
+    "TestReplyModelPaidToolOnce"
+  ],
+  "ai_fast_billing": [
+    "Fast 请求失败仍扣次，账本损坏时不出站，发帖额度不变",
+    "pg",
+    "domains/aiagent/infrastructure",
+    "TestFastSearchBudgetAndAutoPost"
+  ],
+  "ai_web_query": [
+    "仅接受标题内公开短词，拒绝凭据、身份信息、指令和超长查询",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestPublicWebQuery"
+  ],
+  "ai_web_session": [
+    "本地博查桩核验请求、配额参数、限长材料、链接隔离和禁止重放",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestWebSearchSession"
+  ],
+  "ai_web_deny": [
+    "私密或标题不明、已有材料或非法参数时不出站、不扣次",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestWebSearchDeniedBeforeQuota"
+  ],
+  "ai_web_result": [
+    "仅保留可发布来源，模型材料和服务端来源对应",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestWebSearchKeepsOnlyPublishableSources"
+  ],
+  "ai_web_fault": [
+    "区分无结果、配额和上游故障，限制请求与扣次",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestWebSearchFailureStatus"
+  ],
+  "ai_web_timeout": [
+    "博查请求响应取消及超时，不重复请求",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestWebSearchCancelAndTimeout"
+  ],
+  "ai_bocha": [
+    "博查凭据校验与回复时效映射独立于发帖",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyBochaCredentialsAndFreshness"
+  ],
+  "ai_bocha_guard": [
+    "阻止跳转和超大、非法响应，隐藏查询、密钥和上游原文",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyBochaNoRedirectOrRawError"
+  ],
+  "ai_chain": [
+    "两协议核验链式与同轮多调用、结果 ID、消息顺序和汇总用量",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyModelChainedAndParallelCalls"
+  ],
+  "ai_invalid": [
+    "两协议逐项拒绝重复、越权、畸形和超额请求并计次",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyModelBudgetsAndInvalidCalls"
+  ],
+  "ai_guessed": [
+    "猜测的帖子 ID 不触发读取，失效调用不生造来源",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyModelGuessedPostID"
+  ],
+  "ai_rounds": [
+    "到达轮数上限即停止，不再执行工具",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyModelStopsAtRoundLimit"
+  ],
+  "ai_context": [
+    "模型上下文超限时停止，不追加工具材料",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyModelContextLength"
+  ],
+  "ai_cancel": [
+    "父上下文取消后两协议停止请求和工具执行",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyModelCancellation"
+  ],
+  "ai_deadline": [
+    "多轮共用截止时间，超时后停止",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyModelTotalDeadline"
+  ],
+  "ai_plain_model": [
+    "并发会话的工具声明不串用，普通生成请求不带工具",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyModelIsolationAndPlainGenerate"
+  ],
+  "ai_model_guard": [
+    "两条模型路径保留私有地址出站限制",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyModelRejectsPrivateBaseURL"
+  ],
+  "ai_fallback": [
+    "仅确认不支持工具且尚未执行时允许一次普通生成",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyModelFallback"
+  ],
+  "ai_no_replay": [
+    "已执行工具后发生模型错误不得回退重放",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyModelErrorsAfterExecution"
+  ],
+  "ai_safe_failure": [
+    "工具失败向两种模型仅回填安全错误信息",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyModelSafeFailure"
+  ],
+  "ai_substitute": [
+    "替换搜索供应商无需更改会话或提示词",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestWebSearchProviderSubstitution"
+  ],
+  "ai_fast": [
+    "本地桩核验 Fast 固定请求、时效与地区语言、日期、引用和一次联网",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestFastSearchMappingAndCitations"
+  ],
+  "ai_fast_error": [
+    "Fast 限流、鉴权失败、异常响应和无结果正确降级，不虚构核实结果",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestFastSearchFailure"
+  ],
+  "ai_fast_timeout": [
+    "Fast 请求区分取消与超时，及时停止",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestFastSearchCancelAndTimeout"
+  ],
+  "post_batch_locks": [
+    "多种行序并发写入同一组帖子，无死锁且核对各项增量",
+    "pg",
+    "server/storage/redpanda",
+    "TestBatchPostUpdates_ConcurrentNoDeadlock"
+  ],
+  "post_batch_merge": [
+    "合并同帖统计时保留所有累加值",
+    "unit",
+    "server/storage/redpanda",
+    "TestPostStatsBuf_MergeAddsAllFields"
+  ],
+  "post_batch_stop": [
+    "写批阻塞且接收批满时，停止能唤醒等候者且不再拉取",
+    "unit",
+    "server/storage/redpanda",
+    "TestBoundedBatchStopDuringBlockedWrite"
+  ],
+  "post_batch_offsets": [
+    "双分区原位点优先重试，PG 增量不重复且后批不能越过",
+    "pg",
+    "server/storage/redpanda",
+    "TestBoundedPostStatsRetriesOriginalPartitionOffsets"
+  ],
+  "history": [
+    "复核压测脚本、报告与消费者历史原始观测",
+    "suite"
+  ],
+  "agent": [
+    "权限、分支、审批失效、CI 范围和协作约束",
+    "suite"
+  ],
+  "iac": [
+    "离线输入完整性、交接、故障与既有工具链演练证据",
+    "suite"
+  ],
+  "reply_docs": [
+    "回复工具权限、契约、灰度、监控与停用边界",
+    "suite"
+  ],
+  "version": [
+    "校验本轮定版、重试、冲突及历史与后续版本",
+    "suite"
+  ],
+  "verify": [
+    "候选全仓 make verify 及空库回放",
+    "suite"
+  ],
+  "integration": [
+    "隔离栈全量 Go 集成与逐项结果，禁止跳过",
+    "integration"
+  ],
+  "web_check": [
+    "全量前端覆盖率门槛和生产构建",
+    "web_check"
   ]
 }

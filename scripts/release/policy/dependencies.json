@@ -1,0 +1,39 @@
+{
+  "297": {
+    "issue": 400,
+    "merge": "5fe2e3a025509bab843ddffb8b3376613f18d070",
+    "head": "20af22fd55f22ed05fcea939cf42863a0f53fd5b",
+    "commits": [
+      "f2992945bba46c3c0e0f12186b6a5e27d48793a4"
+    ],
+    "paths": [
+      "web/package.json",
+      "web/package-lock.json"
+    ]
+  },
+  "300": {
+    "issue": 400,
+    "merge": "b67e9d083299f1bb4c2aef9f603ae8e14db1547e",
+    "head": "540e1386269e6f5ccbbf58ef93e5dcae9aee743d",
+    "commits": [
+      "0886b2132120d58a2a287dccfba538da000b4f01",
+      "540e1386269e6f5ccbbf58ef93e5dcae9aee743d"
+    ],
+    "paths": [
+      "web/package.json",
+      "web/package-lock.json"
+    ]
+  },
+  "334": {
+    "issue": 400,
+    "merge": "c027cd3851967b1e890d921e4f6144b371c11f2f",
+    "head": "7e3441b8b67e86f7b2aac3b18d045adffca8e76a",
+    "commits": [
+      "7e3441b8b67e86f7b2aac3b18d045adffca8e76a"
+    ],
+    "paths": [
+      "go.mod",
+      "go.sum"
+    ]
+  }
+}

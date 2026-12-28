@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "release"))
 from acceptance import PERF, challenge, compare, markdown, plan, receipt, report, save
 from common import ROOT, URL, block, canonical, decode, digest, fingerprint, git, read, safe, write
 from rehearse import history
-from scope import Sources, clauses, collect, linked, notes, validate_fragment
+from scope import Sources, clauses, collect, linked, notes, validate_fragment, reviewed_dependency
 from status import SNAPSHOT, events, project, render, validate
 import workflow as wf
 
@@ -140,13 +140,68 @@ class Gates(unittest.TestCase):
         self.assertEqual(clauses("无标准"), [])
         self.assertNotEqual(clauses("### 验收标准\n- `a`"), clauses("### 验收标准\n- `b`"))
 
+    def test_grouped_criteria(self):
+        self.assertEqual(clauses("## 验收标准\r\n### 甲\r\n- [ ] 第一条\r\n#### 乙\n"
+                                 "- [X] 第二条\n  说明\n### 丙\n1. 第三条\n## 范围外\n- 不能采信"),
+                         ["第一条", "第二条 说明", "第三条"])
+        self.assertEqual(clauses("# Acceptance Criteria\n## A\n- value\n# End\n- extra"), ["value"])
+
+    def test_reviewed_dependency_binding(self):
+        items = read(ROOT / "scripts/release/policy/dependencies.json")
+        self.assertEqual(set(items), {"297", "300", "334"})
+        for number, item in items.items():
+            pr = dict(number=int(number), merged_at="now", user={"login": "dependabot[bot]"},
+                      merge_commit_sha=item["merge"], base=dict(ref="develop", repo=dict(full_name="l0sgAi/qubar")),
+                      head=dict(sha=item["head"], repo=dict(full_name="l0sgAi/qubar")))
+            members = item["commits"]
+            changed = {sha: set(item["paths"]) for sha in members}
+            self.assertEqual(reviewed_dependency(pr, members, changed), 400)
+            self.assertIsNone(reviewed_dependency(dict(pr, number=999999), members, changed))
+            for other in [dict(pr, user={"login": "other"}), dict(pr, merge_commit_sha="f"*40),
+                          dict(pr, head=dict(pr["head"], sha="f"*40)), dict(pr, merged_at=None),
+                          dict(pr, base=dict(pr["base"], ref="main")),
+                          dict(pr, head=dict(pr["head"], repo={"full_name": "other/qubar"}))]:
+                with self.assertRaises(ValueError):
+                    reviewed_dependency(other, members, changed)
+            with self.assertRaises(ValueError):
+                reviewed_dependency(pr, ["f"*40], changed)
+            changed[members[0]].add("pkg/not-a-dependency.go")
+            with self.assertRaises(ValueError):
+                reviewed_dependency(pr, members, changed)
+
+    def test_suite_receipts(self):
+        req = self.s["requirements"][0]
+        req["cases"] = ["verify", "integration", "web_check"]
+        p = plan(self.s, self.i, self.m)
+        for case, obs in [("verify", {"commands": 0, "output_sha256": "1"*64}),
+                          ("integration", {"passed": 1, "skipped": 1, "events_sha256": "2"*64}),
+                          ("web_check", {"coverage": False, "build": True})]:
+            data = report(self.s, p, [receipt(p, case, "OK", obs)])
+            self.assertEqual(data["checks"][case]["result"], "UNVERIFIED")
+
+    def test_binding_integrity(self):
+        from acceptance import CASES
+        bindings = read(ROOT / "scripts/release/policy/bindings.json")
+        for issue, rows in bindings.items():
+            for key, row in rows.items():
+                self.assertRegex(key, "^[0-9a-f]{64}$")
+                self.assertTrue(safe(row["expected"]))
+                self.assertTrue(row["cases"] and set(row["cases"]) <= CASES.keys(), issue)
+                if row.get("phase") == "enable":
+                    self.assertEqual(row["cases"], ["external"])
+        for case in CASES.values():
+            if len(case) == 4:
+                self.assertRegex(case[3], r"^Test\w+$")
+                self.assertTrue(any("func " + case[3] + "(" in f.read_text()
+                                    for f in (ROOT / "pkg" / case[2]).glob("*_test.go")), case[3])
+
     def test_performance(self):
         policy = dict(PERF, thresholds=dict(p95_ms=200, p95_increase=0.10, throughput_drop=0.1, error_rate=0.01))
         row = dict(samples=2000, p50_ms=20, p95_ms=100, p99_ms=180, error_rate=0, rps=35,
                    cpu_percent=20, rss_mib=40, dropped=0)
         arm = {"environment": {"profile": PERF["profile"]}, "rounds": [row] * 3}
         data = {"baseline": arm, "candidate": copy.deepcopy(arm)}
-        self.assertEqual(compare(data, PERF)[:2], ("UNVERIFIED", "NO_THRESHOLD"))
+        self.assertEqual(compare(data, dict(PERF, thresholds=None))[:2], ("UNVERIFIED", "NO_THRESHOLD"))
         self.assertEqual(compare(data, policy)[0], "PASS")
         data["candidate"]["rounds"][0]["p95_ms"] = 125
         self.assertEqual(compare(data, policy)[:2], ("FAIL", "REGRESSION"))
@@ -154,6 +209,25 @@ class Gates(unittest.TestCase):
         self.assertEqual(compare(data, policy)[1], "INSUFFICIENT_SAMPLES")
         data["candidate"]["environment"]["cpu"] = "other"
         self.assertEqual(compare(data, policy)[1], "INCOMPARABLE")
+
+    def test_category_read_limits(self):
+        row = dict(samples=1000, p50_ms=20, p95_ms=50, p99_ms=110, error_rate=0,
+                   rps=30, cpu_percent=20, rss_mib=40, dropped=0)
+        def arm(**overrides):
+            return dict(environment={"profile": "category-read-v1"}, rounds=[dict(row, **overrides)] * 3)
+
+        for baseline, candidate, reason in [
+            (arm(), arm(p95_ms=60, rps=27, error_rate=0.009), "OK"),
+            (arm(), arm(p95_ms=60.01), "REGRESSION"),
+            (arm(), arm(rps=26.99), "REGRESSION"),
+            (arm(), arm(error_rate=0.01), "REGRESSION"),
+            (arm(p95_ms=95), arm(p95_ms=100), "REGRESSION"),
+            (arm(p95_ms=95), arm(p95_ms=99.99), "OK"),
+            (arm(), arm(dropped=1), "INSUFFICIENT_SAMPLES"),
+            (arm(samples=999), arm(), "INSUFFICIENT_SAMPLES"),
+        ]:
+            with self.subTest(candidate=candidate):
+                self.assertEqual(compare(dict(baseline=baseline, candidate=candidate), PERF)[1], reason)
 
     def test_outputs(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -12,6 +12,8 @@ import tempfile
 import time
 
 from acceptance import CASES, receipt
+from go_exec import mounts
+from suites import SUITES, integration, suite
 from common import HERE, ROOT, decode, digest, require, write
 
 PYTHON = "python:3.13-slim"
@@ -40,10 +42,14 @@ def readonly(path, target):
     return ["-v", f"{path}:{target}:ro"]
 
 
+def architecture():
+    arch = docker("info", "--format", "{{.Architecture}}")
+    return {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64", "amd64": "amd64"}[arch]
+
+
 def prepare_binary(repo, target, package=None):
     env = {k: os.environ[k] for k in ("HOME", "PATH", "TMPDIR", "GOPATH", "GOCACHE") if k in os.environ}
-    arch = docker("info", "--format", "{{.Architecture}}")
-    env.update(CGO_ENABLED="0", GOOS="linux", GOARCH={"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64", "amd64": "amd64"}[arch])
+    env.update(CGO_ENABLED="0", GOOS="linux", GOARCH=architecture())
     args = ["go", "test", "-tags", "integration", "-c"] if package else ["go", "build", "-tags", "timetzdata"]
     execute([*args, "-trimpath", "-o", target, "./pkg/" + package if package else "./cmd"],
             cwd=repo, timeout=800, env=env)
@@ -157,10 +163,10 @@ class Lab:
         docker("exec", self.name + "-redis", "redis-cli", "SET", f"register:verified:probe{i}@example.invalid", "1", "EX", "60")
         return self.probe("register", str(i))
 
-    def go_test(self, case, binary):
+    def go_test(self, case, binary, repo):
         test = CASES[case][3]
         args = ["docker", "run", "--rm", "--label", self.label, *self.net, "--cap-drop=ALL",
-                *readonly(binary, "/test"), *readonly(self.work / "config.yaml", "/config.yaml"),
+                *readonly(binary, "/test"), *mounts(repo), *readonly(self.work / "config.yaml", "/config.yaml"),
                 "-e", "QUBAR_TEST_CONFIG=/config.yaml", "-e", "QUBAR_TEST_REQUIRE_STACK=1",
                 "-e", "QUBAR_TEST_REQUIRE_ES=1", PYTHON, "/test", "-test.v=test2json", "-test.count=1",
                 "-test.timeout=120s", "-test.run=^" + test + "$"]
@@ -236,7 +242,7 @@ class Lab:
         proc = execute(args, data=json.dumps(dict(post=post, circle=private, users=users)).encode(), check=False)
         if proc.returncode:
             step = proc.stderr.decode().split(" ")[0]
-            self.stage = "浏览器 " + (step if step in ("boot", "oauth", "follow", "message", "share", "invite", "compat", "network") else "启动")
+            self.stage = "浏览器 " + (step if step in ("boot", "oauth", "follow", "message", "share", "invite", "compat", "network", "citations", "agent-form") else "启动")
             raise AssertionError(self.stage)
         return decode(proc.stdout)
 
@@ -298,21 +304,28 @@ class Lab:
         return result
 
 
-def vitest(repo, work):
+def vitest(repo, work, coverage):
     # 安装与执行分开。容器内只提供前端副本，不挂载宿主仓库和凭据。
     import shutil
     src = work / "web"
     shutil.copytree(repo / "web", src, ignore=shutil.ignore_patterns("node_modules", "coverage", "dist", ".env.local"))
-    node = "node:20.20.2-bookworm"
-    docker("run", "--rm", "-v", f"{src}:/app", "-w", "/app", node,
+    # Linux runner 需要回收临时依赖、覆盖率和构建目录，三步均以宿主目录所有者写入。
+    node = ["--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp", "-e", "npm_config_cache=/tmp/.npm",
+            "-v", f"{src}:/app", "-w", "/app", BROWSER]
+    docker("run", "--rm", *node,
            "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund")
 
     out = execute(["docker", "run", "--rm", "--network=none", "--memory=4g", "--pids-limit=512",
-                   "-v", f"{src}:/app", "-w", "/app", node, "node", "node_modules/vitest/vitest.mjs",
-                   "run", "--reporter=json", "--outputFile=observations.json", "--maxWorkers=2", "--minWorkers=1"],
+                   *node, "node", "node_modules/vitest/vitest.mjs",
+                   "run", *(["--coverage"] if coverage else []), "--reporter=json", "--outputFile=observations.json", "--maxWorkers=2", "--minWorkers=1"],
                   check=False, timeout=600)
     raw = decode((src / "observations.json").read_bytes())
     require(out.returncode == 0 and raw["success"], "前端断言失败")
+    if coverage:
+        require((src / "coverage/coverage-summary.json").is_file(), "缺前端覆盖率证据")
+        docker("run", "--rm", "--network=none", "--memory=4g", "--pids-limit=512",
+               *node, "npm", "run", "build", timeout=480)
+        require((src / "dist/index.html").is_file(), "未产出前端入口")
     return {"total": raw["numTotalTests"], "passed": raw["numPassedTests"],
             "skipped": raw["numPendingTests"] + raw.get("numTodoTests", 0)}
 
@@ -349,9 +362,14 @@ def exercise(plan, repo, previous, old_image, new_image, old_pages, new_pages, *
                 result = re.search(rb"Ran (\d+) tests?", proc.stderr)
                 record("workflow", {"tests": int(result[1]) if result else 0, "exit": proc.returncode},
                        "ASSERTION" if proc.returncode or b"skipped=" in proc.stderr else "OK")
+            for key in SUITES:
+                if key in selected:
+                    lab.stage = "专项回归 " + key
+                    reason, observed = suite(repo, key)
+                    record(key, observed, reason)
             binaries = {}
             for case in selected:
-                if len(CASES[case]) != 4:
+                if "integration" in selected or len(CASES[case]) != 4:
                     continue
                 package = CASES[case][2]
                 if package not in binaries:
@@ -361,9 +379,12 @@ def exercise(plan, repo, previous, old_image, new_image, old_pages, new_pages, *
             lab.start("browser" in selected or any(CASES[c][1] in ("es", "cdc") for c in selected))
             if "vitest" in selected:
                 try:
-                    record("vitest", vitest(repo, work))
+                    lab.stage = "前端测试与构建"
+                    record("vitest", vitest(repo, work, "web_check" in selected))
+                    record("web_check", {"coverage": True, "build": True})
                 except ValueError:
                     record("vitest", {}, "ASSERTION")
+                    record("web_check", {}, "ASSERTION")
             before = lab.migrate(previous)
             lab.sql("insert into domains.category(id,name,slug) values(uuidv7(),'probe','probe')")
             lab.app(old_image)
@@ -392,11 +413,15 @@ def exercise(plan, repo, previous, old_image, new_image, old_pages, new_pages, *
                 except (AssertionError, ValueError):
                     record("cdc", {}, "ASSERTION")
             lab.stop()
+            if "integration" in selected:
+                lab.stage = "全量集成测试"
+                reason, observed = integration(repo, lab, architecture(), {k: CASES[k] for k in selected}, record)
+                record("integration", observed, reason)
             for case in selected:
-                if len(CASES[case]) == 4:
+                if "integration" not in selected and len(CASES[case]) == 4:
                     lab.stage = case
                     try:
-                        reason, observed = lab.go_test(case, binaries[CASES[case][2]])
+                        reason, observed = lab.go_test(case, binaries[CASES[case][2]], repo)
                         record(case, observed, reason)
                     except subprocess.TimeoutExpired:
                         record(case, {}, "TIMEOUT")

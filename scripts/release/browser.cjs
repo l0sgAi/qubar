@@ -6,6 +6,7 @@ const https = require('node:https')
 const path = require('node:path')
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
+const { randomUUID } = require('node:crypto')
 const input = JSON.parse(fs.readFileSync(0, 'utf8'))
 const [a, b] = input.users
 let step = 'boot'
@@ -70,6 +71,112 @@ async function until(fn) {
     await new Promise(resolve => setTimeout(resolve, 200))
   }
   throw Error('等待断言超时')
+}
+// 仅给独立的界面用例提供只读夹具，不覆盖原有账号流程和旧版兼容检查。
+async function fixtureAPI(page, routes) {
+  await page.route(url => url.origin === 'https://api.qubar.site' && Object.hasOwn(routes, url.pathname), route => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const url = new URL(route.request().url())
+    const data = routes[url.pathname](url)
+    if (data === undefined) return route.fallback()
+    return route.fulfill({ json: { code: 200, data }, headers: { 'access-control-allow-origin': 'http://127.0.0.1:8090' } })
+  })
+}
+async function checkCitations(page, base) {
+  // 采用回复服务生成的 Markdown 格式，站内跳转落到隔离 API 的真实帖子。
+  const post = await api(a, '/post/detail/' + input.post)
+  const id = randomUUID()
+  const url = base + '/post/' + id
+  const web = 'https://source.example.invalid/exhibit?k=1&v=2'
+  const comment = {
+    id: randomUUID(), post_id: id, author_id: b.id, author_name: '展讯机器人', mentions: [],
+    create_time: new Date().toISOString(), like_count: 0, reply_count: 0,
+    content: '周六开幕。\n\n来源：\n- 网页：[展讯详情](' + web.replace('&', '&amp;') +
+      ')\n- 站内帖子：[夜景 &#91;入门&#93; &amp; 对焦](/post/' + input.post + ')'
+  }
+  await fixtureAPI(page, {
+    ['/post/detail/' + id]: () => ({ ...post, id, title: '展讯问答', comment_count: 1 }),
+    '/comment/list': u => u.searchParams.get('post_id') === id ? { items: [comment], has_more: false } : undefined
+  })
+  // 仅响应该网址的顶层导航，子资源请求仍由网络白名单拦截并计为失败。
+  await page.context().route(u => u.href === web, route => {
+    const req = route.request()
+    if (!req.isNavigationRequest() || req.method() !== 'GET') return route.fallback()
+    return route.fulfill({ contentType: 'text/html', body: '<p>source-fixture</p>' })
+  })
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const [label, href, landing] of [
+      ['夜景 [入门] & 对焦', base + '/post/' + input.post, 'acceptance389'],
+      ['展讯详情', web, 'source-fixture']
+    ]) {
+      if (page.url() !== url) await page.goto(url)
+      await page.locator(width === 390 ? 'html.mobile-shell' : 'html:not(.mobile-shell)').waitFor()
+      await page.locator('.comment-list-card').scrollIntoViewIfNeeded()
+      const item = page.locator('#comment-' + comment.id)
+      const author = item.getByRole('link', { name: comment.author_name, exact: true })
+      assert.equal(await author.getAttribute('href'), '/user/' + b.id)
+      const link = item.getByRole('link', { name: label, exact: true })
+      await link.scrollIntoViewIfNeeded()
+      assert.equal(await link.evaluate(el => el.href), href)
+      assert.equal(await link.evaluate(el => parseFloat(getComputedStyle(el).fontSize) >= 12 &&
+        Array.from(el.getClientRects()).every(r => r.width > 0 && r.left >= 0 && r.right <= innerWidth)), true)
+      const popup = await link.getAttribute('target') === '_blank' ? page.context().waitForEvent('page') : null
+      await link.click()
+      const destination = popup ? await popup : page
+      await destination.waitForURL(href)
+      await destination.getByText(landing, { exact: true }).first().waitFor()
+      if (popup) await destination.close()
+    }
+  }
+  await page.context().close()
+}
+async function checkAgentForm(page, base, circle) {
+  const locale = circle ? 'en-US' : 'zh-CN'
+  const path = circle ? '/circle/' + input.circle + '/agents' : '/admin/agents'
+  const prefix = circle ? '/circle/agent' : '/agent'
+  const user = await api(a, '/user/get')
+  await page.addInitScript(({ token, locale }) => {
+    localStorage.setItem('qubar_token', token)
+    localStorage.setItem('qubar_token_expire', String(Date.now() + 600000))
+    localStorage.setItem('qubar_locale', locale)
+  }, { token: a.token, locale })
+  await fixtureAPI(page, {
+    '/user/get': () => ({ ...user, role: circle ? 0 : 1 }),
+    [prefix + '/list']: () => [],
+    [prefix + '/reply-tools']: u => circle && u.searchParams.get('circle_id') !== input.circle ? undefined : {
+      enabled: true, can_edit: true, max_calls: 4, max_results: 5, web_daily_quota: 20,
+      tools: { site_search: 'available', get_post: 'available', web_search: 'available' }
+    }
+  })
+  // 两个管理路由均声明 mobile.supported=false。核对手机提示，再在最窄支持宽度操作真实弹窗。
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(base + path)
+  const mobile = page.locator('.mobile-unsupported-page')
+  await mobile.getByText(circle ? 'Not available on mobile web yet' : '该功能暂未支持手机网页版').waitFor()
+  assert.equal(await page.locator('.agent-form').count(), 0)
+  await page.setViewportSize({ width: 769, height: 844 })
+  await page.locator('.create-btn').click()
+  const tools = page.locator('.agent-form .reply-tools')
+  await tools.locator('[role="switch"][tabindex="0"]').nth(2).waitFor()
+  assert.equal(await tools.getAttribute('aria-label'), circle ? 'Reply tools' : '回复工具')
+  assert.equal(await tools.locator('input[type="radio"]').count(), circle ? 0 : 2)
+  assert.equal(await tools.locator('.tool-limits input[inputmode="numeric"]').count(), 3)
+  assert.equal(await tools.evaluate(el => {
+    const r = el.getBoundingClientRect()
+    return r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1
+  }), true)
+  const names = circle ? ['Site search', 'Get post details', 'Web search'] : ['站内搜索', '获取帖子详情', '联网搜索']
+  for (const name of names) {
+    const control = tools.getByRole('switch', { name, exact: true })
+    await control.scrollIntoViewIfNeeded()
+    assert.equal(await control.getAttribute('aria-checked'), 'false')
+    await control.press('Space')
+    await until(async () => await control.getAttribute('aria-checked') === 'true')
+    await control.press('Space')
+    await until(async () => await control.getAttribute('aria-checked') === 'false')
+  }
+  await page.context().close()
 }
 async function main() {
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=api.qubar.site',
@@ -140,6 +247,10 @@ async function main() {
   await peer.waitForURL(url => !url.pathname.startsWith('/invite/'))
   assert.equal((await api(b, '/circle/invite/accept', { token: invite.token })).already_member, true)
   await peer.reload()
+  step = 'citations'
+  await checkCitations(await session(), base)
+  step = 'agent-form'
+  for (const circle of [false, true]) await checkAgentForm(await session(), base, circle)
   // 复用上一正式版的原始字节和全新的浏览器上下文，核对旧客户端能消费候选 API。
   step = 'compat'
   await page.close()
