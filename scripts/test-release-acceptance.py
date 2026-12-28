@@ -1,0 +1,359 @@
+"""无需远端权限的发布验收回归。写操作全部落在临时目录或内存替身。"""
+import copy
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent / "release"))
+from acceptance import CASES, PERF, challenge, compare, markdown, plan, receipt, report, save
+from common import ROOT, URL, block, canonical, decode, digest, fingerprint, git, read, safe, write
+from rehearse import history
+from scope import Sources, clauses, collect, linked, notes, validate_fragment
+from status import SNAPSHOT, events, project, render, validate
+import workflow as wf
+
+
+def sample():
+    meta = {"mode": "rehearsal", "run_id": 17, "attempt": 1, "sha": "a" * 40}
+    ident = {"sha": meta["sha"], "image_digest": "sha256:" + "5" * 64, "pages_sha256": "6" * 64,
+             "previous": "v1.0.0", "previous_image": "sha256:" + "1" * 64, "previous_pages": "2" * 64,
+             "version": "v1.0.1", "app": True, "web": False}
+    scope = {"previous": ident["previous"], "version": ident["version"], "sha": meta["sha"], "previous_sha": "b" * 40,
+             "paths": ["docs/notes.md"], "gaps": [], "changes": {}, "sources": {"issue/1": {"url": URL + "/issues/1"}},
+             "fragments": {}, "withdrawn": [], "requirements": [
+                 {"id": "1/1", "source": "issue/1", "cases": ["contract"], "performance": False,
+                  "phase": "deploy", "expected": "匿名访问返回 401"}]}
+    return scope, ident, meta
+
+
+def complete(p):
+    values = {"contract": dict(health=200, ready=200, category=200, anonymous=401),
+              "restore": dict(previous_pages=True, old_api=True),
+              "migration": dict(old_write=True, new_write=True, upgrade=True, replay=True, dirty=False),
+              "cleanup": dict(remaining=0), "smoke": dict(attempt=p["run"]["attempt"], api=True, pages=True),
+              "accounts": dict(challenge=challenge(p), approved=True)}
+    return [receipt(p, k, "OK", obs) for k, obs in values.items()]
+
+
+class Gates(unittest.TestCase):
+    def setUp(self):
+        self.s, self.i, self.m = sample()
+        self.p = plan(self.s, self.i, self.m)
+        self.rows = complete(self.p)
+
+    def test_success_and_automatic_scope(self):
+        r = report(self.s, self.p, self.rows)
+        self.assertTrue(r["gates"]["publish"]["allow"])
+        self.assertEqual(r["checks"]["browser"]["result"], "NOT_APPLICABLE")
+        self.assertEqual(r["summary"]["PASS"], 1)
+        self.assertIn("匿名访问", markdown(r))
+        self.s["paths"] = ["pkg/domains/aiagent/infra/connector.go", "migrations/p.sql", "web/src/index.js"]
+        self.assertTrue({"reply", "search", "like", "replay", "cdc", "performance", "browser", "vitest"}
+                        <= plan(self.s, self.i, self.m)["selected"].keys())
+
+    def test_failure_no_evidence_or_skips(self):
+        for reason in ["ASSERTION", "SKIPPED", "DEPENDENCY", "TIMEOUT", "NO_MATCH", "OK"]:
+            r = report(self.s, self.p, [receipt(self.p, "contract", reason)] + self.rows[1:])
+            self.assertFalse(r["gates"]["deploy"]["allow"])
+            self.assertEqual(r["checks"]["contract"]["result"], "FAIL" if reason == "ASSERTION" else "UNVERIFIED")
+        self.assertFalse(report(self.s, self.p, [])["gates"]["publish"]["allow"])
+        self.assertFalse(report(self.s, self.p, self.rows[:3] + self.rows[4:])["gates"]["deploy"]["allow"])
+
+    def test_missing_mapping_and_external(self):
+        self.s["requirements"][0]["cases"] = []
+        p = plan(self.s, self.i, self.m)
+        r = report(self.s, p, complete(p))
+        self.assertEqual(r["summary"]["UNVERIFIED"], 1)
+        self.assertFalse(r["gates"]["deploy"]["allow"])
+        self.s["requirements"][0].update(cases=["external"], phase="enable")
+        p = plan(self.s, self.i, self.m)
+        gates = report(self.s, p, complete(p))["gates"]
+        self.assertTrue(gates["publish"]["allow"])
+        self.assertFalse(gates["enable"]["allow"])
+
+    def test_human_acceptance(self):
+        r = report(self.s, self.p, self.rows[:-1])
+        self.assertTrue(r["gates"]["deploy"]["allow"])
+        self.assertFalse(r["gates"]["publish"]["allow"])
+        self.assertEqual(r["checks"]["accounts"]["result"], "MANUAL_REQUIRED")
+        with patch.object(wf, "api", return_value=[{"comment": challenge(self.p), "user": {"type": "User", "id": 42},
+                                                  "state": "approved", "environments": [{"name": "product-acceptance"}]}]):
+            wf.approval(self.m, challenge(self.p))
+            with self.assertRaises(ValueError):
+                wf.approval(dict(self.m, attempt=2), challenge(self.p))
+        with patch.object(wf, "api", return_value=[]), self.assertRaises(ValueError):
+            wf.approval(self.m, challenge(self.p))
+
+    def test_replay_rejected(self):
+        for field, value in (("attempt", 2), ("run_id", 18), ("mode", "release")):
+            p = plan(self.s, self.i, dict(self.m, **{field: value}))
+            with self.assertRaises(ValueError):
+                report(self.s, p, self.rows)
+        for field in ("image_digest", "pages_sha256"):
+            p = plan(self.s, dict(self.i, **{field: self.i[field][:-1] + "9"}), self.m)
+            with self.assertRaises(ValueError):
+                report(self.s, p, self.rows)
+        self.s["sha"] = self.i["sha"] = self.m["sha"] = "f" * 40
+        with self.assertRaises(ValueError):
+            report(self.s, plan(self.s, self.i, self.m), self.rows)
+
+    def test_untrusted_inputs(self):
+        for text in ("satoken: not-a-real-secret", "x@example.invalid", "::set-output", "<script>", "https://invalid/"):
+            with self.assertRaises(ValueError):
+                safe(text)
+        self.assertEqual(linked("<!-- Closes #9 -->\n`Fixes #18`\n```sh\nCloses #12\n```\nResolves: #8"), [8])
+        with self.assertRaises(ValueError):
+            decode('{"ok":1,"ok":2}')
+        self.s["requirements"][0]["cases"] = ["bash -c arbitrary"]
+        with self.assertRaises(ValueError):
+            plan(self.s, self.i, self.m)
+
+    def test_tamper_and_duplicate(self):
+        with self.assertRaises(ValueError):
+            report(self.s, self.p, self.rows + self.rows)
+        self.rows[0]["observed"]["anonymous"] = 200
+        with self.assertRaises(ValueError):
+            report(self.s, self.p, self.rows)
+        self.s["sources"]["issue/1"]["sha256"] = "new"
+        with self.assertRaises(ValueError):
+            report(self.s, self.p, [])
+
+    def test_clause_extraction(self):
+        self.assertEqual(clauses("### 验收标准\n- [x] 一\n  子断言\n- [ ] 二\n### 范围外\n- 三"), ["一 子断言", "二"])
+        self.assertEqual(clauses("无标准"), [])
+        self.assertNotEqual(clauses("### 验收标准\n- `a`"), clauses("### 验收标准\n- `b`"))
+
+    def test_performance(self):
+        policy = dict(PERF, thresholds=dict(p95_ms=200, p95_increase=0.10, throughput_drop=0.1, error_rate=0.01))
+        row = dict(samples=2000, p50_ms=20, p95_ms=100, p99_ms=180, error_rate=0, rps=35,
+                   cpu_percent=20, rss_mib=40, dropped=0)
+        arm = {"environment": {"profile": PERF["profile"]}, "rounds": [row] * 3}
+        data = {"baseline": arm, "candidate": copy.deepcopy(arm)}
+        self.assertEqual(compare(data, PERF)[:2], ("UNVERIFIED", "NO_THRESHOLD"))
+        self.assertEqual(compare(data, policy)[0], "PASS")
+        data["candidate"]["rounds"][0]["p95_ms"] = 125
+        self.assertEqual(compare(data, policy)[:2], ("FAIL", "REGRESSION"))
+        data["candidate"]["rounds"].pop()
+        self.assertEqual(compare(data, policy)[1], "INSUFFICIENT_SAMPLES")
+        data["candidate"]["environment"]["cpu"] = "other"
+        self.assertEqual(compare(data, policy)[1], "INCOMPARABLE")
+
+    def test_outputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            data = report(self.s, self.p, self.rows)
+            save(path, data)
+            self.assertEqual(read(path / "acceptance.json"), data)
+            self.assertEqual((path / "acceptance.md").read_text(), markdown(data))
+            self.assertEqual(read(path / "evidence.json"), self.rows)
+
+
+class Scope(unittest.TestCase):
+    def test_real_history(self):
+        first = history("v0.10.0", "v0.10.1")
+        self.assertEqual(first["changes"]["315"]["prs"], [319, 325])
+        # 两条普通提交及同步 develop 时相对双亲均有差异的合并内容。
+        self.assertEqual({c[:7] for c in first["changes"]["315"]["commits"]}, {"19e4fad", "4a797ce", "3ab5eb7"})
+        self.assertEqual(len(first["requirements"]), 2)
+        second = history("v0.10.1", "9d16bf582d2eaf23e2a9eea854061e9ee44a26e0")
+        self.assertEqual(set(second["changes"]), {"316", "327"})
+        self.assertTrue(second["changes"]["316"]["prior_ops"])
+        self.assertFalse(second["changes"]["327"]["prior_ops"])
+        self.assertNotIn("389", second["changes"])
+        self.assertTrue(any("moderation" in r["cases"] for r in second["requirements"]))
+
+    def test_net_diff_and_reverts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def g(*args):
+                return git(*args, repo=root)
+            g("init", "-q")
+            g("config", "user.email", "example@example.invalid")
+            g("config", "user.name", "fixture")
+            g("config", "commit.gpgSign", "false")
+            def add(name):
+                write(root / name, name)
+                g("add", name)
+                g("commit", "-qm", "feat: fixture")
+            add("first")
+            g("tag", "v1.0.0")
+            add("pkg/added")
+            def scope():
+                return collect("v1.0.0", "HEAD", "v1.0.0", "v1.1.0", Sources({}), root)
+            self.assertTrue(scope()["gaps"][0].startswith("UNLINKED:"))
+            g("revert", "--no-edit", "HEAD")
+            self.assertFalse(scope()["changes"])
+            self.assertEqual(len(scope()["withdrawn"]), 1)
+            g("revert", "--no-edit", "HEAD")
+            self.assertEqual(scope()["paths"], ["pkg/added"])
+            self.assertEqual(len(scope()["changes"]), 1)
+
+    def test_progress(self):
+        sprints = validate()
+        data = read(SNAPSHOT)
+        rows = {r["issue"]: r for r in project(data, sprints, events())}
+        self.assertIn("v0.10.1", rows[315]["versions"])
+        self.assertIn("独立操作", rows[316]["delivery"])
+        self.assertIn("无法核对草稿", render(dict(data, visible=False), sprints, []))
+        self.assertIn("S-2026-312", rows[314]["sprints"])
+        self.assertEqual(render(data, sprints, []), render(data, sprints, []))
+
+    def test_draft_supplement(self):
+        scope, _, _ = sample()
+        body = notes(scope) + "\n人工补录"
+        draft = dict(tag_name=scope["version"], body=body, draft=True, target_commitish=scope["sha"])
+        with patch.object(wf, "api", return_value=[draft]):
+            self.assertEqual(wf.draft(scope)["body"], body)
+            draft["target_commitish"] = "f" * 40
+            with self.assertRaises(ValueError):
+                wf.draft(scope)
+
+    def test_operation_idempotence(self):
+        _, _, meta = sample()
+        item = dict(version="v1.0.0", kind="rollback", result="success")
+        remote = []
+        def fake(path, pages=False, body=None):
+            if body:
+                remote.append(dict(body, user={"login": "github-actions[bot]"}))
+            return remote
+        with patch.object(wf, "api", side_effect=fake):
+            wf.append_once(meta, item)
+            wf.append_once(meta, item)
+            self.assertEqual(len(remote), 1)
+            with self.assertRaises(ValueError):
+                wf.append_once(meta, dict(item, kind="redeploy"))
+
+    def test_release_workflow(self):
+        text = (ROOT / ".github/workflows/release.yml").read_text()
+        for name in ("infra", "migrate", "deploy"):
+            job = text.split("\n  " + name + ":\n")[1].split("runs-on:")[0]
+            self.assertIn("needs.archive-candidate.result == 'success'", job)
+            self.assertIn("needs.verify-acceptance.outputs.allow == 'true'", job)
+        self.assertIn("inputs.rollback == true", text)
+        self.assertIn("environment: product-acceptance", text)
+        self.assertIn("needs.pages.result == 'failure'", text)
+        self.assertIn("needs.accept.result != 'success'", text)
+        exercise = text.split("\n  exercise:")[1].split("\n  verify-acceptance:")[0]
+        self.assertNotIn("production", exercise)
+        self.assertNotIn("secrets.", exercise)
+        self.assertNotIn("write", exercise)
+        self.assertNotIn("gh release edit", text)
+
+
+class Publication(unittest.TestCase):
+    def test_full_rehearsal(self):
+        """运行真实 check / archive / final。只替换网络和镜像服务。"""
+        s, ident, m = sample()
+        p = plan(s, ident, m)
+        proof = complete(p)[:-2]
+        body = notes(s) + "\n人工补充不能丢失"
+        rel = dict(id=22, tag_name=s["version"], draft=True, target_commitish=s["sha"], body=body, assets=[])
+        store = {"candidate.json": canonical(ident).encode()}
+        requests = []
+
+        def fake_api(path, **args):
+            if path.startswith("releases?"):
+                return [rel]
+            if path == "releases/22":
+                self.assertEqual(args, {"body": {"draft": False, "make_latest": "true"}, "method": "PATCH"})
+                requests.append(path)
+                rel["draft"] = False
+                raise ValueError("模拟发布响应丢失")
+            if path == "releases/latest":
+                return rel
+            if path.startswith("commits/"):
+                return {"sha": s["sha"]}
+            self.fail(path)
+
+        def fake_gh(*args):
+            self.assertEqual(args[0], "release")
+            self.assertEqual(args[2], s["version"])
+            if args[1] == "upload":
+                f = Path(args[3])
+                self.assertNotIn(f.name, store)
+                store[f.name] = f.read_bytes()
+                rel["assets"].append({"name": f.name, "state": "uploaded", "digest": "sha256:" + digest(store[f.name])})
+            elif args[1] == "download":
+                (Path(args[6]) / args[4]).write_bytes(store[args[4]])
+            else:
+                self.fail(args[1])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            env = dict(SCOPE_HASH=fingerprint(s), PROOF_HASH=fingerprint(proof), PREV=s["previous"], NEXT=s["version"],
+                       APP="true", WEB="false", DIGEST=ident["image_digest"], PAGES_HASH=ident["pages_sha256"],
+                       GITHUB_STEP_SUMMARY=str(root / "summary"), GITHUB_OUTPUT=str(root / "output"), PUBLISHED="false",
+                       LIVE_IMAGE="ghcr.io/l0sgai/qubar@" + ident["image_digest"], PLAN_ID=p["plan_id"], DEPLOY_ATTEMPT="1",
+                       SMOKE_ATTEMPT="1", ACCEPT_ATTEMPT="1", APPROVAL_HASH="abc", BODY_HASH=digest(body))
+            write(root / "delivery.json", s)
+            write(root / "manifest.json", {"sha": s["previous_sha"], "image": "previous@" + ident["previous_image"],
+                                           "pages": {"sha256": ident["previous_pages"]}})
+            write(root / "plan.json", p)
+            write(root / "proof.json", proof)
+            write(root / "final-manifest.json", {"sha": s["sha"]})
+            with patch.dict(wf.ENV, env, clear=True), patch.object(wf, "api", side_effect=fake_api), \
+                    patch.object(wf, "github", side_effect=fake_gh), patch.object(wf, "docker") as docker, \
+                    patch.object(wf, "formal", return_value=s["previous_sha"]), patch.object(wf, "approval", return_value="abc"):
+                wf.check(root, m)
+                result = read(root / "acceptance.json")
+                self.assertFalse(result["gates"]["publish"]["allow"])
+                wf.ENV["REPORT_HASH"] = fingerprint(result)
+                wf.archive(root, m)
+                wf.archive(root, m)
+                self.assertEqual(len(store), 5)
+                with patch.dict(wf.ENV, DEPLOY_ATTEMPT="2"), self.assertRaises(ValueError):
+                    wf.final(root, m)
+                with patch.dict(wf.ENV, LIVE_IMAGE="wrong"), self.assertRaises(ValueError):
+                    wf.final(root, m)
+                with patch.dict(wf.ENV, APPROVAL_HASH="stale"), self.assertRaises(ValueError):
+                    wf.final(root, m)
+                with patch.dict(wf.ENV, BODY_HASH="edited"), self.assertRaises(ValueError):
+                    wf.final(root, m)
+                self.assertTrue(rel["draft"])
+                self.assertFalse(requests)
+                wf.final(root, m)
+                self.assertEqual(requests, ["releases/22"])
+                self.assertEqual(rel["body"], body)
+                self.assertTrue(decode(store["acceptance.json"])["gates"]["publish"]["allow"])
+                for name, sha in decode(store["manifest.json"])["acceptance"].items():
+                    self.assertEqual(digest(store[name]), sha)
+                docker.assert_called_once()
+
+    def test_typed_operation_records(self):
+        _, _, m = sample()
+        for kind, options, inputs in (
+                ("infra", {"infra": "true"}, {}), ("db", {"db": "true"}, {}),
+                ("infra+config", {"infra": "true"}, {"CONFIG_CHANGE": "true"}),
+                ("rollback", {}, {"ROLLBACK": "true"}), ("redeploy", {"published": "true"}, {})):
+            jobs = {n: dict(result="success", outputs={}) for n in
+                    ("changes", "deploy", "accept", "github-release", "stage", "verify-acceptance", "recover-pages")}
+            jobs["changes"]["outputs"] = dict(options, product_base="v0.10.1")
+            for result in ("success", "failure", "cancelled"):
+                jobs["deploy"]["result"] = result
+                with tempfile.TemporaryDirectory() as tmp, patch.dict(wf.ENV, dict(inputs, JOBS=canonical(jobs)), clear=True), \
+                        patch.object(wf, "api", return_value={"run_started_at": "2026-01-15T00:00:00Z"}), \
+                        patch.object(wf, "summary"), patch.object(wf, "append_once") as log:
+                    wf.audit(Path(tmp), m)
+                    item = log.call_args.args[1]
+                    self.assertEqual(item["kind"], kind)
+                    self.assertEqual(item["result"] == "success", result == "success")
+                    self.assertEqual(item["version"], "v0.10.1")
+
+    def test_foreign_run_rejected(self):
+        with patch.dict(wf.ENV, {"GITHUB_REPOSITORY": "other/repo"}, clear=True), self.assertRaises(ValueError):
+            wf.run_meta()
+
+    def test_unmatched_draft(self):
+        scope, _, _ = sample()
+        with patch.object(wf, "api", return_value=[]), self.assertRaises(ValueError):
+            wf.draft(scope)
+
+
+if __name__ == "__main__":
+    unittest.main()

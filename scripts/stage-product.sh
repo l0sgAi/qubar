@@ -67,7 +67,7 @@ else
     --argjson app "$APP" --argjson web "$WEB" \
     '{sha:$sha, previous:$prev, pages_sha256:$hash, image_digest:$digest, app:$app, web:$web}' > candidate/candidate.json
   if [[ "$draft_exists" != true ]]; then
-    gh release create "$NEXT" --draft --target "$GITHUB_SHA" --title "$NEXT" --notes "候选产物，等待部署和冒烟。"
+    gh release create "$NEXT" --draft --target "$GITHUB_SHA" --title "$NEXT" --notes-file "${DRAFT_NOTES:?缺少候选说明}"
   fi
   gh release upload "$NEXT" candidate/pages.tar --clobber
   gh release upload "$NEXT" candidate/candidate.json
