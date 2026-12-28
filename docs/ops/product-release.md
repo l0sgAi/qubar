@@ -2,6 +2,10 @@
 
 前端在 `web/`，Go 模块、迁移和部署目录在仓库根。业务提交进 `develop`，发布负责人用 **Create a merge commit** 将 `develop` 合入 `main`。[跨仓交接与验收](https://github.com/l0sgAi/qubar-frontend/issues/62)
 
+## 生产变更前的 IaC 预检
+
+涉及生产的运行必须先通过 changes 的 IaC 预检，再允许推送镜像、创建候选或执行生产操作。infra、migrate、deploy 逐作业校验同次归档。先查 `iac-preflight-<attempt>/preflight.json` 的版本、摘要、来源与失败阶段。工具链未就绪时停止，恢复后重跑全部作业。首次启用、配置权限、双源故障和版本回退见 [IaC 工具链手册](iac-toolchain.md)。工具链回退和 API rollback 分开处理。若 apply 已开始，先核对 state 和主机实际状态，禁止直接重放写入或回退数据库。
+
 ## 发布范围
 
 `release-prod` 串行处理发布和 Pages 预览。API 与 Web 对比最近发布的产品 tag。基础设施和迁移对比最近成功 release 的 SHA。发布前可在有完整历史的仓库执行 `python3 scripts/release-plan.py <上次运行SHA> <候选SHA> <上个产品tag>` 和 `python3 scripts/test-product-release.py`。
