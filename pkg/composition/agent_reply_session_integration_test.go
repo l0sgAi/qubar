@@ -123,8 +123,8 @@ func (tc replyScenario) run(t *testing.T) {
 	}
 	deps := newReplyToolDeps(NewDeps(), e.access.circles, search)
 	deps.Config = func() conf.AiAgent { return cfg }
-	deps.Web = func(c conf.AiAgentSearch, allow bool, title string) (agentapp.Tool, bool) {
-		return agentinfra.NewIsolatedReplyWebTool(c, allow, title, ledger)
+	deps.Web = func(c agentapp.ReplySearchConfig, title string) (agentapp.Tool, bool) {
+		return agentinfra.NewIsolatedReplyWebTool(c, title, ledger)
 	}
 	e.svc.SetReplyTools(deps)
 	stub := &replyModelStub{replyScenario: tc, t: t, env: e, target: target}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"interestBar/pkg/conf"
+	agentapp "interestBar/pkg/domains/aiagent/application"
 )
 
 func replyBochaConfig(endpoint string) conf.AiAgentSearch {
@@ -21,7 +22,7 @@ func TestReplyBochaCredentialsAndFreshness(t *testing.T) {
 		{Provider: "bocha"}, {Provider: "unknown", APIKey: testSearchKey},
 		{Provider: "bocha", APIKey: "abc\ndef"}, replyBochaConfig("http://127.0.0.1"), replyBochaConfig("https://user:pass@example.org"),
 	} {
-		if newReplyBocha(cfg, false) != nil {
+		if testReplyBocha(cfg, false) != nil {
 			t.Fatal("unsafe configuration enabled")
 		}
 	}
@@ -37,7 +38,7 @@ func TestReplyBochaCredentialsAndFreshness(t *testing.T) {
 		}
 		jsonHandler(200, `{"data":{"webPages":{"value":[{"name":"展览","url":"https://example.com/news","snippet":"周六"}]}}}`)(w, r)
 	})
-	src := newReplyBocha(replyBochaConfig(srv.URL), true)
+	src := testReplyBocha(replyBochaConfig(srv.URL), true)
 	for h, want := range map[int]string{0: "noLimit", 24: "oneDay", 168: "oneWeek", 720: "oneMonth", -1: "", 1: "", 8760: ""} {
 		f, ok := replyFreshness(h)
 		if f != want || ok != (want != "") {
@@ -64,13 +65,13 @@ func TestReplyBochaNoRedirectOrRawError(t *testing.T) {
 		{502, "secret-response", errBochaRejected},
 		{200, `{"code":400,"msg":"secret-response <bocha-test-key>"}`, errBochaRejected},
 		{200, `{"data":{}} trailing`, errBochaInvalid},
-		{200, `{"data":{}}` + strings.Repeat(" ", maxBochaBodyBytes), errBochaInvalid},
+		{200, `{"data":{}}` + strings.Repeat(" ", maxSearchBodyBytes), errBochaInvalid},
 	} {
 		srv := fakeBocha(t, func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Location", target.URL)
 			jsonHandler(tc.code, tc.body)(w, r)
 		})
-		src := newReplyBocha(replyBochaConfig(srv.URL), true)
+		src := testReplyBocha(replyBochaConfig(srv.URL), true)
 		_, err := src.search(t.Context(), bochaRequest{Query: "query-sensitive", Count: 1})
 		if !errors.Is(err, tc.want) || strings.Contains(err.Error(), "secret-response") || strings.Contains(err.Error(), "query-sensitive") {
 			t.Fatalf("unexpected error %v", err)
@@ -80,4 +81,8 @@ func TestReplyBochaNoRedirectOrRawError(t *testing.T) {
 	if hit.Load() != 0 {
 		t.Fatal("followed redirect")
 	}
+}
+
+func testReplyBocha(cfg conf.AiAgentSearch, allow bool) *bochaSource {
+	return newReplyBocha(agentapp.ResolveReplySearch(conf.AiAgent{Search: cfg, AllowPrivateBaseURL: allow}))
 }

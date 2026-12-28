@@ -167,6 +167,9 @@ func (c *modelConversation) dispatch(ctx context.Context, calls []schema.ToolCal
 			}
 		}
 		c.record(name, r.Status, time.Since(start))
+		if r.Status == agentapp.ToolRateLimited {
+			r.Status = agentapp.ToolUnavailable // 日志区分上游限流，模型仍沿用原降级契约。
+		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -208,7 +211,7 @@ func (c *modelConversation) record(name domain.ToolName, status agentapp.ToolSta
 func safeStatus(status agentapp.ToolStatus) bool {
 	switch status {
 	case agentapp.ToolOK, agentapp.ToolEmpty, agentapp.ToolInvalid, agentapp.ToolDenied,
-		agentapp.ToolLimit, agentapp.ToolQuota, agentapp.ToolTimeout, agentapp.ToolCanceled,
+		agentapp.ToolLimit, agentapp.ToolRateLimited, agentapp.ToolQuota, agentapp.ToolTimeout, agentapp.ToolCanceled,
 		agentapp.ToolUnavailable, agentapp.ToolBadResponse, agentapp.ToolUnsupported:
 		return true
 	}

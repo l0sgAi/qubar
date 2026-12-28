@@ -27,7 +27,7 @@ const (
 	maxTopicSnippetRunes = 500
 	maxTopicSourceRunes  = 100
 	maxTopicURLBytes     = 2048
-	maxBochaBodyBytes    = 2 << 20 // 响应体上限 2MB
+	maxSearchBodyBytes   = 2 << 20 // 响应体上限 2MB
 )
 
 // bochaSource 博查 Web Search 适配器。只读取搜索结果的标题 / 摘要 / 链接 / 时间，
@@ -114,15 +114,18 @@ func (b *bochaSource) search(ctx context.Context, params bochaRequest) ([]domain
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		// 不回显响应体：服务商报错信息可能回带请求头片段
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxBochaBodyBytes))
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxSearchBodyBytes))
+		if resp.StatusCode == http.StatusTooManyRequests && b.acceptURL != nil {
+			return nil, domain.ErrWebRateLimited
+		}
 		return nil, fmt.Errorf("%w: http status %d", errBochaRejected, resp.StatusCode)
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBochaBodyBytes+1))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxSearchBodyBytes+1))
 	if err != nil {
 		return nil, b.redact(fmt.Errorf("bocha search: read response: %w", err))
 	}
 	var out bochaResponse
-	if len(raw) > maxBochaBodyBytes || json.Unmarshal(raw, &out) != nil {
+	if len(raw) > maxSearchBodyBytes || json.Unmarshal(raw, &out) != nil {
 		return nil, errBochaInvalid
 	}
 	if out.Code != 0 && out.Code != http.StatusOK {
@@ -175,19 +178,23 @@ func bochaFreshness(hours int) string {
 
 // toTopicItem 清洗单条结果：标题为空或 URL 不合规的条目丢弃；各文本字段截断。
 func toTopicItem(p bochaWebPage) (domain.TopicItem, bool) {
-	title := truncateRunes(cleanText(p.Name), maxTopicTitleRunes)
+	return normalizeTopicItem(p.Name, p.URL, p.Snippet, p.Summary, p.SiteName, p.DatePublished)
+}
+
+func normalizeTopicItem(name, link, text, summary, site, published string) (domain.TopicItem, bool) {
+	title := truncateRunes(cleanText(name), maxTopicTitleRunes)
 	if title == "" {
 		return domain.TopicItem{}, false
 	}
-	u, ok := safeResultURL(p.URL)
+	u, ok := safeResultURL(link)
 	if !ok {
 		return domain.TopicItem{}, false
 	}
-	snippet := cleanText(p.Snippet)
+	snippet := cleanText(text)
 	if snippet == "" {
-		snippet = cleanText(p.Summary)
+		snippet = cleanText(summary)
 	}
-	source := cleanText(p.SiteName)
+	source := cleanText(site)
 	if source == "" {
 		source = u.Hostname()
 	}
@@ -197,7 +204,7 @@ func toTopicItem(p bochaWebPage) (domain.TopicItem, bool) {
 		URL:     u.String(),
 		Source:  truncateRunes(source, maxTopicSourceRunes),
 	}
-	if t, err := time.Parse(time.RFC3339, strings.TrimSpace(p.DatePublished)); err == nil {
+	if t, err := time.Parse(time.RFC3339, strings.TrimSpace(published)); err == nil {
 		item.PublishedAt = t
 	}
 	return item, true

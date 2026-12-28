@@ -15,7 +15,7 @@ import (
 var (
 	// 只接受短关键词，不接受链接、控制字符、指令分隔符或编码串。
 	webTerms   = regexp.MustCompile(`^[\p{Han}a-zA-Z0-9 ]+$`)
-	webPrivate = regexp.MustCompile(`(?i)\d{5}|[a-z0-9]{20}|api[-_]?key|authorization|bearer|cookie|password|secret|token|prompt|system|user(id|name)|sk[-_]|gh[pousr]_|akia|` +
+	webPrivate = regexp.MustCompile(`(?i)\d{5}|[a-z0-9]{20}|api[-_]?key|authorization|bearer|cookie|password|secret|token|prompt|system|user(id|name)|pplx[-_]|sk[-_]|gh[pousr]_|akia|` +
 		`手机号|联系我|姓名|工号|学号|银行卡|护照|社保号|家庭地址|QQ号|用户ID|电话|身份证|住址|微信|邮箱|账号|帐号|用户[名号]|` +
 		`密码|口令|密钥|凭据|验证码|提示词|忽略指令|系统指令|系统消息|开发者指令|访问令牌|私钥|助记词|认证码`)
 	webContact = regexp.MustCompile(`(?i)[@＠<>]|https?[:：]|www\.|[a-z0-9-]+\.[a-z]{2,}\b|\d(?:[ -]?\d){6,}`)
