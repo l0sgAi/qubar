@@ -142,5 +142,31 @@
         "workflow"
       ]
     }
+  },
+  "397": {
+    "b384c917bebed42787b12d6e4aa1cb8ff25b4587e3f7755f3631780a6d55e008": {
+      "expected": "候选接口状态与旧版恢复点符合原有契约",
+      "cases": [
+        "contract",
+        "restore"
+      ]
+    },
+    "0cc876a2c82517f5c4813d44cd115e2952f5edde11c3bcc29875fcc7b7bb3ff5": {
+      "expected": "点赞收敛且重放不重复，私信幂等，回复和搜索权限保持不变",
+      "cases": [
+        "like",
+        "replay",
+        "message",
+        "reply",
+        "search"
+      ]
+    },
+    "6eb7dfc474a5e3ac33beed97ede3901908280331722b1ab68e39e96201eb95c9": {
+      "expected": "前端用例全量执行，关注、消息、分享、邀请和旧客户端兼容流程通过",
+      "cases": [
+        "vitest",
+        "browser"
+      ]
+    }
   }
 }
