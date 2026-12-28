@@ -1,0 +1,29 @@
+# 只在断网容器的临时文件验证三处模块，绝不加载真实 inventory 或修改宿主机。
+- name: Verify POSIX modules
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    ansible_python_interpreter: /usr/local/bin/python
+  tasks:
+    - name: Set kernel parameter in fixture only
+      ansible.posix.sysctl:
+        name: vm.swappiness
+        value: '1'
+        reload: false
+        sysctl_file: /tmp/sysctl.conf
+    - name: Declare swap without mounting
+      ansible.posix.mount:
+        src: /swapfile
+        path: none
+        fstype: swap
+        opts: sw
+        state: present
+        fstab: /tmp/fstab
+    - name: Replace only fixture keys
+      ansible.posix.authorized_key:
+        user: root
+        path: /tmp/keys
+        manage_dir: false
+        key: "{{ lookup('file', '/tmp/test.pub') }}"
+        exclusive: true
