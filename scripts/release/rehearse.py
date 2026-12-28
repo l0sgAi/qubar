@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 import secrets
+import subprocess
 import tempfile
 
 from acceptance import PERF, plan, report, save
@@ -16,7 +17,6 @@ def history(previous, head):
     sha = resolve(head)
     version = git("tag", "--points-at", sha, "--list", "v[0-9]*")
     if not version:
-        import subprocess
         version = subprocess.check_output([ROOT / "scripts/next-version.sh", sha], text=True).split("next=")[-1].strip()
     base = "4c9d852" if sha.startswith("9d16bf5") else previous
     return collect(previous, sha, base, version, Sources(read(HISTORY)))
@@ -36,18 +36,42 @@ def candidate_tree(folder, base, head):
     return old, new
 
 
+def rehearsal_sources(live, candidate, base, head):
+    if not live:
+        return Sources(read(HISTORY))
+    # 尚未发布的合并及本地提交没有远端 PR，禁止用伪造的回执补齐。
+    source = Sources()
+    local = git("rev-list", head, "^" + base, "^" + resolve("origin/develop"), repo=candidate)
+    for sha in local.splitlines():
+        source.cache[f"commits/{sha}/pulls"] = []
+    return source
+
+
+def pending_baseline(candidate, base, tag):
+    # 只能在已移除远端的临时副本中模拟尚未打标签的旧候选。正式发布仍强制核实正式版清单。
+    require(not git("remote", repo=candidate) and tag == "v0.10.2" and
+            base == "9d16bf582d2eaf23e2a9eea854061e9ee44a26e0", "只允许预演指定旧候选")
+    require(not git("tag", "--list", tag, repo=candidate), "已有标签，请按正式基线执行")
+    git("tag", tag, base, repo=candidate)
+
+
 def isolated(args, out):
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
         previous, candidate = candidate_tree(folder, args.base, args.head)
-        old, prev_tar = prepare_local(previous, folder / "old")
-        new, tar = prepare_local(candidate, folder / "new")
         h = resolve("HEAD", candidate)
         p = resolve("HEAD", previous)
-        prev = git("describe", "--first-parent", "--tags", "--abbrev=0", "--match", "v[0-9]*", p)
-        import subprocess
+        if args.pending_base:
+            git("remote", "remove", "origin", repo=candidate)
+            pending_baseline(candidate, p, args.pending_base)
+            print("仅预演旧候选已经完成的假设，未向远端发布", args.pending_base, flush=True)
+        prev = git("describe", "--first-parent", "--tags", "--abbrev=0", "--match", "v[0-9]*", p, repo=candidate)
         version = subprocess.check_output([ROOT / "scripts/next-version.sh", h], cwd=candidate, text=True).split("next=")[-1].strip()
-        scope = collect(prev, h, p, version or prev, Sources(read(HISTORY)), candidate)
+        scope = collect(prev, h, p, version or prev, rehearsal_sources(args.live, candidate, p, h), candidate)
+        write(out / "delivery.json", scope)
+        print("已采集", len(scope["requirements"]), "条，范围缺口", scope["gaps"], flush=True)
+        old, prev_tar = prepare_local(previous, folder / "old")
+        new, tar = prepare_local(candidate, folder / "new")
         # 本地未发布 PR 无远端收据。可演练所有适配器，不能伪造需求或人工验收。
         metadata = dict(mode="rehearsal", sha=h, run_id=secrets.randbits(48) + 1, attempt=1)
         ident = dict(sha=h, previous=prev, version=scope["version"], image_digest=new, pages_sha256=digest(tar.read_bytes()),
@@ -77,6 +101,8 @@ def isolated(args, out):
         print("演练结果", data["summary"], "未通过检查", abnormal)
         print("本地不放行生产，详见", out / "acceptance.md")
         require(not abnormal, "隔离实测未满足场景断言")
+        if args.live:
+            require(data["gates"]["deploy"]["allow"], "候选仍有部署阻塞，详见验收报告")
 
 
 def main():
@@ -87,9 +113,12 @@ def main():
     parser.add_argument("--head", dest="head")
     parser.add_argument("--base", default="origin/main")
     parser.add_argument("--out", type=Path, default=ROOT / "tmp" / ("rehearsal-" + secrets.token_hex(5)))
+    parser.add_argument("--live", action="store_true", help="只读采集本仓 GitHub 需求与合并来源")
+    parser.add_argument("--pending-base", choices=["v0.10.2"], help="仅在临时副本模拟原候选已收尾")
     parser.add_argument("--inject-regression", action="store_true")
     parser.add_argument("--cdc", action="store_true")
     args = parser.parse_args()
+    require(not (args.live or args.pending_base) or args.mode == "isolated", "仅隔离预演可使用实时材料或假设基线")
     args.out.mkdir(parents=True, exist_ok=False)
     if args.mode == "history":
         s = history(args.prev, args.head)

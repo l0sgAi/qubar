@@ -26,11 +26,30 @@ def linked(body, branch=""):
 
 
 def clauses(body):
-    section = re.search(r"(?ims)^#{1,3}\s+(?:验收标准|acceptance criteria)\s*$\n(.*?)(?=^#{1,3} |\Z)", clean(body, keep_inline=True))
-    if not section:
+    # 只在同级或更高层标题处结束，分组标题不进入条款摘要。
+    text = clean(body, keep_inline=True)
+    heading = re.search(r"(?im)^(#{1,3})[ \t]+(?:验收标准|acceptance criteria)[ \t\r]*$", text)
+    if not heading:
         return []
-    rows = re.split(r"(?m)^(?:[-*] (?:\[[ xX]\] )?|\d+[.)] )", section[1])
-    return [" ".join(re.split(r"(?m)^#{4,} ", item)[0].split()) for item in rows[1:] if item.strip()]
+    section = re.split(r"(?m)^#{1,%d}[ \t]+" % len(heading[1]), text[heading.end():], maxsplit=1)[0]
+    rows = re.split(r"(?m)^(?:[-*] (?:\[[ xX]\] )?|\d+[.)] )", section)
+    terms = [" ".join(re.split(r"(?m)^#{1,6}[ \t]+", item)[0].split()) for item in rows[1:]]
+    return [term for term in terms if term]
+
+
+def reviewed_dependency(pr, members, changed):
+    """历史依赖没有关闭关系。只认受审清单中的原始合并、作者、提交与净变更范围。"""
+    item = read(HERE / "policy/dependencies.json").get(str(pr["number"]))
+    if not item:
+        return None
+    base, head = pr["base"], pr["head"]
+    require(pr.get("merged_at") and base["ref"] == "develop" and
+            all((branch.get("repo") or {}).get("full_name") == "l0sgAi/qubar" for branch in (base, head)) and
+            pr.get("user", {}).get("login") == "dependabot[bot]" and
+            (pr["merge_commit_sha"], head["sha"]) == (item["merge"], item["head"]) and
+            all(sha in item["commits"] and changed[sha] <= set(item["paths"]) for sha in members),
+            "历史依赖归属与已审核记录不符")
+    return item["issue"]
 
 
 def validate_fragment(obj):
@@ -163,7 +182,13 @@ def collect(previous, head, base, version, source, repo=ROOT):
             record = trace_item("pr", n, pr, f"{URL}/pull/{n}")
             record.update(merge=sha, head=pr["head"]["sha"], role="发布" if pr["base"]["ref"] == "main" else "实现")
             sources[record["id"]] = record
-            # 编排 PR 可能包含大量实现 PR，只有明确的关闭关系才传播。
+            # 明确列出补录依据，保留原始 PR 与提交，不改写原 PR 的关闭关系。
+            dependency = reviewed_dependency(pr, members, changed)
+            if dependency:
+                require(not numbers or numbers == [dependency], "历史依赖关闭关系已改变")
+                numbers = [dependency]
+                record["role"] = "历史依赖复核"
+            # 未登记的 PR 仍须明确关联。
             if not numbers:
                 continue
             for number in numbers:
@@ -237,6 +262,9 @@ def collect(previous, head, base, version, source, repo=ROOT):
             info = pr.get("body") or ""
             related.append(info)
             sources[f"pr/{n}"]["verification_sha256"] = digest(info.partition("## 验证")[2])
+        if number == 383 and sources.get("pr/384", {}).get("verification_sha256") != (
+                "74355993a6a58f9a917f9430033ee096e537ac16bd5929364d4e1069dda690d2"):
+            gaps.add("UNVERIFIED_CI_MEASUREMENTS:383")
         for text in related:
             docs.update(re.findall(r"(?<![\w.])(docs/[\w/-]+(?:\.[\w-]+)*\.md)\b", text))
         terms = clauses(body)

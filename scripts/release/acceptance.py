@@ -4,6 +4,8 @@ import math
 import re
 from statistics import median
 
+from suites import SUITES
+
 from common import DIGEST, HERE, SHA, canonical, fingerprint, read, require, run_link, write
 
 CASES = read(HERE / "policy/cases.json")
@@ -54,6 +56,10 @@ def plan(scope, identity, meta, policy=None):
         add("范围缺口", "like", "replay", "share", "private", "message", "fallback", "rollback", "browser", "vitest")
     if not paths or any(not re.match(r"^(?:web/|cmd/|pkg/|docs/|configs/|deploy/|scripts/|migrations/|\.github/|\.agents/|\.claude/|go\.|Makefile|Dockerfile|[^/]+\.md$)", p) for p in paths):
         add("未知或重部署范围", "like", "replay", "share", "private", "fallback", "message", "rollback", "vitest", "browser")
+    if "web_check" in selected:
+        add("前端覆盖率", "vitest")
+    if "integration" in selected:
+        add("全量集成栈", "search")
     if identity["web"]:
         add("静态包", "browser", "vitest")
     policy = policy or PERF
@@ -101,6 +107,8 @@ def _validate_observations(case, obs):
         "smoke": "api pages attempt", "accounts": "approved challenge approval",
         "external": "approved challenge approval", "performance": "baseline candidate",
     }
+    fields.update({name: "commands output_sha256" for name in SUITES})
+    fields.update(integration="passed skipped events_sha256", web_check="coverage build")
     require(isinstance(obs, dict) and set(obs) <= set(fields.get(case, "test pass events events_sha256 exit").split()),
             "观察值包含非白名单字段")
 
@@ -145,6 +153,14 @@ def verdict(plan, case, row):
         return compare(obs, plan["performance"])[:2]
     if CASES[case][1] in ("unit", "pg", "es"):
         valid = obs.get("test") == CASES[case][3] and obs.get("exit") == 0 and obs.get("pass") is True
+    elif case in SUITES:
+        valid = (type(obs.get("commands")) is int and obs["commands"] == len(SUITES[case])
+                 and bool(re.fullmatch(DIGEST, obs.get("output_sha256", ""))))
+    elif case == "integration":
+        valid = (type(obs.get("passed")) is int and obs["passed"] > 0 and obs.get("skipped") == 0
+                 and bool(re.fullmatch(DIGEST, obs.get("events_sha256", ""))))
+    elif case == "web_check":
+        valid = obs.get("coverage") is True and obs.get("build") is True
     elif case == "vitest":
         valid = obs.get("passed", 0) > 0 and obs["passed"] == obs.get("total") and obs.get("skipped") == 0
     elif case == "workflow":
