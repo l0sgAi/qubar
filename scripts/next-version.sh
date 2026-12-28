@@ -62,8 +62,11 @@ if [[ "$major" == 0 && -n "$marker" && ( -n "$prev" || "$first" == "$previous" )
     exit 1
   fi
   expected=$(printf 'v0.10.2 %s\n' "$previous" | git hash-object --stdin)
-  if [[ "$marker" != "100644 blob $expected"$'\t'"$pin" ||
-        "$marker" != "$(git ls-tree --full-tree "$second" -- "$pin")" ]]; then
+  if [[ "$marker" != "100644 blob $expected"$'\t'"$pin" ]]; then
+    log "v1.0.0 定版标记内容或文件模式错误"
+    exit 1
+  fi
+  if [[ "$marker" != "$(git ls-tree --full-tree "$second" -- "$pin")" ]]; then
     log "v1.0.0 定版标记与受审提交不符"
     exit 1
   fi
