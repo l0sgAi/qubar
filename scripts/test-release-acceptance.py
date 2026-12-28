@@ -391,6 +391,31 @@ class Publication(unittest.TestCase):
                     self.assertEqual(item["result"] == "success", result == "success")
                     self.assertEqual(item["version"], "v0.10.1")
 
+    def test_materials_ignore_timestamp_only_changes(self):
+        scope, _, _ = sample()
+        source = scope["sources"]["issue/1"]
+        source.update(updated_at="2026-12-28", sha256=digest("原要求"))
+        before = wf.material_hash(scope)
+        source["updated_at"] = "2026-12-29"
+        self.assertEqual(before, wf.material_hash(scope))
+        source["sha256"] = digest("新要求")
+        self.assertNotEqual(before, wf.material_hash(scope))
+
+    def test_missing_artifacts_still_report(self):
+        scope, _, meta = sample()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(wf, "summary"), patch.dict(
+                wf.ENV, NEXT="v1.0.1", PREV="v1.0.0", SCOPE_HASH=fingerprint(scope)):
+            folder = Path(tmp)
+            for count in (0, 1):
+                wf.incomplete(folder, meta)
+                data = read(folder / "incomplete/report.json")
+                self.assertFalse(any(gate["allow"] for gate in data["gates"].values()))
+                self.assertEqual(len(data["requirements"]), count)
+                self.assertEqual(data["result"], "UNVERIFIED")
+                self.assertNotIn("plan_id", data)
+                self.assertTrue((folder / "incomplete/report.md").is_file())
+                write(folder / "delivery.json", scope)
+
     def test_foreign_run_rejected(self):
         with patch.dict(wf.ENV, {"GITHUB_REPOSITORY": "other/repo"}, clear=True), self.assertRaises(ValueError):
             wf.run_meta()

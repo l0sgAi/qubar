@@ -181,6 +181,42 @@ def approval(meta, expected):
     return digest(canonical([meta, relevant[0]["user"]["id"], expected]))
 
 
+def material_hash(scope):
+    """保留核对时间供查阅，仅比较内容、引用、关联关系及其他验收输入。"""
+    sources = {name: {k: v for k, v in item.items() if k != "updated_at"}
+               for name, item in scope["sources"].items()}
+    return fingerprint(dict(scope, sources=sources))
+
+
+def incomplete(folder, meta):
+    """上游缺件时不读取任何测试输出，也不创建可用于正式发布的回执。"""
+    rows = []
+    path = folder / "delivery.json"
+    if path.is_file():
+        try:
+            scope = read(path)
+            if scope["sha"] == meta["sha"] and fingerprint(scope) == ENV["SCOPE_HASH"]:
+                rows = [{"id": r["id"], "source": r["source"], "cases": r["cases"],
+                         "result": "UNVERIFIED", "reason": "MISSING_RECEIPT", "evidence": []}
+                        for r in scope["requirements"]]
+        except (ValueError, OSError, KeyError, TypeError):
+            pass
+    incident = {"document_type": "incomplete", "schema_version": 1, "run": meta,
+                "version": ENV["NEXT"], "previous": ENV["PREV"], "image_digest": ENV.get("DIGEST") or None,
+                "pages_sha256": ENV.get("PAGES_HASH") or None, "scope_hash": ENV.get("SCOPE_HASH") or None,
+                "result": "UNVERIFIED", "reason": "MISSING_OR_INVALID_EVIDENCE", "requirements": rows,
+                "gates": {k: {"allow": False, "blocking": ["MISSING_OR_INVALID_EVIDENCE"]}
+                          for k in ("deploy", "publish", "enable")}}
+    lines = ["# UNVERIFIED · 未取得有效的本轮验收证据", "",
+             f"版本 {incident['version']}，候选 {meta['sha']}，[运行与日志]({run_link(meta)})。",
+             "全部门槛阻断。请核对采集、执行和附件下载步骤，修复后重新运行全部作业。",
+             f"已核实来源的条款数 {len(rows)}。无法还原时不得推断没有需求。", ""]
+    lines.extend(f"- {r['id']} · UNVERIFIED / MISSING_RECEIPT" for r in rows)
+    write(folder / "incomplete/report.json", incident)
+    write(folder / "incomplete/report.md", "\n".join(lines))
+    summary("\n".join(lines))
+
+
 def final(folder, meta):
     scope, frozen, evidence = checked(folder, meta)
     require(frozen["plan_id"] == ENV["PLAN_ID"] and ENV["DEPLOY_ATTEMPT"] == ENV["SMOKE_ATTEMPT"] ==
@@ -201,7 +237,7 @@ def final(folder, meta):
     rel = draft(scope)
     # 长时间等待验收时，任何相关需求、PR 说明或决策版本变化都需要重新审核。
     refreshed = collect(scope["previous"], meta["sha"], scope["operation_base"], scope["version"], Sources())
-    require(fingerprint(refreshed) == frozen["scope"], "候选需求来源在验收期间变化")
+    require(material_hash(refreshed) == material_hash(scope), "候选需求来源在验收期间变化")
     require(digest(rel["body"]) == ENV["BODY_HASH"], "审核期间正文改变，请重新验收")
     require(formal(scope["previous"]) == scope["previous_sha"], "发布基线变化")
     tag = scope["version"]
@@ -310,7 +346,7 @@ def audit(folder, meta):
 
 if __name__ == "__main__":
     actions = {"collect": prepare, "fetch": stage_inputs, "exercise": run_tests, "check": check,
-               "archive": archive, "final": final, "audit": audit,
+               "archive": archive, "final": final, "audit": audit, "incomplete": incomplete,
                "review": lambda _, m: output("approval_hash", approval(m, ENV["CHALLENGE"]))}
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=actions)

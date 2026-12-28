@@ -275,6 +275,23 @@ jobs:
           path: ${{ runner.temp }}/acceptance/
           if-no-files-found: error
           retention-days: 35
+      # 保持原作业失败，只上传不带放行凭证的独立报告。不得复制未核实的观察附件。
+      - name: 记录缺失或无效的验收证据
+        if: failure() || cancelled()
+        env:
+          PREV: ${{ needs.changes.outputs.prev }}
+          NEXT: ${{ needs.changes.outputs.next }}
+          DIGEST: ${{ needs.stage.outputs.digest }}
+          PAGES_HASH: ${{ needs.stage.outputs.pages_hash }}
+          SCOPE_HASH: ${{ needs.collect.outputs.scope_hash }}
+        run: python3 -B scripts/release/workflow.py incomplete
+      - uses: actions/upload-artifact@v7
+        if: failure() || cancelled()
+        with:
+          name: unverified-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/acceptance/incomplete/
+          if-no-files-found: error
+          retention-days: 35
 
   archive-candidate:
     needs: [changes, verify-acceptance]
