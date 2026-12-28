@@ -115,6 +115,7 @@
       scope="circle"
       :circle-id="circleId"
       :agent="editingAgent"
+      :can-edit-reply-tools="isOwnerRole"
       :can-edit-credentials="isOwnerRole"
       @success="handleFormSuccess"
     />

@@ -1,6 +1,6 @@
 # loadtest — k6 压测（#63）
 
-源站层压测：k6 容器在服务器上加入 `qubar-net` 直打 `qubar:8888`，不经 Cloudflare。结果与报告见 `docs/loadtest-report-*.md`。
+源站层压测：k6 容器在服务器上加入 `qubar-net` 直打 `qubar:8888`，不经 Cloudflare。报告归档在 [docs/](../docs/) 下。参见 [10 月源站基线](../docs/loadtest-report-20261022.md)、[11 月源站写压测复测](../docs/loadtest-report-20261129.md)。
 
 | 文件 | 作用 |
 |---|---|

@@ -213,10 +213,20 @@ var postStatsSpec = batchConsumerSpec[PostStatisticsMessage, postStatsBuf]{
 	persist: persistPostStats,
 }
 
+// postBatchLimit 是帖子统计和热度各自每批的不同帖子数上限。
+func postBatchLimit() int {
+	if k := conf.Config.Redpanda.PostBatchMaxPosts; k > 0 {
+		return k
+	}
+	return 4096
+}
+
 // StartPostStatisticsConsumer 启动帖子统计消费者
 func StartPostStatisticsConsumer() error {
 	rp := conf.Config.Redpanda
-	startBatchConsumer(postStatsSpec, rp.PostTopic, rp.PostConsumerGroup,
+	spec := postStatsSpec
+	spec.maxEntries = postBatchLimit()
+	startBatchConsumer(spec, rp.PostTopic, rp.PostConsumerGroup,
 		flushIntervalOr(rp.PostFlushInterval, defaultPostStatsFlushMinutes, time.Minute))
 	return nil
 }

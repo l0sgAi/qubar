@@ -23,6 +23,10 @@ on:
         description: 强制执行 schema 迁移（如 dirty 修复后重试）
         type: boolean
         default: false
+      config_change:
+        description: 标记本轮配置下发（须同时勾选 force_infra）
+        type: boolean
+        default: false
       rollback:
         description: 回滚到上一个成功版本（不构建）
         type: boolean
@@ -48,6 +52,10 @@ jobs:
       actions: read
       pages: read
     outputs:
+      base: ${{ steps.plan.outputs.base }}
+      product_base: ${{ steps.plan.outputs.product_base }}
+      iac_sha: ${{ steps.iac.outputs.iac_sha }}
+      iac_identity: ${{ steps.iac.outputs.iac_identity }}
       app: ${{ steps.plan.outputs.app }}
       web: ${{ steps.plan.outputs.web }}
       imported: ${{ steps.plan.outputs.imported }}
@@ -77,6 +85,8 @@ jobs:
           base=${base:-v0.9.0}
           git merge-base --is-ancestor "$base" HEAD
           product_base=$(git describe --first-parent --tags --abbrev=0 --match 'v[0-9]*' HEAD)
+          if [[ "${{ inputs.config_change }}" == true && "$FORCE_INFRA" != true ]]; then exit 1; fi
+          printf 'base=%s\nproduct_base=%s\n' "$base" "$product_base" >> "$GITHUB_OUTPUT"
           python3 scripts/release-plan.py "$base" HEAD "$product_base" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
       - id: version
         if: steps.plan.outputs.app == 'true' || steps.plan.outputs.web == 'true'
@@ -121,6 +131,214 @@ jobs:
               jq -e '.cname == "qubar.site" and .build_type == "workflow" and .https_enforced' >/dev/null
           fi
           echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
+
+      # changes 成功后才能构建推送、暂存候选或访问生产。纯说明变更不接触制品仓。
+      - id: iac
+        if: >-
+          steps.plan.outputs.infra == 'true' || steps.plan.outputs.db == 'true' ||
+          steps.plan.outputs.app == 'true' || steps.plan.outputs.web == 'true' || inputs.rollback == true
+        run: python3 deploy/iac/toolchain.py --handoff --out "$RUNNER_TEMP/iac"
+      - uses: actions/upload-artifact@v7
+        if: always() && (steps.iac.outcome == 'success' || steps.iac.outcome == 'failure')
+        with:
+          name: iac-preflight-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/iac/preflight.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: steps.iac.outcome == 'success'
+        with:
+          name: iac-handoff
+          path: ${{ runner.temp }}/iac/qubar-iac.tar
+          overwrite: true
+          compression-level: 1
+          retention-days: 3
+          if-no-files-found: error
+
+  collect:
+    needs: changes
+    if: needs.changes.outputs.product == 'true' || needs.changes.outputs.db == 'true' || needs.changes.outputs.infra == 'true' || inputs.rollback == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    outputs:
+      scope_hash: ${{ steps.scope.outputs.scope_hash }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 发布规则与独立操作预检
+        run: |
+          python3 -B scripts/test-release-acceptance.py
+          scripts/test-stage-product.sh
+      - name: 独立迁移预演
+        if: needs.changes.outputs.product != 'true' && needs.changes.outputs.db == 'true'
+        run: make migrate-test
+      - id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ needs.changes.outputs.base }}
+          ROLLBACK: ${{ inputs.rollback }}
+          PREV: ${{ needs.changes.outputs.product_base }}
+          NEXT: ${{ needs.changes.outputs.next || needs.changes.outputs.product_base }}
+        run: python3 -B scripts/release/workflow.py collect
+      - uses: actions/upload-artifact@v7
+        with:
+          name: delivery-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/acceptance/
+          if-no-files-found: error
+          retention-days: 14
+
+  exercise:
+    needs: [changes, collect, stage]
+    if: ${{ !failure() && !cancelled() && needs.stage.result == 'success' && needs.collect.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      proof_hash: ${{ steps.run.outputs.proof_hash }}
+    env:
+      PREV: ${{ needs.changes.outputs.prev }}
+      NEXT: ${{ needs.changes.outputs.next }}
+      APP: ${{ needs.changes.outputs.app }}
+      WEB: ${{ needs.changes.outputs.web }}
+      DIGEST: ${{ needs.stage.outputs.digest }}
+      PAGES_HASH: ${{ needs.stage.outputs.pages_hash }}
+      SCOPE_HASH: ${{ needs.collect.outputs.scope_hash }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.20.2'
+      - uses: actions/download-artifact@v8
+        with:
+          name: delivery-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/acceptance
+      - uses: actions/download-artifact@v8
+        with:
+          name: candidate-pages
+          path: ${{ runner.temp }}/acceptance
+      - name: 只读准备候选与恢复点，执行前清除登录
+        id: fetch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/registry"
+          mkdir -p "$DOCKER_CONFIG"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          python3 -B scripts/release/workflow.py fetch
+      - name: 准备隔离 ES
+        if: steps.fetch.outputs.es == 'true'
+        run: docker build -t qubar-dev/elasticsearch-ik:8.15.3 deploy/images/elasticsearch-ik
+      - name: 准备隔离 CDC，缺少依赖由执行器报告
+        if: steps.fetch.outputs.cdc == 'true'
+        run: docker build -t custom/cp-kafka-connect-debezium:7.7.1 deploy/images/kafka-connect || echo "CDC 镜像准备失败，须核对实测结果"
+      - id: run
+        run: python3 -B scripts/release/workflow.py exercise
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: observations-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/acceptance/plan.json
+            ${{ runner.temp }}/acceptance/proof.json
+            ${{ runner.temp }}/acceptance/manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+  verify-acceptance:
+    needs: [changes, collect, stage, exercise]
+    if: always() && needs.changes.outputs.product == 'true' && needs.stage.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      allow: ${{ steps.check.outputs.allow }}
+      plan_id: ${{ steps.check.outputs.plan_id }}
+      api_hash: ${{ steps.check.outputs.api_hash }}
+      challenge: ${{ steps.check.outputs.challenge }}
+      report_hash: ${{ steps.check.outputs.report_hash }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: delivery-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/acceptance
+      - uses: actions/download-artifact@v8
+        with:
+          name: observations-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/acceptance
+      - id: check
+        env:
+          PREV: ${{ needs.changes.outputs.prev }}
+          NEXT: ${{ needs.changes.outputs.next }}
+          APP: ${{ needs.changes.outputs.app }}
+          WEB: ${{ needs.changes.outputs.web }}
+          DIGEST: ${{ needs.stage.outputs.digest }}
+          PAGES_HASH: ${{ needs.stage.outputs.pages_hash }}
+          SCOPE_HASH: ${{ needs.collect.outputs.scope_hash }}
+          PROOF_HASH: ${{ needs.exercise.outputs.proof_hash }}
+        run: python3 -B scripts/release/workflow.py check
+      - uses: actions/upload-artifact@v7
+        with:
+          name: acceptance-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/acceptance/
+          if-no-files-found: error
+          retention-days: 35
+      # 保持原作业失败，只上传不带放行凭证的独立报告。不得复制未核实的观察附件。
+      - name: 记录缺失或无效的验收证据
+        if: failure() || cancelled()
+        env:
+          PREV: ${{ needs.changes.outputs.prev }}
+          NEXT: ${{ needs.changes.outputs.next }}
+          DIGEST: ${{ needs.stage.outputs.digest }}
+          PAGES_HASH: ${{ needs.stage.outputs.pages_hash }}
+          SCOPE_HASH: ${{ needs.collect.outputs.scope_hash }}
+        run: python3 -B scripts/release/workflow.py incomplete
+      - uses: actions/upload-artifact@v7
+        if: failure() || cancelled()
+        with:
+          name: unverified-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/acceptance/incomplete/
+          if-no-files-found: error
+          retention-days: 35
+
+  archive-candidate:
+    needs: [changes, verify-acceptance]
+    if: ${{ !failure() && !cancelled() && needs.verify-acceptance.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      body_hash: ${{ steps.archive.outputs.body_hash }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: acceptance-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/acceptance
+      - id: archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISHED: ${{ needs.changes.outputs.published }}
+          REPORT_HASH: ${{ needs.verify-acceptance.outputs.report_hash }}
+        run: python3 -B scripts/release/workflow.py archive
 
   web-build:
     permissions:
@@ -175,7 +393,7 @@ jobs:
           cache-to: type=gha,mode=max
 
   stage:
-    needs: [changes, build, web-build]
+    needs: [changes, build, web-build, collect]
     if: ${{ !failure() && !cancelled() && needs.changes.outputs.product == 'true' }}
     runs-on: ubuntu-latest
     permissions:
@@ -190,6 +408,10 @@ jobs:
         with:
           name: github-pages
           path: ${{ runner.temp }}/built
+      - uses: actions/download-artifact@v8
+        with:
+          name: delivery-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/acceptance
       - id: stage
         env:
           GH_REPO: ${{ github.repository }}
@@ -201,6 +423,7 @@ jobs:
           WEB: ${{ needs.changes.outputs.web }}
           APP: ${{ needs.changes.outputs.app }}
           DIGEST: ${{ needs.build.outputs.digest }}
+          DRAFT_NOTES: ${{ runner.temp }}/acceptance/notes.md
         run: scripts/stage-product.sh
       - uses: actions/upload-artifact@v7
         with:
@@ -217,8 +440,12 @@ jobs:
           if-no-files-found: error
 
   infra:
-    needs: [changes, stage, web-build]
-    if: ${{ !failure() && !cancelled() && needs.changes.outputs.infra == 'true' }}
+    needs: [changes, stage, web-build, collect, verify-acceptance, archive-candidate]
+    if: >-
+      !failure() && !cancelled() && needs.collect.result == 'success' &&
+      (needs.changes.outputs.product != 'true' ||
+       (needs.archive-candidate.result == 'success' && needs.verify-acceptance.outputs.allow == 'true')) &&
+      needs.changes.outputs.infra == 'true'
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -226,18 +453,13 @@ jobs:
 
       - uses: ./.github/actions/prod-access
         with:
+          iac-sha: ${{ needs.changes.outputs.iac_sha }}
+          iac-identity: ${{ needs.changes.outputs.iac_identity }}
           apply: "true"
           r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
           r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           deploy-ssh-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
-
-      - name: Install Ansible（独立 venv，避开 runner 预装的 pipx ansible-core）
-        run: |
-          python3 -m venv "$RUNNER_TEMP/ansible"
-          "$RUNNER_TEMP/ansible/bin/pip" install -q "ansible-core>=2.19,<2.22"
-          echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/ansible/bin/ansible-galaxy" collection install -r deploy/ansible/requirements.yml
 
       - name: Ansible vars (0600, 不进命令行)
         env:
@@ -265,15 +487,22 @@ jobs:
           }' > "$RUNNER_TEMP/ansible-vars.json"
 
       - name: Ansible apply
-        working-directory: deploy/ansible
-        env:
-          ANSIBLE_FORCE_COLOR: "1"
-        run: ansible-playbook site.yml -e "@$RUNNER_TEMP/ansible-vars.json" --private-key ~/.ssh/qubar_deploy
+        run: |
+          docker run --rm --pull=never --tmpfs /root/.ssh:mode=0700 -e ANSIBLE_FORCE_COLOR=1 \
+            -v "$PWD/deploy:/deploy:ro" -w /deploy/ansible \
+            -v "$HOME/.ssh:/keys:ro" -v "$RUNNER_TEMP/ansible-vars.json:/vars.json:ro" \
+            "$IAC_IMAGE" bash -ec '
+              install -dm700 /root/.ssh
+              install -m600 /keys/{config,known_hosts,qubar_deploy} /root/.ssh/
+              exec ansible-playbook site.yml -e @/vars.json --private-key /root/.ssh/qubar_deploy'
 
   migrate:
-    needs: [changes, stage, infra]
+    needs: [changes, stage, infra, collect, verify-acceptance, archive-candidate]
     if: >-
-      !failure() && !cancelled() && inputs.rollback != true &&
+      !failure() && !cancelled() && needs.collect.result == 'success' &&
+      (needs.changes.outputs.product != 'true' ||
+       (needs.archive-candidate.result == 'success' && needs.verify-acceptance.outputs.allow == 'true')) &&
+      inputs.rollback != true &&
       (needs.changes.outputs.db == 'true' || needs.changes.outputs.app == 'true')
     runs-on: ubuntu-latest
     environment: production
@@ -282,6 +511,8 @@ jobs:
 
       - uses: ./.github/actions/prod-access
         with:
+          iac-sha: ${{ needs.changes.outputs.iac_sha }}
+          iac-identity: ${{ needs.changes.outputs.iac_identity }}
           r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
           r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           deploy-ssh-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
@@ -299,13 +530,17 @@ jobs:
           ssh "$PROD_SSH" /opt/qubar/bin/db-migrate.sh "${{ github.sha }}"
 
   deploy:
-    needs: [changes, stage, infra, migrate]
+    needs: [changes, stage, infra, migrate, collect, verify-acceptance, archive-candidate]
     if: >-
-      !failure() && !cancelled() && needs.changes.result == 'success' &&
+      !failure() && !cancelled() && needs.collect.result == 'success' &&
+      (needs.changes.outputs.product != 'true' ||
+       (needs.archive-candidate.result == 'success' && needs.verify-acceptance.outputs.allow == 'true')) &&
+      needs.changes.result == 'success' &&
       (needs.changes.outputs.product == 'true' || inputs.rollback == true ||
        needs.migrate.result == 'success' || needs.infra.result == 'success')
     outputs:
       image: ${{ steps.live.outputs.image }}
+      attempt: ${{ steps.live.outputs.attempt }}
     runs-on: ubuntu-latest
     environment: production
     permissions:
@@ -316,6 +551,8 @@ jobs:
 
       - uses: ./.github/actions/prod-access
         with:
+          iac-sha: ${{ needs.changes.outputs.iac_sha }}
+          iac-identity: ${{ needs.changes.outputs.iac_identity }}
           r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
           r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           deploy-ssh-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
@@ -341,7 +578,7 @@ jobs:
         run: ssh "$PROD_SSH" /opt/qubar/bin/register-connectors.sh
 
       - name: GHCR logout
-        if: always() && (needs.changes.outputs.app == 'true' || inputs.rollback == true)
+        if: always() && env.PROD_SSH != '' && (needs.changes.outputs.app == 'true' || inputs.rollback == true)
         run: ssh "$PROD_SSH" docker logout ghcr.io || true
 
       - name: Smoke（经 Cloudflare 外网）
@@ -356,15 +593,18 @@ jobs:
         id: live
         env:
           EXPECTED: ${{ needs.stage.outputs.digest }}
+          TESTED_API: ${{ needs.verify-acceptance.outputs.api_hash }}
         run: |
           image=$(ssh "$PROD_SSH" 'docker image inspect "$(docker inspect --format="{{.Image}}" qubar)" --format="{{json .RepoDigests}}"' |
             jq -er --arg prefix "$IMAGE@" '[.[] | select(startswith($prefix))] | first')
           [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]]
           if [[ -n "$EXPECTED" ]]; then test "$image" = "$IMAGE@$EXPECTED"; fi
+          if [[ -n "$TESTED_API" ]]; then test "$image" = "$IMAGE@sha256:$TESTED_API"; fi
           curl -fsS --retry 3 --max-time 20 https://api.qubar.site/readyz > /dev/null
           curl -fsS --retry 3 --max-time 20 https://api.qubar.site/category/get |
             jq -e '.code == 200 and (.data | type == "array")' >/dev/null
           echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "产品提交 $GITHUB_SHA，运行镜像 $image，部署 $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
 
   pages:
@@ -388,7 +628,9 @@ jobs:
         run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   smoke:
-    needs: [changes, deploy, stage, pages]
+    outputs:
+      attempt: ${{ steps.receipt.outputs.attempt }}
+    needs: [changes, deploy, stage, pages, verify-acceptance]
     if: ${{ !failure() && !cancelled() && needs.changes.outputs.product == 'true' && needs.deploy.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
@@ -398,15 +640,35 @@ jobs:
           name: candidate-pages
           path: ${{ runner.temp }}/candidate
       - run: python3 scripts/smoke-pages.py 'https://qubar.site' "$RUNNER_TEMP/candidate/artifact.tar"
-      - run: echo "请按 docs/ops/product-release.md 完成账号冒烟，并在 product-acceptance 记录结果。" >> "$GITHUB_STEP_SUMMARY"
+      - id: receipt
+        env:
+          CHALLENGE: ${{ needs.verify-acceptance.outputs.challenge }}
+        run: |
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "完成手册中的 OAuth、关注、私信与 SSE、分享、邀请后，在 product-acceptance 审核备注中仅填写 $CHALLENGE" >> "$GITHUB_STEP_SUMMARY"
 
   accept:
-    needs: smoke
+    needs: [smoke, verify-acceptance]
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      approval_hash: ${{ steps.review.outputs.approval_hash }}
+      attempt: ${{ steps.review.outputs.attempt }}
     if: ${{ !failure() && !cancelled() && needs.smoke.result == 'success' }}
     runs-on: ubuntu-latest
     environment: product-acceptance
     steps:
-      - run: echo "产品流程已由环境审核人验收"
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: review
+        env:
+          CHALLENGE: ${{ needs.verify-acceptance.outputs.challenge }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 -B scripts/release/workflow.py review
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   recover-pages:
     needs: [changes, stage, pages, smoke, accept]
@@ -431,16 +693,23 @@ jobs:
       - run: python3 scripts/smoke-pages.py 'https://qubar.site' "$RUNNER_TEMP/previous/artifact.tar"
 
   github-release:
-    needs: [changes, stage, deploy, pages, accept]
-    if: ${{ !failure() && !cancelled() && needs.accept.result == 'success' && needs.changes.outputs.published != 'true' }}
+    needs: [changes, collect, stage, exercise, verify-acceptance, archive-candidate, deploy, pages, smoke, accept]
+    if: ${{ !failure() && !cancelled() && needs.accept.result == 'success' && needs.verify-acceptance.outputs.allow == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
+      issues: read
+      pull-requests: read
       packages: write
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: acceptance-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/acceptance
       - name: 核对本次实际部署（恢复后需重跑整个工作流）
         env:
           WEB: ${{ needs.changes.outputs.web }}
@@ -464,6 +733,18 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: 记录生产状态并发布版本
         env:
+          APP: ${{ needs.changes.outputs.app }}
+          WEB: ${{ needs.changes.outputs.web }}
+          DIGEST: ${{ needs.stage.outputs.digest }}
+          SCOPE_HASH: ${{ needs.collect.outputs.scope_hash }}
+          PROOF_HASH: ${{ needs.exercise.outputs.proof_hash }}
+          PLAN_ID: ${{ needs.verify-acceptance.outputs.plan_id }}
+          BODY_HASH: ${{ needs.archive-candidate.outputs.body_hash }}
+          DEPLOY_ATTEMPT: ${{ needs.deploy.outputs.attempt }}
+          SMOKE_ATTEMPT: ${{ needs.smoke.outputs.attempt }}
+          ACCEPT_ATTEMPT: ${{ needs.accept.outputs.attempt }}
+          APPROVAL_HASH: ${{ needs.accept.outputs.approval_hash }}
+          PUBLISHED: ${{ needs.changes.outputs.published }}
           GH_TOKEN: ${{ github.token }}
           PREV: ${{ needs.changes.outputs.prev }}
           NEXT: ${{ needs.changes.outputs.next }}
@@ -479,7 +760,29 @@ jobs:
             --arg hash "$PAGES_HASH" --arg url "$base/releases/download/$NEXT/pages.tar" --arg run "$run" \
             '{sha:$sha, image:$image, pages:{sha256:$hash,url:$url}, previous:$prev, previous_manifest:$restore, deployment:$run}' > manifest.json
           cd "$GITHUB_WORKSPACE"
-          scripts/product-log.sh "$PREV" HEAD '- %s (%h)' > "$RUNNER_TEMP/notes.md"
-          docker buildx imagetools create --prefer-index=false -t "$IMAGE:$NEXT" "$LIVE_IMAGE"
-          gh release upload "$NEXT" "$RUNNER_TEMP/manifest.json" --clobber
-          gh release edit "$NEXT" --draft=false --latest --notes-file "$RUNNER_TEMP/notes.md"
+          mv "$RUNNER_TEMP/manifest.json" "$RUNNER_TEMP/acceptance/final-manifest.json"
+          python3 -B scripts/release/workflow.py final
+
+  audit:
+    needs: [changes, collect, stage, exercise, verify-acceptance, archive-candidate, infra, migrate, deploy, pages, smoke, accept, recover-pages, github-release]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        if: needs.collect.result == 'success'
+        with:
+          name: delivery-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/acceptance
+      - name: 记录本次实际操作，失败只补录
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOBS: ${{ toJSON(needs) }}
+          CONFIG_CHANGE: ${{ inputs.config_change }}
+          ROLLBACK: ${{ inputs.rollback }}
+        run: python3 -B scripts/release/workflow.py audit

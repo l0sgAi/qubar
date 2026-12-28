@@ -1,0 +1,129 @@
+//go:build integration
+
+package redpanda
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"sync/atomic"
+	"time"
+
+	"github.com/segmentio/kafka-go"
+	"gorm.io/gorm"
+)
+
+var scene335 = os.Getenv("SCENE335")
+var Stats335, Hot335 = new(Probe335), new(Probe335)
+
+// 每个测试进程仅观察本轮两个消费者。换批和 add 共享被测消费者的互斥锁。
+type Probe335 struct {
+	Fetch, Added, Active, Writing, MaxActive, MaxWriting, MaxTotal atomic.Int64
+	Rows, Batches, Attempts, Commits, SQLMicros, HeapPeak          atomic.Int64
+	Fault                                                          atomic.Bool
+	Failed, Resume                                                 chan struct{}
+	ReadDone                                                       <-chan struct{}
+	Name                                                           string
+}
+
+func ProbeFor335(name string) *Probe335 {
+	p := Stats335
+	if name == "post hot" {
+		p = Hot335
+	}
+	p.Name = name
+	p.Failed, p.Resume = make(chan struct{}), make(chan struct{})
+	return p
+}
+
+func (p *Probe335) interval(original time.Duration) time.Duration {
+	switch scene335 {
+	case "long":
+		return original
+	case "calibrate":
+		return time.Minute
+	default:
+		return 2 * time.Second
+	}
+}
+
+func Max335(counter *atomic.Int64, n int64) {
+	for v := counter.Load(); n > v; v = counter.Load() {
+		if counter.CompareAndSwap(v, n) {
+			return
+		}
+	}
+}
+
+func observe335[T, B any](spec batchConsumerSpec[T, B], p *Probe335) batchConsumerSpec[T, B] {
+	orig := spec
+	spec.newBuf = func() B {
+		n := p.Active.Swap(0)
+		p.Writing.Store(n)
+		Max335(&p.MaxWriting, n)
+		return orig.newBuf()
+	}
+	spec.add = func(b B, m T) {
+		orig.add(b, m)
+		n := int64(orig.size(b))
+		p.Active.Store(n)
+		Max335(&p.MaxActive, n)
+		Max335(&p.MaxTotal, n+p.Writing.Load())
+		p.Added.Add(1)
+	}
+	spec.persist = func(b B) error {
+		attempt := p.Attempts.Add(1)
+		if scene335 == "rollback" || scene335 == "offset" {
+			fmt.Printf("persist consumer=%q attempt=%d distinct=%d at=%s\n", p.Name, attempt, orig.size(b), time.Now().Format(time.RFC3339Nano))
+		}
+		err := orig.persist(b)
+		if err == nil {
+			p.Rows.Add(int64(orig.size(b)))
+			p.Batches.Add(1)
+		} else if p.Fault.Load() && scene335 == "rollback" {
+			close(p.Failed)
+			<-p.Resume
+		}
+		return err
+	}
+	return spec
+}
+
+func observeSQL335(p *Probe335) func() {
+	start := time.Now()
+	return func() { p.SQLMicros.Store(time.Since(start).Microseconds()) }
+}
+
+func injectRollback335(tx *gorm.DB, p *Probe335) error {
+	if scene335 == "rollback" && p.Fault.CompareAndSwap(false, true) {
+		return tx.Exec("SELECT 1/0").Error
+	}
+	return nil
+}
+
+type commitProbe335 struct {
+	r *kafka.Reader
+	p *Probe335
+}
+
+func (c commitProbe335) CommitMessages(ctx context.Context, msgs ...kafka.Message) error {
+	p := c.p
+	attempt := p.Commits.Add(1)
+	if scene335 == "rollback" || scene335 == "offset" {
+		fmt.Printf("commit consumer=%q attempt=%d partition=%d next_offset=%d at=%s\n", p.Name, attempt, msgs[0].Partition, msgs[0].Offset+1, time.Now().Format(time.RFC3339Nano))
+	}
+	if scene335 == "offset" && p == Stats335 && p.Fault.CompareAndSwap(false, true) {
+		close(p.Failed)
+		<-p.Resume
+		return errors.New("注入一次 broker 提交错误")
+	}
+	if err := c.r.CommitMessages(ctx, msgs...); err != nil {
+		return err
+	}
+	n := p.Writing.Swap(0)
+	if scene335 == "long" || scene335 == "calibrate" {
+		fmt.Printf("batch consumer=%q at=%s distinct=%d tx_us=%d heap_peak_bytes=%d next_offset=%d\n", p.Name, time.Now().Format(time.RFC3339Nano), n, p.SQLMicros.Load(), p.HeapPeak.Swap(0), msgs[0].Offset+1)
+	}
+	return nil
+}

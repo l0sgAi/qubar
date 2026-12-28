@@ -132,7 +132,7 @@ jobs:
             REASON: ${{ needs.prepare.outputs.reason }}
             CI RUN: ${{ needs.prepare.outputs.run }}
 
-            你在修复 qubar 的一个 agent PR（当前已 checkout 到 BRANCH）。先读 CLAUDE.md，严格遵守。
+            你在修复 qubar 的一个 agent PR（当前已 checkout 到 BRANCH）。先读 CLAUDE.md，严格遵守。由本智能体在原 PR 修复，不另拆单、不代批、不合并。
             - REASON=ci：`gh run view <CI RUN> --log-failed` 看失败原因并修复。
             - REASON=review：`gh pr view --comments` 和 `gh api repos/${{ github.repository }}/pulls/${{ needs.prepare.outputs.number }}/comments`
               找最新的 claude-review 总结与行内意见，修复所有阻塞问题；非阻塞建议合理的顺手改，不合理的在回复里说明。

@@ -140,6 +140,7 @@ func RegisterDomainRoutes(root routing.RouterGroup) noticeapp.StreamHub {
 	// 触发链按帖子所在圈收口候选集（全局机器人 + 本圈机器人，circle-agent-reply）；
 	// 圈内手动触发需圈主鉴权（复用 circleRoleReaderForAgent 桥）。
 	replySvc := newAgentReplyService(deps, postSvc, commentSvc)
+	replySvc.SetReplyTools(newReplyToolDeps(deps, circleRepo, NewAgentSiteSearch(circleVisibility)))
 	replySvc.SetRoleReader(&agentRoleReader{delegate: userSvc})
 	replySvc.SetCircleRoleReader(&circleRoleReaderForAgent{
 		delegate: circleapp.NewCircleMemberRoleReader(memberRepo),

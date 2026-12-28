@@ -11,14 +11,17 @@
 
 ---
 
+详见[回复工具管理接口](api/agent-reply-tools.md)。创建和更新时仅圈主可提交 `auto_config.reply_tools`，只能选当前公开圈。管理员可查看保存值和 `effective_reply_tools`，不得混合提交。
+
 ## 一、接口概览
 
 | 方法 | 路径 | 说明 | 圈内权限 |
 |---|---|---|---|
+| `GET` | `/circle/agent/reply-tools?circle_id=<UUID>` | 回复工具能力和额度 | admin+ |
 | `POST` | `/circle/agent` | 创建圈内机器人 | admin+（20/30），共享 ≤5 配额 |
 | `GET` | `/circle/agent/list` | 圈内机器人列表（offset 分页） | admin+ |
 | `GET` | `/circle/agent/:id` | 机器人详情 | admin+ |
-| `PUT` | `/circle/agent/:id` | 更新机器人（部分更新） | 运营字段 admin+；**凭据字段仅圈主** |
+| `PUT` | `/circle/agent/:id` | 更新机器人（部分更新） | 运营字段 admin+；**凭据字段与回复工具仅圈主** |
 | `DELETE` | `/circle/agent/:id` | 软删机器人 | **仅圈主（30）** |
 | `POST` | `/circle/agent/:id/reply/:postId` | 手动触发机器人回复 | **仅圈主（30）** |
 
@@ -38,7 +41,8 @@
 |---|---|---|
 | 列表 / 详情 | ✅ | ✅ |
 | 创建 | ✅ | ✅ |
-| 更新运营字段（name / avatar_url / model / llm_params / system_prompt / filter_prompt / trigger_mode / trigger_keywords / max_replies_per_hour / min_interval_sec / auto_config / status） | ✅ | ✅ |
+| 更新运营字段（name / avatar_url / model / llm_params / system_prompt / filter_prompt / trigger_mode / trigger_keywords / max_replies_per_hour / min_interval_sec / auto_config.auto_reply / status） | ✅ | ✅ |
+| 创建或更新回复工具（auto_config.reply_tools） | ✅ | ❌ 403 |
 | 更新**凭据字段**（api_protocol / base_url / api_key） | ✅ | ❌ 403 |
 | 删除 | ✅ | ❌ 403 |
 
@@ -209,7 +213,7 @@ HTTP 状态码与业务码两套：**先按 HTTP 分支，再校验 `code === 20
 | 未登录 / token 失效 | 401 | 202 | `Token not found` / `Invalid or expired token` |
 | body/query 非法（circle_id 非 UUID、JSON 解析失败、字段校验不过） | 400 | 201 | `Invalid circle id` / `agent name must be 1-50 chars` / …（校验类 message 直接可展示） |
 | 非该圈 admin+（member/非成员/被禁言的管理者） | 403 | 203 | `Circle admin privileges required` |
-| 凭据字段或删除非圈主 | 403 | 203 | `Circle owner privileges required` |
+| 凭据字段更新、回复工具配置或删除非圈主 | 403 | 203 | `Circle owner privileges required` |
 | 机器人不存在 / 跨作用域访问 | 404 | 204 | `Agent not found` |
 | 每圈超过 5 个 | 409 | 207 | `Circle agent limit reached (5)` |
 | 圈内名称冲突 | 409 | 207 | `Agent name already exists in this circle` |
@@ -227,6 +231,16 @@ HTTP 状态码与业务码两套：**先按 HTTP 分支，再校验 `code === 20
 ```typescript
 export type AgentApiProtocol = 'openai' | 'anthropic';
 export type AgentTriggerMode = 1 | 2 | 3; // 1=全部新帖(本期不生效) 2=关键词 3=手动
+
+export interface CircleReplyTools {
+  site_search: boolean;
+  get_post: boolean;
+  web_search: boolean;
+  scope: 'current_circle';
+  max_calls: number;
+  max_results: number;
+  web_daily_quota: number;
+}
 
 export interface CircleAgent {
   id: string;
@@ -246,7 +260,8 @@ export interface CircleAgent {
   trigger_keywords: string[];
   max_replies_per_hour: number;
   min_interval_sec: number;
-  auto_config: { auto_reply: AgentAutoReply };
+  auto_config: { auto_reply: AgentAutoReply; reply_tools?: CircleReplyTools };
+  effective_reply_tools?: CircleReplyTools;
   status: 0 | 1;
   create_time: string;
   update_time: string;
@@ -278,8 +293,8 @@ export interface CreateCircleAgentInput {
   trigger_keywords?: string[];
   max_replies_per_hour?: number;
   min_interval_sec?: number;
-  /** 传了 auto_reply 即整体替换该子对象；不传保持不变 */
-  auto_config?: { auto_reply?: AgentAutoReply };
+  /** 按子对象整体替换；reply_tools 仅圈主可传 */
+  auto_config?: { auto_reply?: AgentAutoReply; reply_tools?: Partial<CircleReplyTools> };
   status?: 0 | 1;
 }
 

@@ -3,6 +3,7 @@ package redpanda
 import (
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/uuid"
@@ -269,4 +270,51 @@ func TestFirstFlushDelayWithinInterval(t *testing.T) {
 			}
 		}
 	}
+}
+
+// 关停时旧批还在等锁，接收批已满。即使旧事务最终失败，也不能冲刷后批的位点。
+func TestBoundedBatchStopDuringBlockedWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		calls := 0
+		spec := testDeltaSpec(func(postDeltaBuf) error {
+			calls++
+			<-release
+			return errors.New("事务已回滚")
+		})
+		spec.maxEntries = 2
+		fc := &fakeCommitter{}
+		c := newBatchConsumer(spec, fc, time.Hour)
+		c.readDone = make(chan struct{})
+		go c.run()
+		c.addMessage(&PostHotMessage{PostID: uuid.New(), Delta: 1}, km(0, 1))
+		c.flushNow <- struct{}{}
+		synctest.Wait()
+		for i := range 2 {
+			c.addMessage(&PostHotMessage{PostID: uuid.New(), Delta: 1}, km(0, int64(i+2)))
+		}
+		allowed := true
+		go func() { allowed = c.waitForCapacity(); close(c.readDone) }()
+		synctest.Wait()
+		select {
+		case <-c.readDone:
+			t.Fatal("reader passed a full buffer")
+		default:
+		}
+		go c.Stop()
+		synctest.Wait()
+		select {
+		case <-c.readDone:
+		default:
+			t.Fatal("capacity waiter still blocked after stop")
+		}
+		if allowed {
+			t.Fatal("stop granted another fetch")
+		}
+		close(release)
+		<-c.done
+		if calls != 1 || len(fc.committed) != 0 {
+			t.Fatalf("persist calls %d, commits %v", calls, fc.committed)
+		}
+	})
 }

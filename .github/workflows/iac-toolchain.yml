@@ -1,0 +1,106 @@
+name: iac-toolchain
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 新版本 vX.Y.Z，失败后也不可复用
+        required: true
+        type: string
+      publish:
+        description: 通过 iac-publish 环境人工审核后发布，不自动切换
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: iac-toolchain
+  cancel-in-progress: false
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  build:
+    if: github.repository == 'l0sgAi/qubar' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      bundle: ${{ steps.bundle.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: 独立冷构建和断网验证
+        run: |
+          python3 deploy/iac/test_toolchain.py
+          python3 deploy/iac/stage.py
+          python3 deploy/iac/outage.py
+          python3 deploy/iac/prepare.py assets --dir "$RUNNER_TEMP/assets"
+          python3 deploy/iac/release.py candidate --version "$VERSION" --out "$RUNNER_TEMP/candidate" --assets "$RUNNER_TEMP/assets"
+      - name: 回环 Registry 和备份恢复演练
+        run: |
+          docker pull registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          python3 deploy/iac/drill.py --assets "$RUNNER_TEMP/assets" --out "$RUNNER_TEMP/drill"
+      - name: 校验扫描器并扫描同一归档
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSLo trivy.tgz --retry 3 https://github.com/aquasecurity/trivy/releases/download/v0.75.0/trivy_0.75.0_Linux-64bit.tar.gz
+          echo 'c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f  trivy.tgz' | sha256sum -c -
+          tar -xzf trivy.tgz trivy
+          ./trivy image --timeout 15m --scanners vuln --format json --output candidate/scan.json --input candidate/qubar-iac.tar
+          jq -r '[.Results[].Vulnerabilities[]?] | group_by(.Severity)[] | [.[0].Severity, length] | @tsv' candidate/scan.json >> "$GITHUB_STEP_SUMMARY"
+      - id: bundle
+        working-directory: ${{ runner.temp }}/candidate
+        run: |
+          sha256sum qubar-iac.tar test.json scan.json > SHA256SUMS
+          echo "sha=$(sha256sum SHA256SUMS | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+          cat test.json >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: iac-candidate
+          overwrite: true
+          path: ${{ runner.temp }}/candidate/
+          if-no-files-found: error
+          compression-level: 1
+      - name: 可修复的严重漏洞阻断发布
+        run: jq -e '(.Results | length) > 0 and all(.Results[].Vulnerabilities[]?; .Severity != "CRITICAL" or (.FixedVersion // "") == "")' "$RUNNER_TEMP/candidate/scan.json"
+
+  publish:
+    needs: build
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    environment: iac-publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: iac-candidate
+          path: ${{ runner.temp }}/candidate
+      - name: 核对来自构建作业的独立摘要
+        working-directory: ${{ runner.temp }}/candidate
+        env:
+          BUNDLE: ${{ needs.build.outputs.bundle }}
+        run: |
+          echo "$BUNDLE  SHA256SUMS" | sha256sum -c -
+          sha256sum -c SHA256SUMS
+      - run: python3 deploy/iac/stage.py
+      - name: 仅发布新版本到隔离仓库
+        env:
+          IAC_GHCR_USER: ${{ vars.IAC_GHCR_USER }}
+          IAC_GHCR_TOKEN: ${{ secrets.IAC_GHCR_TOKEN }}
+          IAC_R2_ENDPOINT: ${{ vars.IAC_R2_ENDPOINT }}
+          IAC_R2_PUBLIC: ${{ vars.IAC_R2_PUBLIC }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.IAC_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.IAC_R2_SECRET_ACCESS_KEY }}
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+        run: |
+          trap 'docker logout ghcr.io' EXIT
+          printf '%s' "$IAC_GHCR_TOKEN" | docker login ghcr.io -u "$IAC_GHCR_USER" --password-stdin
+          unset IAC_GHCR_TOKEN
+          python3 deploy/iac/release.py publish --version "$VERSION" --out "$RUNNER_TEMP/candidate"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: iac-reviewed-input
+          path: ${{ runner.temp }}/candidate/manifest.json
+          if-no-files-found: error

@@ -309,3 +309,17 @@ func writeAgentError(c appctx.AppContext, err error) {
 		httputil.InternalError(c)
 	}
 }
+
+// ReplyToolCapabilities GET /agent/reply-tools。
+func (h *Handler) ReplyToolCapabilities(c appctx.AppContext) {
+	userID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
+	caps, err := h.svc.ReplyToolCapabilities(c, userID)
+	if err != nil {
+		writeAgentError(c, err)
+		return
+	}
+	httputil.Success(c, caps)
+}

@@ -105,6 +105,7 @@
     <AgentFormModal
       v-model:show="showFormModal"
       :agent="editingAgent"
+      :can-edit-reply-tools="isAdmin"
       @success="handleFormSuccess"
     />
   </div>

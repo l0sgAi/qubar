@@ -32,21 +32,47 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          set -uo pipefail
+          set -euo pipefail
           prs=$(gh pr list -R "$REPO" --base develop --state open \
-            --json number,headRefName,autoMergeRequest,isCrossRepository \
-            --jq '.[] | select(.autoMergeRequest != null and (.isCrossRepository | not)) | "\(.number) \(.headRefName)"')
+            --json number,headRefName,autoMergeRequest,isCrossRepository,isDraft,labels \
+            --jq '.[] | select(.autoMergeRequest != null and (.isCrossRepository | not) and (.isDraft | not) and ([.labels[].name] | index("hold") | not)) | "\(.number) \(.headRefName)"')
           [ -n "$prs" ] || { echo "no auto-merge PRs"; exit 0; }
           while read -r pr ref; do
             state=$(gh pr view "$pr" -R "$REPO" --json mergeStateStatus -q .mergeStateStatus)
             echo "#$pr ($ref): $state"
             [ "$state" = BEHIND ] || continue
+            old=$(gh pr view "$pr" -R "$REPO" --json headRefOid -q .headRefOid)
             if gh pr update-branch "$pr" -R "$REPO"; then
-              sleep 5
-              gh workflow run ci.yml -R "$REPO" --ref "$ref"
-              gh workflow run secret-scan.yml -R "$REPO" --ref "$ref"
-              gh workflow run pr-gate.yml -R "$REPO" --ref develop -f pr="$pr"
-              gh workflow run claude-review.yml -R "$REPO" --ref develop -f pr="$pr" -f carry=true
+              # 同步和人工 push 可能交错，只补跑本次同步产生的 head。
+              for delay in 2 4 8 16; do
+                sleep "$delay"
+                head=$(gh pr view "$pr" -R "$REPO" --json headRefOid -q .headRefOid)
+                [ "$old" = "$head" ] || break
+              done
+              base=$(gh api "repos/$REPO/branches/develop" -q .commit.sha)
+              parents=$(gh api "repos/$REPO/commits/$head" -q '[.parents[].sha] | join(" ")')
+              if [ "$parents" != "$old $base" ]; then
+                echo "::warning::#$pr 未确认同步提交，禁止继承审查"
+                gh workflow run ci.yml -R "$REPO" --ref "$ref"
+                gh workflow run secret-scan.yml -R "$REPO" --ref "$ref"
+                gh workflow run pr-gate.yml -R "$REPO" --ref main -f pr="$pr"
+                gh workflow run claude-review.yml -R "$REPO" --ref develop -f pr="$pr"
+                continue
+              fi
+              # GitHub 已触发 PR 检查时不再重复派发。按工作流分别判断。
+              for workflow in ci secret-scan claude-review; do
+                runs=$(gh api "repos/$REPO/actions/workflows/$workflow.yml/runs?head_sha=$head&per_page=10" \
+                  -q '[.workflow_runs[] | select((.event=="pull_request" or .event=="workflow_dispatch") and
+                    (.status!="completed" or .conclusion=="success"))] | length')
+                if [ "$runs" -eq 0 ]; then
+                  case "$workflow" in
+                    ci) gh workflow run ci.yml -R "$REPO" --ref "$ref" -f pr="$pr" ;;
+                    secret-scan) gh workflow run secret-scan.yml -R "$REPO" --ref "$ref" ;;
+                    claude-review) gh workflow run claude-review.yml -R "$REPO" --ref develop -f pr="$pr" -f carry=true ;;
+                  esac
+                fi
+              done
+              gh workflow run pr-gate.yml -R "$REPO" --ref main -f pr="$pr"
             elif [[ "$ref" == agent/* ]]; then
               gh workflow run agent-fix.yml -R "$REPO" --ref develop -f pr="$pr" -f reason=conflict
             else

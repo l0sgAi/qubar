@@ -113,3 +113,12 @@ func (p *PostStatsConsumerForTest) Add(km kafka.Message) {
 
 // Flush 落库 → 提交 offset（失败时合并回缓冲，下次 Flush 重试）。
 func (p *PostStatsConsumerForTest) Flush() { p.c.flush() }
+
+// NewBoundedPostStatsForTest 单写协程由测试驱动，使用实际的分阶段重试与帖子统计事务。
+func NewBoundedPostStatsForTest(committer messageCommitter, k int) *PostStatsConsumerForTest {
+	spec := postStatsSpec
+	spec.maxEntries = k
+	c := newBatchConsumer(spec, committer, time.Hour)
+	c.ticker.Stop()
+	return &PostStatsConsumerForTest{c: c}
+}

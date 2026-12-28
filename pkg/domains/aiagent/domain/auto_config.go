@@ -12,6 +12,8 @@ const (
 	AutoConfigKeyAutoReply = "auto_reply"
 	// AutoConfigKeyAutoPost 全局机器人在 hot 圈自动发帖（#101）。
 	AutoConfigKeyAutoPost = "auto_post"
+	// AutoConfigKeyReplyTools 发帖 @ 和手动回复可用的只读工具。
+	AutoConfigKeyReplyTools = "reply_tools"
 )
 
 // 自动回复目标类型（auto_reply.targets 取值）。
@@ -22,8 +24,8 @@ const (
 
 // AutoConfigJSON 机器人自主行为配置（ai_agent.auto_config，jsonb 对象）。
 //
-// 按顶层 key 保存原始 JSON：本域只解析认识的子对象（auto_reply），其余兄弟键
-// （如后续的 auto_post）原样保留，读改写不会丢失。与 trigger_mode 互不影响。
+// 按顶层 key 保存原始 JSON：本域只解析认识的子对象，其余兄弟键
+// 原样保留，读改写不会丢失。与 trigger_mode 互不影响。
 type AutoConfigJSON map[string]json.RawMessage
 
 // Scan 实现 sql.Scanner 接口。

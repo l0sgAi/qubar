@@ -53,6 +53,35 @@ func SearchPosts(ctx context.Context, keyword string, circleID uuid.UUID, exclud
 		size = 20
 	}
 
+	searchQuery := postSearchQuery(keyword, circleID, excludeCircleIDs, size, searchAfter)
+	queryJSON, err := json.Marshal(searchQuery)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal query: %w", err)
+	}
+
+	// 使用帖子索引名称
+	postIndex := GetPostIndexName()
+
+	res, err := Client.Search(
+		Client.Search.WithContext(ctx),
+		Client.Search.WithIndex(postIndex),
+		Client.Search.WithBody(bytes.NewReader(queryJSON)),
+		Client.Search.WithTrackTotalHits(true),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to search: %w", err)
+	}
+	defer func() { _ = res.Body.Close() }() // best-effort：关闭响应体失败不影响结果
+
+	if res.IsError() {
+		return nil, responseError("elasticsearch search error", res)
+	}
+
+	return parsePostSearchResponse(res, size)
+}
+
+// postSearchQuery 供用户搜索与只取候选 ID 的内部检索共用，保持召回、圈子过滤和排序一致。
+func postSearchQuery(keyword string, circleID uuid.UUID, excludeCircleIDs []uuid.UUID, size int, searchAfter []interface{}) map[string]interface{} {
 	// 构建搜索查询
 	var searchQuery map[string]interface{}
 
@@ -145,30 +174,7 @@ func SearchPosts(ctx context.Context, keyword string, circleID uuid.UUID, exclud
 
 	excludeCircles(searchQuery, excludeCircleIDs)
 
-	queryJSON, err := json.Marshal(searchQuery)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal query: %w", err)
-	}
-
-	// 使用帖子索引名称
-	postIndex := GetPostIndexName()
-
-	res, err := Client.Search(
-		Client.Search.WithContext(ctx),
-		Client.Search.WithIndex(postIndex),
-		Client.Search.WithBody(bytes.NewReader(queryJSON)),
-		Client.Search.WithTrackTotalHits(true),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to search: %w", err)
-	}
-	defer func() { _ = res.Body.Close() }() // best-effort：关闭响应体失败不影响结果
-
-	if res.IsError() {
-		return nil, responseError("elasticsearch search error", res)
-	}
-
-	return parsePostSearchResponse(res, size)
+	return searchQuery
 }
 
 // SearchPostsByIDs 按 ID 列表批量查询帖子(供 history「最近浏览」列表用)。

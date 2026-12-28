@@ -10,8 +10,12 @@ const mocks = vi.hoisted(() => ({
   message: { success: vi.fn(), warning: vi.fn(), error: vi.fn() }
 }))
 
-vi.mock('@/api/agent', () => ({ createAgent: mocks.createAgent, updateAgent: mocks.updateAgent }))
+vi.mock('@/api/agent', () => ({
+  createAgent: mocks.createAgent, updateAgent: mocks.updateAgent,
+  getReplyToolCapabilities: async () => ({ data: null })
+}))
 vi.mock('@/api/circle', () => ({
+  getCircleReplyToolCapabilities: async () => ({ data: null }),
   createCircleAgent: mocks.createCircleAgent,
   updateCircleAgent: mocks.updateCircleAgent
 }))

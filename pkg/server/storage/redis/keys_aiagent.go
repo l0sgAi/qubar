@@ -14,3 +14,12 @@ const AiAgentSearchQuotaPrefix = "aiagent:search:quota:"
 func GetAiAgentSearchQuotaKey(agentID uuid.UUID, day string) string {
 	return AiAgentSearchQuotaPrefix + agentID.String() + ":" + day
 }
+
+// AiAgentReplyWebQuotaPrefix 回复联网独立日账本（Hash）：total 与各机器人 UUID 的次数。
+// 上海次日零点 + 1h 过期，日期切换即用新键，不占用自动发帖额度。
+const AiAgentReplyWebQuotaPrefix = "aiagent:reply:web:quota:"
+
+// GetAiAgentReplyWebQuotaKey 返回上海自然日（yyyymmdd）的回复联网账本键。
+func GetAiAgentReplyWebQuotaKey(day string) string {
+	return AiAgentReplyWebQuotaPrefix + day
+}

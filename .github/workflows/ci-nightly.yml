@@ -1,0 +1,15 @@
+# schedule 在默认分支触发，主动派发 develop 上的全量回归。
+name: ci-nightly
+on:
+  schedule:
+    - cron: '23 19 * * *'
+permissions:
+  actions: write
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run ci.yml -R "$REPO" --ref develop

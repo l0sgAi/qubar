@@ -38,6 +38,8 @@
       "Bash(git commit *)",
       "Bash(gh issue view *)",
       "Bash(gh issue list *)",
+      "Bash(python3 scripts/agent-workflow.py start *)",
+      "Bash(python3 scripts/agent-workflow.py merge *)",
       "Bash(gh pr view *)",
       "Bash(gh pr list *)",
       "Bash(gh pr diff *)",

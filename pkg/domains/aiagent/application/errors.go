@@ -21,6 +21,8 @@ var (
 	errInvalidFilter    = errors.New("filter_prompt must be <= 2000 chars")
 	errAPIKeyNotSet     = errors.New("data key not configured (security.data_key)")
 	errNoFieldsToUpdate = errors.New("at least one field to update")
+	// 回复工具配置错误统一脱敏，不透出输入或服务商配置。
+	errInvalidReplyTools = errors.New("auto_config.reply_tools is invalid")
 	// errInvalidAutoConfig auto_config.auto_reply 取值非法（规则见 buildAutoReply）。
 	errInvalidAutoConfig = errors.New("auto_config.auto_reply is invalid: targets must be post/comment; " +
 		"when enabled, window_hours must be 1-168 and each target needs a threshold >= 1")
@@ -73,7 +75,7 @@ func IsNoFieldsToUpdateErr(err error) bool { return errors.Is(err, errNoFieldsTo
 // IsInvalidAutoConfigErr auto_config 取值非法（handler 映射 400）。
 func IsInvalidAutoConfigErr(err error) bool {
 	return errors.Is(err, errInvalidAutoConfig) || errors.Is(err, errInvalidAutoPostConfig) ||
-		errors.Is(err, errAutoPostGlobalOnly)
+		errors.Is(err, errAutoPostGlobalOnly) || errors.Is(err, errInvalidReplyTools)
 }
 
 // 回复执行链路错误谓词（供 handler 映射手动触发接口的响应）。

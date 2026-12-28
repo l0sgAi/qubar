@@ -137,6 +137,8 @@ type ReplyService interface {
 	SetPostReader(r PostReader)
 	// SetCommentCreator 注入评论创建端口。
 	SetCommentCreator(c CommentCreator)
+	// SetReplyTools 仅为公开圈发帖 @ 和手动回复装配只读工具。
+	SetReplyTools(ReplyToolDeps)
 	// SetCandidateReader 注入自动回复候选读取端口（未注入则扫描不执行）。
 	SetCandidateReader(r AutoReplyCandidateReader)
 }
@@ -173,6 +175,7 @@ type replyServiceImpl struct {
 	agentRepo      domain.AgentRepository
 	replyLogRepo   domain.ReplyLogRepository
 	llm            LLMCaller
+	tools          ReplyToolDeps
 	roleReader     RoleReader
 	circleRoles    CircleRoleReader // 注入前 nil，圈内手动触发鉴权 fail-closed
 	postReader     PostReader
@@ -339,7 +342,7 @@ func (s *replyServiceImpl) OnPostMentioned(evt PostMentionEvent) {
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
-				logger.Log.Error(fmt.Sprintf("agent reply panic: %v", r))
+				logger.Log.Error("agent mention panic")
 			}
 		}()
 		ctx, cancel := context.WithTimeout(context.Background(), replyTimeout())
@@ -381,12 +384,12 @@ func (s *replyServiceImpl) OnPostMentioned(evt PostMentionEvent) {
 				defer func() { <-s.sem }()
 				defer func() {
 					if r := recover(); r != nil {
-						logger.Log.Error(fmt.Sprintf("agent reply panic: agent=%s post=%s: %v", agent.ID, evt.PostID, r))
+						logger.Log.Error(fmt.Sprintf("agent mention panic: agent=%s post=%s", agent.ID, evt.PostID))
 					}
 				}()
 				ctx, cancel := context.WithTimeout(context.Background(), 2*replyTimeout())
 				defer cancel()
-				_, err := s.executeReply(ctx, agent, evt.PostID, &replyRun{source: domain.TriggerSourceMention})
+				_, err := s.executeReply(ctx, agent, evt.PostID, &replyRun{source: domain.TriggerSourceMention, operatorID: evt.UserID})
 				if err != nil {
 					// 前置跳过（帖子不可回/限频）已在 executeReply 内打 Info，不重复；
 					// 调用链路失败已写日志行，这里补一条 Error 便于告警。
@@ -421,7 +424,7 @@ func (s *replyServiceImpl) ManualReply(ctx context.Context, adminID, agentID, po
 	if domain.TriggerMode(agent.TriggerMode) != domain.TriggerModeManual {
 		return uuid.Nil, errNotManualMode
 	}
-	commentID, err := s.executeReply(ctx, agent, postID, &replyRun{source: domain.TriggerSourceManual})
+	commentID, err := s.executeReply(ctx, agent, postID, &replyRun{source: domain.TriggerSourceManual, operatorID: adminID})
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -470,7 +473,7 @@ func (s *replyServiceImpl) CircleManualReply(ctx context.Context, operatorID, ag
 	if !agentInScope(agent, post.CircleID) {
 		return uuid.Nil, errPostNotInAgentCircle
 	}
-	commentID, err := s.executeReply(ctx, agent, postID, &replyRun{source: domain.TriggerSourceManual})
+	commentID, err := s.executeReply(ctx, agent, postID, &replyRun{source: domain.TriggerSourceManual, operatorID: operatorID})
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -505,7 +508,8 @@ func (s *replyServiceImpl) ensureReplyAdmin(ctx context.Context, adminID uuid.UU
 
 // replyRun 一次回复执行的触发上下文（executeReply 入参）。
 type replyRun struct {
-	source domain.TriggerSource
+	source     domain.TriggerSource
+	operatorID uuid.UUID // 手动操作者或发帖人，工具会话复核权限时使用；不传给模型。
 	// trigger 非 nil 时回复挂在该评论楼层内（关键词触发 / 自动回复评论），并把评论原文拼进 prompt；
 	// nil 为顶层评论（@提及 / 手动 / 自动回复帖子）。
 	trigger *CommentEvent
@@ -540,6 +544,7 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 	if s.postReader == nil || s.commentCreator == nil || s.llm == nil {
 		return nil, errors.New("agent reply dependencies not configured")
 	}
+	entered := time.Now()
 	trigger := run.trigger
 
 	// 1. 帖子门槛：已发布且未锁定。
@@ -547,12 +552,15 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 	if err != nil {
 		return nil, err
 	}
-	if post == nil || post.Status != 1 || post.IsLock == 1 {
+	if post == nil || post.ID != postID || post.Status != 1 || post.IsLock == 1 {
 		logger.Log.Info(fmt.Sprintf("agent reply skip: agent=%s post=%s reason=post_not_replyable", agent.ID, postID))
 		return nil, errPostNotReplyable
 	}
-	// 自动回复没有事件载荷的圈子可比，按帖子实际所在圈再做一次作用域校验（候选查询已收口，第二道防线）。
-	if run.source == domain.TriggerSourceAuto && !agentInScope(agent, post.CircleID) {
+	// 候选查询、发帖事件或圈主手动入口与这里的读取之间，帖子可能已经换圈。
+	if run.source != domain.TriggerSourceKeyword && !agentInScope(agent, post.CircleID) {
+		if run.source == domain.TriggerSourceManual {
+			return nil, errPostNotInAgentCircle
+		}
 		logger.Log.Info(fmt.Sprintf("agent reply skip: agent=%s post=%s reason=out_of_scope", agent.ID, postID))
 		return nil, errPostNotReplyable
 	}
@@ -630,8 +638,7 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 	if systemPrompt == "" {
 		systemPrompt = defaultSystemPrompt
 	}
-	genCtx, genCancel := context.WithTimeout(ctx, replyTimeout())
-	res, err := s.llm.Generate(genCtx, LLMRequest{
+	req := LLMRequest{
 		Protocol:     agent.APIProtocol,
 		BaseURL:      agent.BaseURL,
 		APIKey:       apiKey,
@@ -639,16 +646,43 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 		Params:       agent.LLMParams,
 		SystemPrompt: systemPrompt,
 		UserPrompt:   buildUserPrompt(agent, post, trigger),
-	})
-	genCancel()
-	if err != nil {
-		return fail("llm generate failed: " + err.Error())
 	}
-	promptTokens += res.PromptTokens
-	completionTokens += res.CompletionTokens
+	var content string
+	tools, err := s.prepareTools(ctx, agent, post, run, entered)
+	if err != nil {
+		start = entered
+		return fail("reply tools: " + safeToolStatus(replyContextStatus(err)))
+	}
+	status := ToolUnavailable
+	if tools == nil {
+		genCtx, genCancel := context.WithTimeout(ctx, replyTimeout())
+		res, err := s.llm.Generate(genCtx, req)
+		genCancel()
+		if err != nil {
+			return fail("llm generate failed: " + err.Error())
+		}
+		promptTokens += res.PromptTokens
+		completionTokens += res.CompletionTokens
+		content = res.Content
+	} else {
+		// 手动与异步共用一个总截止时间，覆盖各轮、复核和评论写入。日志独立落库。
+		start = entered
+		ctx, tools.cancel = context.WithDeadline(ctx, tools.deadline)
+		defer tools.cancel()
+		defer func() { tools.logTo(logger.Log, start, status) }()
+		content, status = tools.generate(ctx, req)
+		promptTokens, completionTokens = tools.usage.PromptTokens, tools.usage.CompletionTokens
+		if ctx.Err() != nil && !tools.revoked {
+			status = replyContextStatus(ctx.Err())
+		}
+		if status != ToolOK {
+			return fail("reply tools: " + safeToolStatus(status))
+		}
+		status = ToolUnavailable
+	}
 
 	// 3.4 清洗输出（用户文本入库前必须过 SanitizeForPg）。
-	content := utils.SanitizeForPg(strings.TrimSpace(res.Content))
+	content = utils.SanitizeForPg(strings.TrimSpace(content))
 	if content == "" {
 		return fail("llm returned empty content")
 	}
@@ -668,10 +702,17 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 		PostID: postID, Content: content, RootID: rootID, ReplyToID: replyToID,
 	})
 	if err != nil {
+		if tools != nil {
+			if ctx.Err() != nil {
+				status = replyContextStatus(ctx.Err())
+			}
+			return fail("create comment failed")
+		}
 		return fail("create comment failed: " + err.Error())
 	}
 
 	// 3.6 成功日志行。
+	status = ToolOK
 	s.writeReplyLog(run, &domain.ReplyLog{
 		AgentID: agent.ID, PostID: postID, UserID: post.AuthorID,
 		CommentID:        &commentID,

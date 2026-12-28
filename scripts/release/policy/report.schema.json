@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Qubar 候选验收报告 v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "identity",
+    "run",
+    "candidate_id",
+    "plan_id",
+    "sources",
+    "requirements",
+    "evidence",
+    "checks",
+    "gates",
+    "summary",
+    "consistency",
+    "performance_results",
+    "risks",
+    "gaps",
+    "reproduce"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "run": {
+      "type": "object",
+      "required": [
+        "mode",
+        "sha",
+        "run_id",
+        "attempt"
+      ],
+      "properties": {
+        "mode": {
+          "enum": [
+            "release",
+            "replay",
+            "rehearsal"
+          ]
+        },
+        "sha": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "run_id": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "candidate_id": {
+      "$ref": "#/$defs/digest"
+    },
+    "plan_id": {
+      "$ref": "#/$defs/digest"
+    },
+    "identity": {
+      "type": "object",
+      "required": [
+        "version",
+        "previous",
+        "sha",
+        "image_digest",
+        "pages_sha256",
+        "previous_image",
+        "previous_pages",
+        "app",
+        "web"
+      ],
+      "properties": {
+        "pages_sha256": {
+          "$ref": "#/$defs/digest"
+        },
+        "image_digest": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        }
+      }
+    },
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "cases",
+          "source",
+          "expected",
+          "result",
+          "reason",
+          "phase",
+          "evidence"
+        ],
+        "properties": {
+          "result": {
+            "$ref": "#/$defs/result"
+          },
+          "phase": {
+            "enum": [
+              "deploy",
+              "publish",
+              "enable"
+            ]
+          }
+        }
+      }
+    },
+    "checks": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "expected",
+          "result",
+          "reason",
+          "selected_by",
+          "observed",
+          "evidence"
+        ],
+        "properties": {
+          "result": {
+            "$ref": "#/$defs/result"
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "case",
+          "key",
+          "observed",
+          "reason",
+          "sha256"
+        ],
+        "properties": {
+          "key": {
+            "$ref": "#/$defs/digest"
+          },
+          "sha256": {
+            "$ref": "#/$defs/digest"
+          }
+        }
+      }
+    },
+    "gates": {
+      "type": "object",
+      "required": [
+        "deploy",
+        "publish",
+        "enable"
+      ],
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "allow",
+          "blocking"
+        ],
+        "properties": {
+          "allow": {
+            "type": "boolean"
+          },
+          "blocking": {
+            "type": "array"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "result": {
+      "enum": [
+        "PASS",
+        "FAIL",
+        "UNVERIFIED",
+        "MANUAL_REQUIRED",
+        "NOT_APPLICABLE"
+      ]
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  }
+}
