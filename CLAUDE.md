@@ -4,6 +4,10 @@ Go 模块化单体（module `interestBar`）：Hertz + GORM/PostgreSQL 18 + Redi
 **写任何代码前先读 `.agents/skills/qubar-skill/SKILL.md`**（分层、命名、跨域 Facade、加配置 / 加领域的步骤）。
 仓库有 `.codegraph/` 索引，定位代码优先用 codegraph。
 
+## 项目进度与发布验收
+
+接手先读 [STATUS](docs/project/STATUS.md)、[Sprint 索引](docs/project/sprints/README.md)和[更新规则](docs/releases/README.md)。通过 `python3 -B scripts/release/status.py --live` 只读复核，快照、合入、部署、正式发布与启用分开判断。仅指定进度维护者刷新索引。每项交付维护自己的变更片段、条款映射与证据，见[验收手册](docs/ops/agent-workflow-runbook.md#发布验收与进度交接)。缺证据或跳过绝不记为通过。
+
 ## 命令
 
 ```bash

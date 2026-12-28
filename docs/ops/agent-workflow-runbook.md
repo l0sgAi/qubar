@@ -213,3 +213,13 @@ gh secret list -R l0sgAi/qubar
 | OAuth token 无效时的报错（401）及诊断方法 | #77 |
 | `--allowedTools` 写法、`gh pr comment` 在 Actions 里一律被拒 | #87、#91 |
 | Dependabot 只改依赖的 PR 不依赖密钥通过 `claude-review` | #81（逻辑审阅；待真实 Dependabot PR 验证） |
+
+## 发布验收与进度交接
+
+从[进度入口](../project/STATUS.md)开始，按[更新规则](../releases/README.md)核对 GitHub。优先查候选阻塞、最近正式版、未发布合入、已交付未启用、Sprint 决策和责任人。不能从 Issue 关闭、合并、配置默认值、CI 绿色或模型结论推断已上线。
+
+1. 在需求中写可独立判定的验收条款和预期，列出相关契约、设计、性能限制与人工边界。PR 一行 `Closes #N`，维护本需求片段及受审映射。`scripts/release/scope.py` 从验收区提取条款，按规范化文本 SHA-256 关联 `policy/bindings.json`。条款编辑后重新评审。只提供测试名、缺少真实期望或未命中用例时保留 UNVERIFIED。
+2. 在 `scripts/release/policy/cases.json` 登记稳定用例 ID、实际预期、适配器及精确 Go 包和测试名。`acceptance.py` 合并必测、路径、契约、风险和明确绑定，`sandbox.py` 只展开固定适配器。所有执行策略走高风险 PR。Issue、PR、测试输出和片段不能修改执行命令、凭据、阈值或审批。默认不调用额外模型。
+3. `policy/performance.json` 冻结负载、并发、预热、轮次和最低样本。A/B 在同一个隔离环境按相反顺序交替执行。启用硬阈值需评审该场景的 `p95_ms, error_rate, p95_increase, throughput_drop`，前两项为严格上界，后两项为最大允许比率。无批准的阈值保持 null。无基线、样本不足、丢调度或环境不可比均标 UNVERIFIED。不得通过重试选取最好一轮。
+4. `testkit` 负责 UUID、键和消息资源，验收进程还按本轮标签回收整个隔离命名空间。真实 CDC 复用 PostgreSQL publication、Redpanda、Connect 和 ES sink。手工索引的查询结果与真实同步分开。缺真实环境或第三方凭据须写明原因。外部付费验证只能在单独获准环境完成，桩绝不代替真实验收。保持关闭必须有证据才能把外部验证延后到启用前。
+5. 复现和恢复见[发布手册](product-release.md)。先核对 `candidate_id / plan_id / run_id / attempt` 及报告摘要，再检查 `gates.deploy / publish / enable`。FAIL 和 UNVERIFIED 会阻断对应必需项，MANUAL_REQUIRED 等待有效记录，NOT_APPLICABLE 必须有范围依据。PR 高风险审批与产品环境审核独立。
