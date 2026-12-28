@@ -25,6 +25,8 @@ make dev-psql q="select ..."   # 查开发库
   会清掉或停掉别的 session 正在用的栈。测试数据靠随机 ID 隔离，不需要重置。
 - 开发栈没有 CDC：ES 里的业务索引不会随 PG 自动同步；S3 / OAuth / 邮件是占位配置。依赖这些的改动在 PR 里写明未验证的部分。
 
+- IaC 变更按 [工具链手册](docs/ops/iac-toolchain.md)运行离线测试。禁止日常 CI 和生产临时解析 Galaxy、PyPI 或 Terraform Registry。制品发布、生产切换和高风险合并分别核对授权，普通 PR 不持有制品写权限。
+
 ## 分支与 PR
 
 - 从 `develop` 切分支：`feature/<slug>-<yyyymmdd>`，修 issue 用 `fix/<issue号>-<slug>`。
