@@ -223,7 +223,10 @@
   },
   "pulls/328": {
     "base": {
-      "ref": "develop"
+      "ref": "develop",
+      "repo": {
+        "full_name": "l0sgAi/qubar"
+      }
     },
     "body": "Closes #327",
     "head": {

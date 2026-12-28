@@ -179,6 +179,15 @@ class Scope(unittest.TestCase):
         self.assertNotIn("389", second["changes"])
         self.assertTrue(any("moderation" in r["cases"] for r in second["requirements"]))
 
+    def test_merged_implementation_lookup(self):
+        src = Sources(read(ROOT / "scripts/release/fixtures/history.json"))
+        pr = src.get("pulls/328")
+        title = "Merge pull request #328 from implementation"
+        self.assertEqual(src.pulls(pr["merge_commit_sha"], title), [pr])
+        self.assertEqual(src.pulls("f" * 40, title), [])
+        pr["base"].pop("repo")
+        self.assertEqual(src.pulls(pr["merge_commit_sha"], title), [])
+
     def test_net_diff_and_reverts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

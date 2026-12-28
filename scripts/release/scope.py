@@ -85,8 +85,8 @@ class Sources:
             if other:
                 candidates = [*candidates, other]
         return [p for p in candidates
-                if p.get("merged_at") and p["base"]["repo"]["full_name"] == "l0sgAi/qubar"
-                and p["merge_commit_sha"] == sha]
+                if p.get("merged_at") and p.get("merge_commit_sha") == sha
+                and (p.get("base", {}).get("repo") or {}).get("full_name") == "l0sgAi/qubar"]
 
 
 def trace_item(kind, number, data, url):
