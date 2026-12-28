@@ -1,0 +1,128 @@
+{
+  "contract": [
+    "隔离镜像健康、就绪、兼容分类及匿名分享 401",
+    "api"
+  ],
+  "restore": [
+    "恢复旧镜像和静态包，复测兼容接口与入口",
+    "api"
+  ],
+  "migration": [
+    "旧 schema 写入、前向回放、二次无变化及旧应用读写",
+    "db"
+  ],
+  "browser": [
+    "原始 Pages 包与隔离 API，OAuth 回调替身、关注、私信、分享和邀请",
+    "web"
+  ],
+  "vitest": [
+    "组件、权限和接口回归，禁止空集与跳过",
+    "web"
+  ],
+  "like": [
+    "两次有效点赞、重复不增、取消后 PG 与 Redis 收敛",
+    "pg",
+    "composition",
+    "TestLikePipeline_PostLikeFlushedToPG"
+  ],
+  "replay": [
+    "重复消费不重复落库",
+    "pg",
+    "server/storage/redpanda",
+    "TestPostStats_LikeReplay"
+  ],
+  "share": [
+    "并发多次请求仅首次生效，核对事件数",
+    "pg",
+    "composition",
+    "TestSharePost_FirstRepeatConcurrentAndEvents"
+  ],
+  "private": [
+    "非成员不可分享私密圈帖子",
+    "pg",
+    "composition",
+    "TestSharePost_PrivateCircleVisibility"
+  ],
+  "fallback": [
+    "缓存异常时从数据库读取",
+    "unit",
+    "domains/share/application",
+    "TestSharePost_CacheDownFallsBackToDB"
+  ],
+  "rollback": [
+    "投递失败撤销分享记录",
+    "unit",
+    "domains/share/application",
+    "TestSharePost_PublishFailureRollsBack"
+  ],
+  "message": [
+    "私信重放返回原消息，发送上限不破坏幂等",
+    "pg",
+    "composition",
+    "TestMessageIdempotent_ReplayAtSendLimit"
+  ],
+  "search": [
+    "真实 ES 查询后由 PostgreSQL 复核权限",
+    "es",
+    "composition",
+    "TestSiteSearchAuthoritativePG"
+  ],
+  "reply": [
+    "回复会话及第三方替身验证",
+    "es",
+    "composition",
+    "TestReplyToolsEndToEnd"
+  ],
+  "moderation": [
+    "批次边界、非目标与控制组仍送审",
+    "unit",
+    "domains/post/application",
+    "TestCreatePost_LoadtestModeration"
+  ],
+  "window": [
+    "批次时窗与无效配置",
+    "unit",
+    "domains/post/application",
+    "TestLoadtestBatchWindow"
+  ],
+  "member": [
+    "批次成员权限",
+    "unit",
+    "domains/post/application",
+    "TestLoadtestBatchRequiresCircleMembership"
+  ],
+  "comment": [
+    "测试批次可立即评论，对照组送审",
+    "pg",
+    "composition",
+    "TestLoadtestPostCanBeCommentedBeforeControlReview"
+  ],
+  "cdc": [
+    "通过真实逻辑复制和消息流验证 ES 新增、修改及删除",
+    "cdc"
+  ],
+  "performance": [
+    "相同隔离环境下历史版和候选的配对负载实验",
+    "perf"
+  ],
+  "workflow": [
+    "在离线夹具中验证工作流、报告与状态",
+    "rules"
+  ],
+  "cleanup": [
+    "本轮资源已全部回收",
+    "cleanup"
+  ],
+  "accounts": [
+    "OAuth、关注、私信与 SSE、分享、邀请均由审核人验收",
+    "manual"
+  ],
+  "smoke": [
+    "生产既有 API 和静态冒烟回执",
+    "production"
+  ],
+  "external": [
+    "独立凭据实测、费用和目标环境开关复核",
+    "manual"
+  ]
+}

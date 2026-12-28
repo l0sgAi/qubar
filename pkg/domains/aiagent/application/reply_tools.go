@@ -59,6 +59,7 @@ const (
 	ToolInvalid     ToolStatus = "invalid"
 	ToolDenied      ToolStatus = "denied"
 	ToolLimit       ToolStatus = "limit"
+	ToolRateLimited ToolStatus = "rate_limited"
 	ToolQuota       ToolStatus = "quota"
 	ToolTimeout     ToolStatus = "timeout"
 	ToolCanceled    ToolStatus = "canceled"

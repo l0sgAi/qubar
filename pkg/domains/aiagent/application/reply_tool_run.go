@@ -23,7 +23,7 @@ type ReplyToolDeps struct {
 	Access       ReplyToolAccess
 	Model        ReplyModel
 	Site, Detail Tool
-	Web          func(conf.AiAgentSearch, bool, string) (Tool, bool)
+	Web          func(ReplySearchConfig, string) (Tool, bool)
 	Reviewer     SourceReviewer
 	Finalizer    ReplyFinalizer
 }
@@ -37,7 +37,7 @@ type replyToolRun struct {
 	agent    *domain.AiAgent
 	post     *PostBrief
 	session  *ReplySession
-	config   conf.AiAgent
+	search   ReplySearchConfig
 	deadline time.Time
 	cancel   context.CancelFunc
 	revoked  bool
@@ -70,8 +70,9 @@ func (s *replyServiceImpl) prepareTools(ctx context.Context, a *domain.AiAgent, 
 	scope := ReplyScope{AgentID: a.ID, AgentCircleID: a.CircleID, PostID: post.ID, CircleID: post.CircleID, Trigger: run.source, Public: true}
 	var web Tool
 	var ready bool
-	if d.Web != nil && limits.WebSearch {
-		web, ready = d.Web(cfg.Search, cfg.AllowPrivateBaseURL, post.Title)
+	search := ResolveReplySearch(cfg)
+	if d.Web != nil && limits.WebSearch && search.Provider != "" {
+		web, ready = d.Web(search, post.Title)
 	}
 	p := ResolveReplyPolicy(cfg.ReplyTools, saved, scope, ready && web != nil)
 	if !p.Enabled() {
@@ -87,7 +88,7 @@ func (s *replyServiceImpl) prepareTools(ctx context.Context, a *domain.AiAgent, 
 	if err != nil {
 		return nil, nil
 	}
-	return &replyToolRun{s: s, run: run, agent: a, post: post, session: session, config: cfg, deadline: deadline}, nil
+	return &replyToolRun{s: s, run: run, agent: a, post: post, session: session, search: search, deadline: deadline}, nil
 }
 
 func (r *replyToolRun) authorized(ctx context.Context) bool {
@@ -122,8 +123,8 @@ func (r *replyToolRun) authorized(ctx context.Context) bool {
 	}
 	cfg := d.Config()
 	saved, err := a.AutoConfig.ReplyTools()
-	return err == nil && ctx.Err() == nil && cfg.AllowPrivateBaseURL == r.config.AllowPrivateBaseURL &&
-		(!p.WebSearch || cfg.Search == r.config.Search) && ResolveReplyPolicy(cfg.ReplyTools, saved, scope, p.WebSearch) == p
+	return err == nil && ctx.Err() == nil && cfg.AllowPrivateBaseURL == r.search.AllowPrivate &&
+		(!p.WebSearch || ResolveReplySearch(cfg) == r.search) && ResolveReplyPolicy(cfg.ReplyTools, saved, scope, p.WebSearch) == p
 }
 
 // 调用前阻止越权读取、扣费或外发，回填前再核验所有已读站内材料，包括模型没有引用的帖子。
@@ -185,7 +186,7 @@ func (r *replyToolRun) generate(ctx context.Context, req LLMRequest) (string, To
 // 日志只接受固定枚举，模型提供的未知工具名、调用 ID、原始参数及错误一律不透传。
 func safeToolStatus(s ToolStatus) string {
 	switch s {
-	case "", ToolOK, ToolEmpty, ToolInvalid, ToolDenied, ToolLimit, ToolQuota, ToolTimeout, ToolCanceled, ToolUnavailable, ToolBadResponse, ToolUnsupported:
+	case "", ToolOK, ToolEmpty, ToolInvalid, ToolDenied, ToolLimit, ToolRateLimited, ToolQuota, ToolTimeout, ToolCanceled, ToolUnavailable, ToolBadResponse, ToolUnsupported:
 		return string(s)
 	default:
 		return string(ToolInvalid)

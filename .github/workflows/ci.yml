@@ -42,6 +42,8 @@ jobs:
           node --test scripts/test-agent-gate.cjs
           python3 scripts/test-product-release.py
           scripts/test-stage-product.sh
+          python3 -B scripts/test-release-acceptance.py
+          python3 -B scripts/release/status.py --check
       - id: scope
         env:
           GH_TOKEN: ${{ github.token }}
@@ -222,39 +224,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-
-      - uses: hashicorp/setup-terraform@v4
         with:
-          terraform_version: "1.16.4"
-          terraform_wrapper: false
-      - name: Terraform fmt / validate
-        run: |
-          terraform fmt -check -recursive deploy/terraform
-          for d in bootstrap prod; do
-            terraform -chdir=deploy/terraform/$d init -backend=false -input=false >/dev/null
-            terraform -chdir=deploy/terraform/$d validate
-          done
-
-      - name: Ansible lint
-        working-directory: deploy/ansible
-        # 独立 venv：runner 预装的 pipx ansible-core 在 PATH 里会与 ansible-lint 自带版本冲突
-        run: |
-          python3 -m venv "$RUNNER_TEMP/ansible"
-          "$RUNNER_TEMP/ansible/bin/pip" install -q ansible-lint
-          export PATH="$RUNNER_TEMP/ansible/bin:$PATH" ANSIBLE_COLLECTIONS_PATH="$RUNNER_TEMP/collections"
-          ansible-galaxy collection install -r requirements.yml -p "$ANSIBLE_COLLECTIONS_PATH"
-          ansible-playbook site.yml --syntax-check
-          ansible-lint --offline site.yml
-
-      - name: Compose config
-        run: |
-          ES_IMAGE=x CONNECT_IMAGE=x PG_SUPERUSER_PASSWORD=x REDIS_PASSWORD=x \
-            docker compose -f deploy/compose/middleware/compose.yml config -q
-          QUBAR_IMAGE=x PG_APP_PASSWORD=x REDIS_PASSWORD=x \
-            docker compose -f deploy/compose/app/compose.yml config -q
-
-      - name: shellcheck
-        run: shellcheck deploy/scripts/*.sh scripts/*.sh
+          persist-credentials: false
+      - name: 工具链故障与发布顺序回归
+        run: python3 deploy/iac/test_toolchain.py
+      - name: 离线 Terraform、Ansible、Compose、ShellCheck 与模块行为
+        run: python3 deploy/iac/toolchain.py --probe --out "$RUNNER_TEMP/iac"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: iac-preflight-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/iac/preflight.json
+          if-no-files-found: error
 
   run-web:
     needs: scope

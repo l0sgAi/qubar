@@ -41,7 +41,7 @@ func newReplyToolDeps(deps *Deps, circles circledomain.CircleRepository, search 
 	briefs := NewAgentPublicPostReader(db, false)
 	reviewer := agentapp.NewPostSourceReviewer(briefs)
 	return agentapp.ReplyToolDeps{
-		Config:    func() conf.AiAgent { return conf.Config.AiAgent },
+		Config:    conf.ReplyAgentConfig,
 		Access:    replyToolAccess{users: userinfra.NewUserRepository(db), circles: circles},
 		Model:     agentinfra.NewReplyModel(),
 		Site:      agentapp.NewSiteSearchTool(search, briefs),

@@ -1,0 +1,146 @@
+{
+  "327": {
+    "384e50d65f57d5b6afaea1b9120e00de861ef773fcdaaad593e330cac6316add": {
+      "expected": "服务端只在指定的绝对时间窗、圈子 UUID、已认证测试账号 UUID 和原压测脚本的固定文案模板全部匹配时，让新帖直接发布。批次未配置、配置有误、时窗外及不匹配的请求走既有审核流程。",
+      "cases": [
+        "window",
+        "moderation"
+      ]
+    },
+    "8af1a89f7af6ff1d5cdd10080ae12cc51e463c6c87e693dc3a540d12ddbe4786": {
+      "expected": "同圈普通用户、测试账号在其他圈的帖子、携带媒体或提及的帖子，以及机器人发帖均走原流程。既有成员和圈子状态校验继续生效。",
+      "cases": [
+        "member",
+        "moderation"
+      ]
+    }
+  },
+  "389": {
+    "8aad9fa89750bc65fd5b0fd9f1df040ca3f81528bab47d4987143956c53a21b3": {
+      "expected": "Sprint 索引和真实跨版本记录",
+      "cases": [
+        "workflow"
+      ]
+    },
+    "382c106a4d05f6c08073fe135ea90163d9ebd35ececd59dfc4cc9cc2dbbea18d": {
+      "expected": "必填字段与归档规则",
+      "cases": [
+        "workflow"
+      ]
+    },
+    "d3d11a8b6cd70064972bae25f02142bf5814262fb08b548081a55d53c00775a7": {
+      "expected": "进度和实时差异",
+      "cases": [
+        "workflow"
+      ]
+    },
+    "73bb5d491b7c7b7aaec94c8e2fee945dd87ae42bea4d19ee19b8793b4096b706": {
+      "expected": "分散写入和快照单一维护者",
+      "cases": [
+        "workflow"
+      ]
+    },
+    "5dc7f6ea4eeb8616e39fff9e37e87fce1768b68ea039032c5c6d02b6ebb4fcf3": {
+      "expected": "实际 Git 差异、关联及去重",
+      "cases": [
+        "workflow"
+      ]
+    },
+    "f076fcfa85e864902b166d66355e06f49528723856b397b62c228c244e035241": {
+      "expected": "中文发布说明与双向查询",
+      "cases": [
+        "workflow"
+      ]
+    },
+    "cf4a09139af9399181a26f2fa475d3f9699470168495113a191d2b3062f70352": {
+      "expected": "候选幂等和人工补充",
+      "cases": [
+        "workflow",
+        "restore"
+      ]
+    },
+    "02fdc074fd5de95a3610e1256accec25faa7fcf1c7d1a5005e6e713acc285f79": {
+      "expected": "独立运维记录",
+      "cases": [
+        "workflow"
+      ]
+    },
+    "6a9cc83dc8930ae7c1177a197279c5e7d8bc41f36fe38709e9747d30b800fd0a": {
+      "expected": "冻结来源与缺口",
+      "cases": [
+        "workflow"
+      ]
+    },
+    "91cf81e31854e1f5bc76969c3c4f985e1ac9ef88a5ef96af7025b8324ece6264": {
+      "expected": "功能、权限、兼容、异常和跨端检查",
+      "cases": [
+        "contract",
+        "browser",
+        "vitest",
+        "fallback",
+        "private",
+        "rollback"
+      ]
+    },
+    "b957f68c46e915ffd0ce44d51d67d747403771fed3437543725789762b14cce2": {
+      "expected": "可比负载与历史回归判断",
+      "cases": [
+        "performance",
+        "workflow"
+      ]
+    },
+    "a759c3a9ef977ab4b9487495535dbbb60ee105d41f200091f980d7bfebd37f49": {
+      "expected": "持久化、缓存、消息和搜索一致性",
+      "cases": [
+        "like",
+        "share",
+        "replay",
+        "search",
+        "cdc",
+        "migration"
+      ]
+    },
+    "6c862ad5f862fece6dd78de8ab83a6c33dc4401d701d910c2f946be74e0e30d9": {
+      "expected": "受控命令和环境隔离",
+      "cases": [
+        "workflow",
+        "cleanup"
+      ]
+    },
+    "25031195c0b790113ee1fb7006980ff4d17767b6e99d9e23bb3a2eeabcbb66ef": {
+      "expected": "五态及门槛",
+      "cases": [
+        "workflow"
+      ]
+    },
+    "9dab6acad45c5f24a9d7a66f03595936b124d42d1b1f8dab66605d81dcb3a1af": {
+      "expected": "双格式报告与证据复核",
+      "cases": [
+        "workflow"
+      ]
+    },
+    "e3e774d08e8003e312e0342412c1b42519d6cc013879be6ab662f8a5c37ff11f": {
+      "expected": "历史、隔离、异常和恢复演练",
+      "cases": [
+        "workflow",
+        "restore",
+        "migration"
+      ]
+    },
+    "74ae3ffa722d22b1a66b4364cd8e7d982b01b284955dc6cf57b49c1c218b66d7": {
+      "expected": "手册、验证和完整测试栈",
+      "cases": [
+        "workflow",
+        "like",
+        "replay",
+        "search"
+      ]
+    },
+    "3558b1286b608a0168b7ec4bf2e61539bd8fc77375da6fc1d559ab5a1af5a3b0": {
+      "expected": "从项目入口查询进度与证据",
+      "cases": [
+        "workflow"
+      ]
+    }
+  }
+}

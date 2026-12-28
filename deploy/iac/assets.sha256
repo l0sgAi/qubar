@@ -1,0 +1,6 @@
+dc94af0eef1147718ad7c8daea792ed199e3e0492eec180d0adafa2a65a879df  https://releases.hashicorp.com/terraform/1.16.4/terraform_1.16.4_linux_amd64.zip
+ae47a9f29594d57e634cc0b5b96a18da5a364f43cbd735622ce5fe808728065f  https://github.com/cloudflare/terraform-provider-cloudflare/releases/download/v5.27.0/terraform-provider-cloudflare_5.27.0_linux_amd64.zip
+d33ff2d14475178d2012c2c56beba87389ac5ded27649519f198a7d3134a99db  https://github.com/cloudflare/cloudflared/releases/download/2026.10.0/cloudflared-linux-amd64
+cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359  https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64
+28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
+b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f  https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64

@@ -143,7 +143,7 @@ func feedViper(content string) error {
 	if err := v.ReadConfig(bytes.NewReader([]byte(content))); err != nil {
 		return fmt.Errorf("parse nacos config content: %w", err)
 	}
-	return v.Unmarshal(&Config)
+	return loadAppConfig(v)
 }
 
 // startListen 注册 Nacos 配置变更监听。配置变更时重新反序列化进全局 Config。
