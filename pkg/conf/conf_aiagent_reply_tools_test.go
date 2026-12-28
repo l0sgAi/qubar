@@ -19,6 +19,10 @@ func TestReplyToolsConfigTemplates(t *testing.T) {
 		if err := v.Unmarshal(&cfg); err != nil {
 			t.Fatal(err)
 		}
+		r := cfg.AiAgent.ReplySearch
+		if r.Provider != "off" || r.PerplexityAPIKey != "" || r.TimeoutSec != 4 || r.Country != "" || len(r.Languages) > 0 {
+			t.Fatal("回复搜索默认值异常")
+		}
 		c := cfg.AiAgent.ReplyTools
 		if c.Enabled || c.WebEnabled || len(c.AllowedTools) != 0 || c.WebDailyQuota != 0 || c.AgentWebDailyQuota != 0 ||
 			c.MaxCalls != 3 || c.MaxResults != 5 || c.MaxWebCalls != 1 || c.MaxRounds != 4 || c.TimeoutSec != 30 ||

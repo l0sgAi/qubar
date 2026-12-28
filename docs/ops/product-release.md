@@ -2,6 +2,10 @@
 
 前端在 `web/`，Go 模块、迁移和部署目录在仓库根。业务提交进 `develop`，发布负责人用 **Create a merge commit** 将 `develop` 合入 `main`。[跨仓交接与验收](https://github.com/l0sgAi/qubar-frontend/issues/62)
 
+## 生产变更前的 IaC 预检
+
+涉及生产的运行必须先通过 changes 的 IaC 预检，再允许推送镜像、创建候选或执行生产操作。infra、migrate、deploy 逐作业校验同次归档。先查 `iac-preflight-<attempt>/preflight.json` 的版本、摘要、来源与失败阶段。工具链未就绪时停止，恢复后重跑全部作业。首次启用、配置权限、双源故障和版本回退见 [IaC 工具链手册](iac-toolchain.md)。工具链回退和 API rollback 分开处理。若 apply 已开始，先核对 state 和主机实际状态，禁止直接重放写入或回退数据库。
+
 ## 发布范围
 
 `release-prod` 串行处理发布和 Pages 预览。API 与 Web 对比最近发布的产品 tag。基础设施和迁移对比最近成功 release 的 SHA。发布前可在有完整历史的仓库执行 `python3 scripts/release-plan.py <上次运行SHA> <候选SHA> <上个产品tag>` 和 `python3 scripts/test-product-release.py`。
@@ -70,7 +74,7 @@ python3 -B scripts/release/rehearse.py --mode isolated --base origin/main --head
 ### 发布负责人的顺序
 
 1. 先处理遗留草稿。旧运行仍按原流程操作，超时先核实真实组件、恢复点和人工检查。不能把历史成功记录移植到新 SHA。工作流文件本身属于 infra 范围，上线前核对 Terraform 和 Ansible 影响。只有人可以推进 main。
-2. `changes` 按既有双基线计算版本和范围。`collect` 记录材料。`stage` 在创建草稿时写一次中文说明，后续只允许人工在生成区外补充。生成区缺失或审核期间正文变化时停止，由人核对后重新审核。独立配置下发须由发布负责人在原 `force_infra` 操作同时标记 `config_change`。仅编辑 Secret 不代表已经生效。
+2. `changes` 按既有双基线计算版本和范围，先完成 IaC 预检并上传同次归档，再由 `collect` 记录材料。用同一运行和 attempt 的 `iac-preflight-<attempt>/preflight.json` 核对工具链来源和身份。`stage` 在创建草稿时写一次中文说明，后续只允许人工在生成区外补充。生成区缺失或审核期间正文变化时停止，由人核对后重新审核。独立配置下发须由发布负责人在原 `force_infra` 操作同时标记 `config_change`。仅编辑 Secret 不代表已经生效。
 3. `exercise` 隔离运行，`verify-acceptance` 重新核对证据再生成双格式报告。`archive-candidate` 在生产操作前将本轮脱敏报告存至草稿。按 `run_id-attempt` 查找。每次必须检查来源、未映射、性能样本、数据收敛及清理结果。失败、意外跳过或必需证据不足时不部署。
 4. 自动冒烟后按上表用真实账号检查 OAuth、关注、私信及 SSE、分享和邀请。浏览器测试中的 OAuth 使用回调替身，不能覆盖真实提供商。五组全部通过后，环境审核人在 `product-acceptance` 的审核备注中仅粘贴本轮 smoke 摘要提供的 `qubar/运行号/尝试号/计划短摘要/accounts-v1`。不写账号或请求。缺少本轮记录、旧批准、审核拒绝或回执不符时禁止发布。
 5. 正式发布前核对当前镜像、静态包、清单、候选 SHA、审批和每个步骤的尝试号，归档并回读报告。草稿仅修改发布状态和 Latest 标记。已正式发布的同版重部署复核现有组合，不覆盖该版本的附件。不能单靠 Latest 判断现行组合。

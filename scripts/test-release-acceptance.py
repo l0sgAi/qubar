@@ -1,5 +1,6 @@
 """无需远端权限的发布验收回归。写操作全部落在临时目录或内存替身。"""
 import copy
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -272,6 +273,24 @@ class Scope(unittest.TestCase):
             self.assertEqual(len(remote), 1)
             with self.assertRaises(ValueError):
                 wf.append_once(meta, dict(item, kind="redeploy"))
+
+    def test_iac_handoff_and_candidate_gates(self):
+        """双基线和 IaC 交接必须来自 changes，避免工作流合并时把预检挂到归档作业。"""
+        text = (ROOT / ".github/workflows/release.yml").read_text()
+        changes, rest = text.split("\n  changes:\n", 1)[1].split("\n  collect:\n", 1)
+        for key in ("base", "product_base"):
+            self.assertIn(key + ": ${{ steps.plan.outputs." + key + " }}", changes)
+        for key in ("iac_sha", "iac_identity"):
+            self.assertIn(key + ": ${{ steps.iac.outputs." + key + " }}", changes)
+        self.assertIn("python3 deploy/iac/toolchain.py --handoff", changes)
+        self.assertIn("name: iac-handoff", changes)
+        self.assertNotIn("deploy/iac/toolchain.py", rest)
+        self.assertIn("needs: changes", rest.split("    steps:", 1)[0])
+        for name in ("infra", "migrate", "deploy"):
+            job = re.split(r"\n  [a-z-]+:\n", rest.split("\n  " + name + ":\n", 1)[1], maxsplit=1)[0]
+            self.assertIn("needs.collect.result == 'success'", job)
+            self.assertIn("iac-sha: ${{ needs.changes.outputs.iac_sha }}", job)
+            self.assertIn("iac-identity: ${{ needs.changes.outputs.iac_identity }}", job)
 
     def test_release_workflow(self):
         text = (ROOT / ".github/workflows/release.yml").read_text()

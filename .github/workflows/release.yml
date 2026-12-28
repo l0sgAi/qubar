@@ -54,6 +54,8 @@ jobs:
     outputs:
       base: ${{ steps.plan.outputs.base }}
       product_base: ${{ steps.plan.outputs.product_base }}
+      iac_sha: ${{ steps.iac.outputs.iac_sha }}
+      iac_identity: ${{ steps.iac.outputs.iac_identity }}
       app: ${{ steps.plan.outputs.app }}
       web: ${{ steps.plan.outputs.web }}
       imported: ${{ steps.plan.outputs.imported }}
@@ -129,6 +131,28 @@ jobs:
               jq -e '.cname == "qubar.site" and .build_type == "workflow" and .https_enforced' >/dev/null
           fi
           echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
+
+      # changes 成功后才能构建推送、暂存候选或访问生产。纯说明变更不接触制品仓。
+      - id: iac
+        if: >-
+          steps.plan.outputs.infra == 'true' || steps.plan.outputs.db == 'true' ||
+          steps.plan.outputs.app == 'true' || steps.plan.outputs.web == 'true' || inputs.rollback == true
+        run: python3 deploy/iac/toolchain.py --handoff --out "$RUNNER_TEMP/iac"
+      - uses: actions/upload-artifact@v7
+        if: always() && (steps.iac.outcome == 'success' || steps.iac.outcome == 'failure')
+        with:
+          name: iac-preflight-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/iac/preflight.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: steps.iac.outcome == 'success'
+        with:
+          name: iac-handoff
+          path: ${{ runner.temp }}/iac/qubar-iac.tar
+          overwrite: true
+          compression-level: 1
+          retention-days: 3
+          if-no-files-found: error
 
   collect:
     needs: changes
@@ -429,18 +453,13 @@ jobs:
 
       - uses: ./.github/actions/prod-access
         with:
+          iac-sha: ${{ needs.changes.outputs.iac_sha }}
+          iac-identity: ${{ needs.changes.outputs.iac_identity }}
           apply: "true"
           r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
           r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           cloudflare-api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           deploy-ssh-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
-
-      - name: Install Ansible（独立 venv，避开 runner 预装的 pipx ansible-core）
-        run: |
-          python3 -m venv "$RUNNER_TEMP/ansible"
-          "$RUNNER_TEMP/ansible/bin/pip" install -q "ansible-core>=2.19,<2.22"
-          echo "$RUNNER_TEMP/ansible/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/ansible/bin/ansible-galaxy" collection install -r deploy/ansible/requirements.yml
 
       - name: Ansible vars (0600, 不进命令行)
         env:
@@ -468,10 +487,14 @@ jobs:
           }' > "$RUNNER_TEMP/ansible-vars.json"
 
       - name: Ansible apply
-        working-directory: deploy/ansible
-        env:
-          ANSIBLE_FORCE_COLOR: "1"
-        run: ansible-playbook site.yml -e "@$RUNNER_TEMP/ansible-vars.json" --private-key ~/.ssh/qubar_deploy
+        run: |
+          docker run --rm --pull=never --tmpfs /root/.ssh:mode=0700 -e ANSIBLE_FORCE_COLOR=1 \
+            -v "$PWD/deploy:/deploy:ro" -w /deploy/ansible \
+            -v "$HOME/.ssh:/keys:ro" -v "$RUNNER_TEMP/ansible-vars.json:/vars.json:ro" \
+            "$IAC_IMAGE" bash -ec '
+              install -dm700 /root/.ssh
+              install -m600 /keys/{config,known_hosts,qubar_deploy} /root/.ssh/
+              exec ansible-playbook site.yml -e @/vars.json --private-key /root/.ssh/qubar_deploy'
 
   migrate:
     needs: [changes, stage, infra, collect, verify-acceptance, archive-candidate]
@@ -488,6 +511,8 @@ jobs:
 
       - uses: ./.github/actions/prod-access
         with:
+          iac-sha: ${{ needs.changes.outputs.iac_sha }}
+          iac-identity: ${{ needs.changes.outputs.iac_identity }}
           r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
           r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           deploy-ssh-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
@@ -526,6 +551,8 @@ jobs:
 
       - uses: ./.github/actions/prod-access
         with:
+          iac-sha: ${{ needs.changes.outputs.iac_sha }}
+          iac-identity: ${{ needs.changes.outputs.iac_identity }}
           r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
           r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           deploy-ssh-key: ${{ secrets.DEPLOY_SSH_PRIVATE_KEY }}
@@ -551,7 +578,7 @@ jobs:
         run: ssh "$PROD_SSH" /opt/qubar/bin/register-connectors.sh
 
       - name: GHCR logout
-        if: always() && (needs.changes.outputs.app == 'true' || inputs.rollback == true)
+        if: always() && env.PROD_SSH != '' && (needs.changes.outputs.app == 'true' || inputs.rollback == true)
         run: ssh "$PROD_SSH" docker logout ghcr.io || true
 
       - name: Smoke（经 Cloudflare 外网）

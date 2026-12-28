@@ -39,7 +39,7 @@ dups=$(for f in "$DIR"/*.up.sql; do version_of "$f"; done | sort | uniq -d)
 [ -z "$dups" ] || err "版本号重复: $dups"
 
 for f in "$DIR"/*.up.sql; do
-  if sql_body "$f" | grep -qi 'concurrently'; then
+  if grep -qi 'concurrently' <<< "$(sql_body "$f")"; then
     n=$(sql_body "$f" | tr -cd ';' | wc -c | tr -d ' ')
     [ "$n" -le 1 ] || err "$f: CONCURRENTLY 不能在事务内执行，文件里只能有这一条语句（当前 $n 条；lock_timeout 由 qubar_owner 角色默认值兜底）"
   fi
@@ -82,7 +82,7 @@ for f in ${new_files[@]+"${new_files[@]}"}; do
   grep -qiE '^[[:space:]]*--[[:space:]]*cdc:[[:space:]]*none' "$f" && continue
   for t in $(sql_body "$f" | grep -oiE 'create[[:space:]]+table[[:space:]]+(if[[:space:]]+not[[:space:]]+exists[[:space:]]+)?domains\.[a-z0-9_]+' \
     | sed -E 's/.*\.//' | tr '[:upper:]' '[:lower:]'); do
-    echo "$cdc" | grep -qx "$t" \
+    grep -qx "$t" <<< "$cdc" \
       || err "$f: 新表 domains.$t 未登记 cdc_tables（deploy/ansible/group_vars/all.yml）；不进 CDC 请在文件中写 '-- cdc: none'"
   done
 done
