@@ -51,13 +51,13 @@ def previous(tag, folder):
 
 def prepare(folder, meta):
     tag = ENV["PREV"]
-    formal(tag)
     head = meta["sha"]
     if ENV.get("ROLLBACK") == "true":
         scope = {"sha": head, "changes": {}, "version": tag, "previous": tag}
         write(folder / "delivery.json", scope)
         output("scope_hash", fingerprint(scope))
         return
+    formal(tag)
     scope = collect(tag, head, ENV["BASE"], ENV["NEXT"], Sources())
     write(folder / "delivery.json", scope)
     write(folder / "notes.md", notes(scope))
@@ -150,6 +150,7 @@ def check(folder, meta):
     summary((folder / "acceptance.md").read_text())
     output("allow", str(result["gates"]["deploy"]["allow"]).lower())
     output("plan_id", frozen["plan_id"])
+    output("api_hash", frozen["identity"]["image_digest"].split(":")[1])
     output("challenge", challenge(frozen))
     output("report_hash", fingerprint(result))
 
@@ -199,6 +200,9 @@ def final(folder, meta):
     if ENV["PUBLISHED"] == "true":
         return
     rel = draft(scope)
+    # 长时间等待验收时，任何相关需求、PR 说明或决策版本变化都需要重新审核。
+    refreshed = collect(scope["previous"], meta["sha"], scope["operation_base"], scope["version"], Sources())
+    require(fingerprint(refreshed) == frozen["scope"], "候选需求来源在验收期间变化")
     require(digest(rel["body"]) == ENV["BODY_HASH"], "审核期间正文改变，请重新验收")
     require(formal(scope["previous"]) == scope["previous_sha"], "发布基线变化")
     tag = scope["version"]

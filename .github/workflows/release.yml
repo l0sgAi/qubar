@@ -243,6 +243,7 @@ jobs:
     outputs:
       allow: ${{ steps.check.outputs.allow }}
       plan_id: ${{ steps.check.outputs.plan_id }}
+      api_hash: ${{ steps.check.outputs.api_hash }}
       challenge: ${{ steps.check.outputs.challenge }}
       report_hash: ${{ steps.check.outputs.report_hash }}
     steps:
@@ -548,11 +549,13 @@ jobs:
         id: live
         env:
           EXPECTED: ${{ needs.stage.outputs.digest }}
+          TESTED_API: ${{ needs.verify-acceptance.outputs.api_hash }}
         run: |
           image=$(ssh "$PROD_SSH" 'docker image inspect "$(docker inspect --format="{{.Image}}" qubar)" --format="{{json .RepoDigests}}"' |
             jq -er --arg prefix "$IMAGE@" '[.[] | select(startswith($prefix))] | first')
           [[ "$image" =~ @sha256:[0-9a-f]{64}$ ]]
           if [[ -n "$EXPECTED" ]]; then test "$image" = "$IMAGE@$EXPECTED"; fi
+          if [[ -n "$TESTED_API" ]]; then test "$image" = "$IMAGE@sha256:$TESTED_API"; fi
           curl -fsS --retry 3 --max-time 20 https://api.qubar.site/readyz > /dev/null
           curl -fsS --retry 3 --max-time 20 https://api.qubar.site/category/get |
             jq -e '.code == 200 and (.data | type == "array")' >/dev/null
@@ -652,6 +655,8 @@ jobs:
     permissions:
       contents: write
       actions: read
+      issues: read
+      pull-requests: read
       packages: write
     steps:
       - uses: actions/checkout@v5

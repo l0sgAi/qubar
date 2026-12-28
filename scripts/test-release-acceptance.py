@@ -24,7 +24,7 @@ def sample():
     ident = {"sha": meta["sha"], "image_digest": "sha256:" + "5" * 64, "pages_sha256": "6" * 64,
              "previous": "v1.0.0", "previous_image": "sha256:" + "1" * 64, "previous_pages": "2" * 64,
              "version": "v1.0.1", "app": True, "web": False}
-    scope = {"previous": ident["previous"], "version": ident["version"], "sha": meta["sha"], "previous_sha": "b" * 40,
+    scope = {"previous": ident["previous"], "version": ident["version"], "sha": meta["sha"], "previous_sha": "b" * 40, "operation_base": "b" * 40,
              "paths": ["docs/notes.md"], "gaps": [], "changes": {}, "sources": {"issue/1": {"url": URL + "/issues/1"}},
              "fragments": {}, "withdrawn": [], "requirements": [
                  {"id": "1/1", "source": "issue/1", "cases": ["contract"], "performance": False,
@@ -299,7 +299,8 @@ class Publication(unittest.TestCase):
             write(root / "final-manifest.json", {"sha": s["sha"]})
             with patch.dict(wf.ENV, env, clear=True), patch.object(wf, "api", side_effect=fake_api), \
                     patch.object(wf, "github", side_effect=fake_gh), patch.object(wf, "docker") as docker, \
-                    patch.object(wf, "formal", return_value=s["previous_sha"]), patch.object(wf, "approval", return_value="abc"):
+                    patch.object(wf, "formal", return_value=s["previous_sha"]), patch.object(wf, "approval", return_value="abc"), \
+                    patch.object(wf, "collect", return_value=s):
                 wf.check(root, m)
                 result = read(root / "acceptance.json")
                 self.assertFalse(result["gates"]["publish"]["allow"])

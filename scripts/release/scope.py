@@ -248,9 +248,13 @@ def collect(previous, head, base, version, source, repo=ROOT):
         if name not in tracked_docs or ".." in PurePosixPath(name).parts:
             gaps.add("MISSING_DOC:" + digest(name)[:12])
             continue
-        blob = git("show", h + ":" + name, repo=repo)
+        obj = git("rev-parse", h + ":" + name, repo=repo)
+        if int(git("cat-file", "-s", obj, repo=repo)) > 8_000_000:
+            gaps.add("DOCUMENT_TOO_LARGE:" + obj)
+            continue
+        blob = subprocess.check_output(["git", "cat-file", "blob", obj], cwd=repo, timeout=30)
         sources[name] = {"id": name, "sha256": digest(blob), "url": f"{URL}/blob/{h}/{name}",
-                         "blob": git("rev-parse", h + ":" + name, repo=repo)}
+                         "blob": obj}
     used = {fid for item in out.values() for fid in item["fragments"]}
     missing = net - set().union(*(set(v["paths"]) for v in out.values()))
     if missing:
