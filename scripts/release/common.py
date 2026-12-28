@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import time
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -66,10 +67,22 @@ def ancestor(base, head, repo=ROOT):
 
 
 def github(*args, data=None):
-    result = subprocess.run(["gh", *args], input=data, capture_output=True, timeout=90,
-                            env={**os.environ, "GH_HOST": "github.com", "GH_REPO": REPO})
-    require(result.returncode == 0, "GitHub 请求失败，请检查权限、限流与远端状态")
-    return result.stdout
+    readonly = data is None and ((args[0] == "api" and "--method" not in args) or args[:2] == ("release", "download"))
+    for delay in ((0, 1, 3) if readonly else (0,)):
+        if delay:
+            time.sleep(delay)
+        try:
+            result = subprocess.run(["gh", *args], input=data, capture_output=True, timeout=90,
+                                    env={**os.environ, "GH_HOST": "github.com", "GH_REPO": REPO})
+        except subprocess.TimeoutExpired:
+            if not readonly:
+                raise
+            continue
+        if result.returncode == 0:
+            return result.stdout
+        if re.search(rb"HTTP (?:400|401|403|404|422)", result.stderr):
+            break
+    raise ValueError("GitHub 请求失败，请检查权限、限流与远端状态")
 
 
 def api(path, pages=False, body=None, method="POST"):

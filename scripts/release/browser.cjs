@@ -10,15 +10,18 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'))
 const [a, b] = input.users
 let step = 'boot'
 let callback = 0
+let site = '/site'
 const events = new Set()
 let external = 0
 let blockedEditorAssets = 0
+let auxiliaryErrors = 0
+let requiredErrors = 0
 function listen(server, port) {
   return new Promise(resolve => server.listen(port, '127.0.0.1', resolve))
 }
 function serve(req, res) {
-  let file = path.resolve('/site', '.' + new URL(req.url, 'http://localhost').pathname)
-  if (!file.startsWith('/site/') || !fs.existsSync(file) || !fs.statSync(file).isFile()) file = '/site/index.html'
+  let file = path.resolve(site, '.' + new URL(req.url, 'http://localhost').pathname)
+  if (!file.startsWith(site + '/') || !fs.existsSync(file) || !fs.statSync(file).isFile()) file = site + '/index.html'
   const types = { '.js': 'application/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml' }
   res.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream')
   fs.createReadStream(file).pipe(res)
@@ -35,6 +38,12 @@ function proxy(req, res) {
   }
   const upstream = http.request({ host: '127.0.0.1', port: 8888, method: req.method, path: req.url,
     headers: { ...req.headers, host: '127.0.0.1:8888' } }, response => {
+    if (response.statusCode >= 500) {
+      // 没有业务索引时旁路推荐接口可能不可用，独立列为未验证，不能隐去错误。
+      const pathname = new URL(req.url, 'http://localhost').pathname
+      if (/^\/(circle\/(random|active|my|user)|post\/(home|user|list)|trending)(\/|$)/.test(pathname)) auxiliaryErrors++
+      else requiredErrors++
+    }
     res.writeHead(response.statusCode, { ...response.headers, ...cors })
     if (req.url.startsWith('/notice/stream')) {
       response.on('data', chunk => {
@@ -69,7 +78,8 @@ async function main() {
   await listen(https.createServer({ key: fs.readFileSync('/tmp/k'), cert: fs.readFileSync('/tmp/c') }, proxy), 4443)
   const { default: binary } = await import('@sparticuz/chromium')
   const browser = await chromium.launch({ executablePath: await binary.executablePath(), args: [
-    ...binary.args.filter(arg => !arg.startsWith('--single-process')), '--no-proxy-server', '--host-resolver-rules=MAP api.qubar.site 127.0.0.1:4443, EXCLUDE 127.0.0.1, MAP * ~NOTFOUND'] })
+    ...binary.args.filter(arg => !['--single-process', '--disable-web-security', '--allow-running-insecure-content',
+      '--disable-site-isolation-trials'].includes(arg)), '--no-proxy-server', '--host-resolver-rules=MAP api.qubar.site 127.0.0.1:4443, EXCLUDE 127.0.0.1, MAP * ~NOTFOUND'] })
   const base = 'http://127.0.0.1:8090'
   async function session() {
     const ctx = await browser.newContext({ serviceWorkers: 'block', ignoreHTTPSErrors: true, viewport: { width: 1440, height: 900 } })
@@ -130,10 +140,21 @@ async function main() {
   await peer.waitForURL(url => !url.pathname.startsWith('/invite/'))
   assert.equal((await api(b, '/circle/invite/accept', { token: invite.token })).already_member, true)
   await peer.reload()
+  // 复用上一正式版的原始字节和全新的浏览器上下文，核对旧客户端能消费候选 API。
+  step = 'compat'
+  await page.close()
+  await peer.close()
+  site = '/previous'
+  const prior = await session()
+  const detail = prior.waitForResponse(r => new URL(r.url()).pathname === '/post/detail/' + input.post)
+  await prior.goto(base + '/post/' + input.post)
+  assert.equal((await detail).status(), 200)
+  await prior.getByText('acceptance389', { exact: true }).first().waitFor()
   await browser.close()
   step = 'network'
   assert.equal(external, 0)
-  console.log(JSON.stringify({ oauth_stub: true, follow: true, message: true, share: true, invite: true, blocked_editor_assets: blockedEditorAssets }))
+  assert.equal(requiredErrors, 0)
+  console.log(JSON.stringify({ oauth_stub: true, follow: true, message: true, share: true, invite: true, old_client: true, auxiliary_errors: auxiliaryErrors, blocked_editor_assets: blockedEditorAssets }))
 }
 main().then(() => process.exit(0)).catch(error => {
   console.error(step, error.name)

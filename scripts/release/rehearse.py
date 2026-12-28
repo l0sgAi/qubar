@@ -4,7 +4,7 @@ from pathlib import Path
 import secrets
 import tempfile
 
-from acceptance import PERF, challenge, plan, receipt, report, save
+from acceptance import PERF, plan, report, save
 from common import HERE, ROOT, digest, git, read, require, resolve, write
 from sandbox import exercise, prepare_local
 from scope import Sources, collect, notes

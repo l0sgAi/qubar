@@ -1,9 +1,6 @@
 """无需远端权限的发布验收回归。写操作全部落在临时目录或内存替身。"""
 import copy
-import json
 from pathlib import Path
-import re
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,7 +8,7 @@ from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent / "release"))
-from acceptance import CASES, PERF, challenge, compare, markdown, plan, receipt, report, save
+from acceptance import PERF, challenge, compare, markdown, plan, receipt, report, save
 from common import ROOT, URL, block, canonical, decode, digest, fingerprint, git, read, safe, write
 from rehearse import history
 from scope import Sources, clauses, collect, linked, notes, validate_fragment
@@ -124,6 +121,19 @@ class Gates(unittest.TestCase):
         with self.assertRaises(ValueError):
             report(self.s, self.p, [])
 
+    def test_reject_secrets_in_proof(self):
+        for value in ({"satoken": "synthetic"}, {"category": "https://private.invalid"}, {"health": "SECRET"}):
+            with self.assertRaises(ValueError):
+                receipt(self.p, "contract", "OK", value)
+
+    def test_explicit_partial_deployment(self):
+        not_restored = receipt(self.p, "restore", "ASSERTION", {"previous_pages": False})
+        r = report(self.s, self.p, [self.rows[0], not_restored, *self.rows[2:]])
+        self.assertFalse(r["gates"]["deploy"]["allow"])
+        self.assertFalse(r["gates"]["publish"]["allow"])
+        self.assertEqual(r["checks"]["restore"]["result"], "FAIL")
+        self.assertFalse(report(self.s, self.p, self.rows[:4])["gates"]["publish"]["allow"])
+
     def test_clause_extraction(self):
         self.assertEqual(clauses("### 验收标准\n- [x] 一\n  子断言\n- [ ] 二\n### 范围外\n- 三"), ["一 子断言", "二"])
         self.assertEqual(clauses("无标准"), [])
@@ -163,6 +173,7 @@ class Scope(unittest.TestCase):
         self.assertEqual(len(first["requirements"]), 2)
         second = history("v0.10.1", "9d16bf582d2eaf23e2a9eea854061e9ee44a26e0")
         self.assertEqual(set(second["changes"]), {"316", "327"})
+        self.assertEqual(second["changes"]["327"]["prs"], [328, 329])
         self.assertTrue(second["changes"]["316"]["prior_ops"])
         self.assertFalse(second["changes"]["327"]["prior_ops"])
         self.assertNotIn("389", second["changes"])
@@ -214,6 +225,30 @@ class Scope(unittest.TestCase):
             with self.assertRaises(ValueError):
                 wf.draft(scope)
 
+    def test_delivery_content(self):
+        scope, _, _ = sample()
+        frag = validate_fragment(block((ROOT / "docs/releases/pending/389-workflow.md").read_text()))
+        scope["fragments"][frag["id"]] = frag
+        scope["changes"]["389"] = {"issue": 389, "fragments": [frag["id"]], "sprints": ["S-2026-389"],
+                                   "prs": [400], "prior_ops": []}
+        body = notes(scope)
+        self.assertEqual(notes(decode(canonical(scope))), body)
+        for text in ("#389", "S-2026-389", "PR #400", "配置", "回退", "已知限制", "验收", "manifest.json", "acceptance.md"):
+            self.assertIn(text, body)
+        with self.assertRaises(ValueError):
+            validate_fragment(dict(frag, contracts=["../config.yaml"]))
+
+    def test_reversed_activation(self):
+        data = read(SNAPSHOT)
+        data["live_sha"] = data["versions"]["v0.10.1"]
+        event = dict(environment="production", issue=315, scope="试点账号", state="试点", sha=data["live_sha"],
+                     observed_at="2026-12-01T00:00:00Z", evidence=URL + "/issues/315")
+        def state(events):
+            return next(r["activation"] for r in project(data, validate(), events) if r["issue"] == 315)
+        self.assertIn("试点", state([event]))
+        self.assertEqual("待复核", state([event, dict(event, observed_at="2026-12-02T00:00:00Z", state="撤销")]))
+        self.assertEqual("待复核", state([dict(event, sha="0" * 40)]))
+
     def test_operation_idempotence(self):
         _, _, meta = sample()
         item = dict(version="v1.0.0", kind="rollback", result="success")
@@ -254,6 +289,7 @@ class Publication(unittest.TestCase):
         proof = complete(p)[:-2]
         body = notes(s) + "\n人工补充不能丢失"
         rel = dict(id=22, tag_name=s["version"], draft=True, target_commitish=s["sha"], body=body, assets=[])
+        rel["assets"].append(dict(name="pages.tar", state="uploaded", digest="sha256:" + ident["pages_sha256"]))
         store = {"candidate.json": canonical(ident).encode()}
         requests = []
 

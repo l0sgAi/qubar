@@ -3,7 +3,6 @@ import concurrent.futures
 import json
 import os
 from pathlib import Path
-import platform
 import re
 import secrets
 import subprocess
@@ -13,7 +12,7 @@ import tempfile
 import time
 
 from acceptance import CASES, receipt
-from common import HERE, ROOT, decode, digest, git, require, write
+from common import HERE, ROOT, decode, digest, require, write
 
 PYTHON = "python:3.13-slim"
 BROWSER = "node:20.20.2-bookworm"
@@ -208,6 +207,18 @@ class Lab:
 
     def browser(self, site, users, modules):
         self.stage = "浏览器交互"
+        # 仅建空索引和排序字段，供浏览器的旁路列表查询。CDC 必须另外观察源表新增、变更和删除。
+        for entity in ("post", "circle", "users"):
+            exists = docker("exec", self.name + "-es", "curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}",
+                            "http://localhost:9200/pg.domains." + entity)
+            if exists == "200":
+                continue
+            require(exists == "404", "无法核实隔离索引")
+            fields = {"id": "keyword", "hot": "long", "create_time": "date", "update_time": "date",
+                      "last_reply_time": "date", "member_count": "integer", "post_count": "integer"}
+            body = {"mappings": {"properties": {k: {"type": v} for k, v in fields.items()}}}
+            docker("exec", "-i", self.name + "-es", "curl", "-fsS", "-X", "PUT", "-H", "Content-Type: application/json",
+                   "--data-binary", "@-", "http://localhost:9200/pg.domains." + entity, data=json.dumps(body).encode())
         uid = users[0]["id"]
         require(re.fullmatch(r"[0-9a-f-]{36}", uid), "合成账号无效")
         def circle(n, join):
@@ -220,12 +231,12 @@ class Lab:
                         f"values(uuidv7(),'{public}','{uid}','acceptance389','fixture') returning id")
         args = ["docker", "run", "--rm", "-i", "--label", self.label, *self.net, "--shm-size=512m", "--user=node", "--platform=linux/amd64", "-e", "AWS_EXECUTION_ENV=AWS_Lambda_nodejs20.x",
                 "--memory=2g", "--pids-limit=512", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-                *readonly(site, "/site"), *readonly(modules, "/node_modules"),
+                *readonly(site, "/site"), *readonly(self.work / "previous", "/previous"), *readonly(modules, "/node_modules"),
                 *readonly(HERE / "browser.cjs", "/browser.cjs"), BROWSER, "node", "/browser.cjs"]
         proc = execute(args, data=json.dumps(dict(post=post, circle=private, users=users)).encode(), check=False)
         if proc.returncode:
             step = proc.stderr.decode().split(" ")[0]
-            self.stage = "浏览器 " + (step if step in ("boot", "oauth", "follow", "message", "share", "invite", "network") else "启动")
+            self.stage = "浏览器 " + (step if step in ("boot", "oauth", "follow", "message", "share", "invite", "compat", "network") else "启动")
             raise AssertionError(self.stage)
         return decode(proc.stdout)
 
@@ -347,7 +358,7 @@ def exercise(plan, repo, previous, old_image, new_image, old_pages, new_pages, *
                     target = work / package.replace("/", "-")
                     prepare_binary(repo, target, package)
                     binaries[package] = target
-            lab.start(any(CASES[c][1] in ("es", "cdc") for c in selected))
+            lab.start("browser" in selected or any(CASES[c][1] in ("es", "cdc") for c in selected))
             if "vitest" in selected:
                 try:
                     record("vitest", vitest(repo, work))

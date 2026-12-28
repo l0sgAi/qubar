@@ -76,8 +76,15 @@ class Sources:
             self.cache[path] = value
         return self.cache[path]
 
-    def pulls(self, sha):
-        return [p for p in self.get(f"commits/{sha}/pulls", True)
+    def pulls(self, sha, subject=""):
+        # 合入默认分支后 commits API 有时只返回外层发布 PR。合并标题仅用于定位，必须复核 SHA。
+        candidates = self.get(f"commits/{sha}/pulls", True)
+        match = re.match(r"^Merge pull request #([1-9]\d*) from ", subject)
+        if match and not any(p["number"] == int(match[1]) for p in candidates):
+            other = self.get("pulls/" + match[1])
+            if other:
+                candidates = [*candidates, other]
+        return [p for p in candidates
                 if p.get("merged_at") and p["base"]["repo"]["full_name"] == "l0sgAi/qubar"
                 and p["merge_commit_sha"] == sha]
 
@@ -148,7 +155,7 @@ def collect(previous, head, base, version, source, repo=ROOT):
         members = sorted(included & changed.keys())
         if not members:
             continue
-        prs = source.pulls(sha) if merge or sha not in assigned else []
+        prs = source.pulls(sha, git("show", "-s", "--format=%s", sha, repo=repo)) if merge or sha not in assigned else []
         for pr in prs:
             n = int(pr["number"])
             body = pr.get("body") or ""
@@ -303,4 +310,7 @@ def notes(scope, summary=None):
                   " · ".join(f"[{f}]({base}/{f})" for f in ("acceptance.md", "acceptance.json", "delivery.json",
                                                             "candidate.json", "manifest.json", "release-notes.md")),
                   f"[部署与运维记录]({URL}/actions/workflows/release.yml) · 回退前核实上一版清单与迁移兼容性。"])
-    return "\n\n".join(lines) + "\n"
+    body = "\n\n".join(lines) + "\n"
+    if len(body.encode()) > 100000:
+        body = "\n\n".join([*lines[:2], "条目较多，分组清单及缺失项见 delivery.json 和验收报告。", *lines[-4:]]) + "\n"
+    return body

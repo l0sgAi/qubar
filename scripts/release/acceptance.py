@@ -90,8 +90,41 @@ def compare(experiment, policy):
     return ("FAIL", "REGRESSION", delta) if failure else ("PASS", "OK", delta)
 
 
+def _validate_observations(case, obs):
+    """不信任候选测试输出。只接收各适配器产生的字段和有界的结构化数值。"""
+    fields = {
+        "contract": "health ready category anonymous", "restore": "old_api previous_pages",
+        "migration": "before after old_write upgrade new_write replay dirty",
+        "browser": "oauth_stub follow message share invite old_client auxiliary_errors blocked_editor_assets",
+        "vitest": "total passed skipped", "workflow": "tests exit", "cleanup": "remaining",
+        "cdc": "limit_seconds authority created created_ms updated updated_ms deleted deleted_ms",
+        "smoke": "api pages attempt", "accounts": "approved challenge approval",
+        "external": "approved challenge approval", "performance": "baseline candidate",
+    }
+    require(isinstance(obs, dict) and set(obs) <= set(fields.get(case, "test pass events events_sha256 exit").split()),
+            "观察值包含非白名单字段")
+
+    def inspect(value):
+        if isinstance(value, dict):
+            for key, nested in value.items():
+                require(re.fullmatch(r"[a-z][a-z0-9_]{0,40}", key), "非法指标名")
+                inspect(nested)
+        elif isinstance(value, list):
+            require(len(value) < 100, "采样轮次超限")
+            for nested in value:
+                inspect(nested)
+        elif isinstance(value, str):
+            require(re.fullmatch(r"(?:ghcr\.io/l0sgai/qubar@)?sha256:[a-f0-9]{64}|[A-Za-z0-9_./:-]{1,150}", value)
+                    and not re.search(r"(?i)secret|password|token|bearer|gh[pousr]_|github_pat_|https?://", value),
+                    "非法观察值")
+        else:
+            require(type(value) in (bool, float, int) and math.isfinite(value), "非法指标类型")
+    inspect(obs)
+
+
 def receipt(plan, case, reason, observations=None):
     require(case in plan["selected"] and reason in ALLOWED_REASONS, "未知证据类型")
+    _validate_observations(case, observations or {})
     row = {"key": fingerprint([plan["plan_id"], plan["run"], case]), "case": case,
            "reason": reason, "observed": observations or {}}
     return {**row, "sha256": fingerprint(row)}
@@ -121,7 +154,7 @@ def verdict(plan, case, row):
             "contract": {"health": 200, "ready": 200, "category": 200, "anonymous": 401},
             "restore": {"old_api": True, "previous_pages": True},
             "migration": {"old_write": True, "upgrade": True, "new_write": True, "replay": True, "dirty": False},
-            "browser": {"oauth_stub": True, "follow": True, "message": True, "share": True, "invite": True},
+            "browser": {"oauth_stub": True, "follow": True, "message": True, "share": True, "invite": True, "old_client": True},
             "cleanup": {"remaining": 0}, "cdc": {"created": True, "updated": True, "deleted": True},
             "accounts": {"approved": True, "challenge": challenge(plan)},
             "smoke": {"api": True, "pages": True, "attempt": plan["run"]["attempt"]},
@@ -159,6 +192,8 @@ def report(scope, plan, evidence):
         if state != "PASS":
             phases[req["phase"]].append(req["id"])
     phases["deploy"].extend(scope["gaps"])
+    if scope["changes"] and not requirements and not scope["gaps"] and any(r.get("issue") for r in scope["changes"].values()):
+        phases["deploy"].append("NO_REQUIREMENTS")
     for case in plan["selected"]:
         phase = "publish" if case in ("accounts", "smoke") else "enable" if case == "external" else "deploy"
         if checks[case]["result"] != "PASS":
@@ -182,6 +217,16 @@ def report(scope, plan, evidence):
               "reproduce": {"base": scope["previous_sha"], "head": scope["sha"], "mode": "isolated"},
               "manual": [c for c in plan["selected"] if c in MANUAL],
               "unverified": [c for c, v in checks.items() if v["result"] == "UNVERIFIED"]}
+    browser = checks["browser"]["observed"]
+    for metric, label in (("blocked_editor_assets", "编辑器外部 CDN 资源被隔离网络拦截"),
+                          ("auxiliary_errors", "旁路推荐或列表请求返回服务端错误")):
+        if browser.get(metric):
+            result["unverified"].append("browser." + metric)
+            result["risks"].append(f"UNVERIFIED · {label}，共 {browser[metric]} 次。")
+    schema = read(HERE / "policy/report.schema.json")
+    require(set(schema["required"]) <= result.keys() and len(requirements) == len({r["id"] for r in requirements})
+            and all(r["source"] in scope["sources"] and r["result"] in STATES for r in requirements),
+            "报告缺少必要信息或条款重复")
     return result
 
 

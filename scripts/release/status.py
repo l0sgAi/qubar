@@ -1,7 +1,7 @@
 """进度维护者显式落盘，普通会话只读实时核对。"""
 import argparse
+import subprocess
 from datetime import datetime, timezone
-import json
 import re
 
 from common import ROOT, URL, SHA, TAG, ancestor, api, block, canonical, decode, digest, github, read, require, resolve, write
@@ -212,6 +212,7 @@ def current():
         require(op["sha"] == c["commit_id"] and op["version"] in versions, "操作记录需复核")
         ops.append({k: op[k] for k in ("issues", "run_id", "version", "kind", "result", "sha", "attempt")})
     require(all(api("commits/" + k)["sha"] == v for k, v in heads.items()), "查询中分支发生变化")
+    ops.sort(key=lambda o: (o["run_id"], o["attempt"]), reverse=True)
     actual = next((o["sha"] for o in ops if o["result"] == "success" and o["kind"] == "product"), None)
     if ops and (ops[0]["kind"] != "product" or ops[0]["result"] != "success"):
         actual = None
@@ -270,6 +271,7 @@ def main():
     index, page = PROJECT / "sprints/README.md", PROJECT / "STATUS.md"
     if opts.snapshot:
         data = current()
+        data.update(sprints=sprints, events=events())
         require(data["visible"], "不能用部分数据覆盖快照")
         data["as_of"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
         body = render(data, sprints, events())
@@ -279,28 +281,35 @@ def main():
         return
     data = read(SNAPSHOT)
     if opts.check:
-        require(page.read_text() == render(data, sprints, events()) and index.read_text() == render_index(sprints),
+        # 仅核验冻结输入的确定性。否则每份独立 Sprint / 启停 PR 都要争写同一份快照。
+        require(page.read_text() == render(data, data["sprints"], data["events"]) and
+                index.read_text() == render_index(data["sprints"]),
                 "快照或索引不同步，请进度维护者重新生成")
         return
     warnings = []
+    if sprints != data["sprints"] or events() != data["events"]:
+        warnings.append("仓库事实已更新，快照待刷新")
     if (datetime.now(timezone.utc) - datetime.fromisoformat(data["as_of"])).total_seconds() > 86400:
         warnings.append("快照超过 24 小时")
     if opts.live:
         try:
             live = current()
-            if canonical(live) != canonical({k: v for k, v in data.items() if k != "as_of"}):
+            if canonical(live) != canonical({k: v for k, v in data.items() if k not in ("as_of", "sprints", "events")}):
                 warnings.append("GitHub 与快照有差异")
             data = dict(live, as_of=datetime.now(timezone.utc).isoformat(timespec="seconds"))
-        except (ValueError, OSError, KeyError, RuntimeError):
+        except (ValueError, OSError, KeyError, RuntimeError, subprocess.SubprocessError):
             warnings.append("无法完整核实 GitHub，仅显示原快照")
+    if "sprints" in data:
+        sprints = data["sprints"]
+    records = data["events"] if "events" in data else events()
     if opts.json:
-        rows = [r for r in project(data, sprints, events()) if (not opts.issue or r["issue"] == opts.issue)
+        rows = [r for r in project(data, sprints, records) if (not opts.issue or r["issue"] == opts.issue)
                 and (not opts.version or opts.version in r["versions"]) and (not opts.sprint or opts.sprint in r["sprints"])]
         print(canonical({"warnings": warnings, "rows": rows, **{k: data[k] for k in ("as_of", "latest", "drafts", "operations")}}))
     else:
         for warning in warnings:
             print("需复核 ·", warning)
-        print(render(data, sprints, events(), opts))
+        print(render(data, sprints, records, opts))
 
 
 if __name__ == "__main__":

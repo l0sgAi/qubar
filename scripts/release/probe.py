@@ -1,6 +1,5 @@
 """仅在无外网的独立容器内运行，向宿主返回有限的观测字段。"""
 import json
-from pathlib import Path
 import secrets
 import sys
 import time

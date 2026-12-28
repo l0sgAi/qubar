@@ -1,6 +1,5 @@
 """只由 main 发布工作流调用。测试任务不接收 Release 写入令牌。"""
 import argparse
-import datetime
 import os
 from pathlib import Path
 import re
@@ -8,7 +7,7 @@ import subprocess
 import tempfile
 
 from acceptance import challenge, plan, receipt, report, save
-from common import (ROOT, REPO, URL, SHA, TAG, DIGEST, api, canonical, decode, digest, fingerprint,
+from common import (ROOT, REPO, TAG, DIGEST, api, canonical, decode, digest, fingerprint,
                     git, github, read, require, resolve, run_link, run_meta, write)
 from sandbox import exercise, docker
 from scope import Sources, collect, notes
@@ -90,7 +89,7 @@ def stage_inputs(folder, meta):
     frozen = plan(scope, identity(scope, manifest), meta)
     for capability in ("es", "cdc"):
         from acceptance import CASES
-        output(capability, str(any(CASES[c][1] == capability or (c == "cdc" and capability == "es") for c in frozen["selected"])).lower())
+        output(capability, str(any(CASES[c][1] == capability or (c in ("cdc", "browser") and capability == "es") for c in frozen["selected"])).lower())
     for d in set((frozen["identity"]["image_digest"], frozen["identity"]["previous_image"])):
         docker("pull", "ghcr.io/l0sgai/qubar@" + d, timeout=480)
     restore = scope["previous"] if scope["previous"] != "v0.9.0" else "web-baseline-v0.9.0"
@@ -206,6 +205,9 @@ def final(folder, meta):
     require(digest(rel["body"]) == ENV["BODY_HASH"], "审核期间正文改变，请重新验收")
     require(formal(scope["previous"]) == scope["previous_sha"], "发布基线变化")
     tag = scope["version"]
+    require(any(a["name"] == "pages.tar" and a["state"] == "uploaded" and
+                a["digest"] == "sha256:" + frozen["identity"]["pages_sha256"] for a in rel["assets"]),
+            "草稿中的 Pages 包已变化")
     with tempfile.TemporaryDirectory() as tmp:
         candidate = read(download(tag, "candidate.json", Path(tmp)))
         require(all(candidate.get(k) == frozen["identity"][k] for k in ("sha", "previous", "pages_sha256", "app", "web"))
