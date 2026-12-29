@@ -26,12 +26,12 @@ type PostShareRepository interface {
 
 // ShareCountCache 帖子分享数缓存（读路径真值，Redis String post:sharecnt:{post_id}）。
 type ShareCountCache interface {
-	// IncrIfCached 缓存存在时原子 +1 并返回新值；不存在返回 ok=false（调用方回种）。
-	IncrIfCached(ctx context.Context, postID uuid.UUID) (count int64, ok bool, err error)
 	// Get 读缓存；不存在返回 ok=false。
 	Get(ctx context.Context, postID uuid.UUID) (count int64, ok bool, err error)
-	// Seed 用 DB 行数回种（仅当不存在时写入），返回回种后的当前值。
-	Seed(ctx context.Context, postID uuid.UUID, count int64) (int64, error)
+	// BeginRefresh 在查询明细前登记本轮唯一标记，阻止更早的查询随后写回。
+	BeginRefresh(ctx context.Context, postID, token uuid.UUID) error
+	// FinishRefresh 只允许仍持有标记的查询写入绝对人数；已被后续刷新取代时返回 false。
+	FinishRefresh(ctx context.Context, postID, token uuid.UUID, count int64) (bool, error)
 }
 
 // ShareEventPublisher 首次分享的事件发布。
