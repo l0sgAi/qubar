@@ -902,5 +902,53 @@
   "web_check": [
     "全量前端覆盖率门槛和生产构建",
     "web_check"
+  ],
+  "invite_visibility_race": [
+    "旧权限快照晚返回不改变后续请求，待接受期间不能查看私密圈",
+    "pg",
+    "composition",
+    "TestEmailInvite_ConcurrentVisibility"
+  ],
+  "invite_visibility": [
+    "邮箱邀请未接受时隐藏，接受后仅成员可见，重复接受幂等",
+    "pg",
+    "composition",
+    "TestEmailInvite_EndToEnd"
+  ],
+  "invite_rejected": [
+    "被移出或拒绝邀请的用户没有私密圈内容权限",
+    "pg",
+    "composition",
+    "TestEmailInvite_BannedAndReject"
+  ],
+  "circle_join_type": [
+    "转私密后即使旧公开资料回填也不能获取完整详情或帖子",
+    "pg",
+    "composition",
+    "TestPrivateCircle_JoinTypeChangeInvalidatesCache"
+  ],
+  "circle_read": [
+    "普通和禁言成员可查看私密圈，其他身份无权读取正文",
+    "pg",
+    "composition",
+    "TestPrivateCircle_ReadVisibility"
+  ],
+  "circle_search": [
+    "搜索列表排除查看者不可见的私密圈",
+    "pg",
+    "composition",
+    "TestPrivateCircle_SearchExcludesHiddenCircles"
+  ],
+  "circle_scope": [
+    "单圈权限按有效圈子查询，私密圈 ID 列表包含软删除行",
+    "pg",
+    "domains/circle/infrastructure",
+    "TestCircleRepo_VisibilityScope"
+  ],
+  "circle_visibility_errors": [
+    "圈子缺失或权限读取失败时拒绝放行",
+    "unit",
+    "domains/circle/application",
+    "TestCircleVisibility_ReadFailure"
   ]
 }

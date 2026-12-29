@@ -2,10 +2,9 @@ package application
 
 import (
 	"context"
-	"slices"
+	"errors"
 
 	"interestBar/pkg/domains/circle/domain"
-	"interestBar/pkg/logger"
 
 	"github.com/google/uuid"
 )
@@ -13,7 +12,7 @@ import (
 // CircleVisibility 私密圈内容可见性 Facade（跨域只读，composition 桥接给 post / comment / like /
 // collect / history / recommend / trending / discover）。
 //
-// 可见性定义：圈子不是私密圈（join_type≠2），或查看者是该圈成员且 status ∈ JoinedMemberStatuses
+// 可见性定义：有效圈子不是私密圈（join_type≠2），或查看者是该圈成员且 status ∈ JoinedMemberStatuses
 // （正常 / 禁言）。访客（viewerID==uuid.Nil）一律视为非成员；成员身份直查 PG，退出 / 移出立即生效。
 type CircleVisibility interface {
 	// CanView 查看者能否看到该圈内容。circleID 为 uuid.Nil（如草稿未绑定圈子）视为可见。
@@ -23,20 +22,15 @@ type CircleVisibility interface {
 	HiddenCircleIDs(ctx context.Context, viewerID uuid.UUID) ([]uuid.UUID, error)
 }
 
-// NewCircleVisibility 构造 CircleVisibility。cache 可为 nil（每次直查 PG）。
-func NewCircleVisibility(repo domain.CircleRepository, memberRepo domain.MemberRepository, cache domain.PrivateCircleCache) CircleVisibility {
-	return newCircleVisibility(repo, memberRepo, cache)
+// NewCircleVisibility 直接读取圈子权限与成员状态，避免全局缓存的旧快照放行非成员。
+func NewCircleVisibility(repo domain.CircleRepository, memberRepo domain.MemberRepository) CircleVisibility {
+	return &circleVisibility{repo: repo, memberRepo: memberRepo}
 }
 
-func newCircleVisibility(repo domain.CircleRepository, memberRepo domain.MemberRepository, cache domain.PrivateCircleCache) *circleVisibility {
-	return &circleVisibility{repo: repo, memberRepo: memberRepo, cache: cache}
-}
-
-// circleVisibility CircleVisibility 实现（circle service 内部的详情 / 圈内帖子判断共用同一实例逻辑）。
+// circleVisibility CircleVisibility 实现（单圈判断和列表排除均不复用其他请求的权限快照）。
 type circleVisibility struct {
 	repo       domain.CircleRepository
 	memberRepo domain.MemberRepository
-	cache      domain.PrivateCircleCache
 }
 
 // CanView 实现 CircleVisibility。
@@ -44,11 +38,14 @@ func (v *circleVisibility) CanView(ctx context.Context, viewerID, circleID uuid.
 	if circleID == uuid.Nil {
 		return true, nil
 	}
-	privateIDs, err := v.privateIDs(ctx)
+	joinType, err := v.repo.GetJoinType(ctx, circleID)
+	if errors.Is(err, domain.ErrCircleNotFound) {
+		return false, nil
+	}
 	if err != nil {
 		return false, err
 	}
-	if !slices.Contains(privateIDs, circleID) {
+	if joinType != domain.CircleJoinTypePrivate {
 		return true, nil
 	}
 	return v.isJoined(ctx, viewerID, circleID)
@@ -56,7 +53,7 @@ func (v *circleVisibility) CanView(ctx context.Context, viewerID, circleID uuid.
 
 // HiddenCircleIDs 实现 CircleVisibility。
 func (v *circleVisibility) HiddenCircleIDs(ctx context.Context, viewerID uuid.UUID) ([]uuid.UUID, error) {
-	privateIDs, err := v.privateIDs(ctx)
+	privateIDs, err := v.repo.ListPrivateIDs(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -87,37 +84,4 @@ func (v *circleVisibility) isJoined(ctx context.Context, viewerID, circleID uuid
 	}
 	_, ok := joined[circleID]
 	return ok, nil
-}
-
-// privateIDs 私密圈 ID 集合（cache-aside：Redis 失败降级直查 PG，回填 best-effort）。
-func (v *circleVisibility) privateIDs(ctx context.Context) ([]uuid.UUID, error) {
-	if v.cache != nil {
-		ids, ok, err := v.cache.Get(ctx)
-		if err == nil && ok {
-			return ids, nil
-		}
-		if err != nil {
-			logger.Log.Warn("Failed to read private circle ids cache: " + err.Error())
-		}
-	}
-	ids, err := v.repo.ListPrivateIDs(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if v.cache != nil {
-		if err := v.cache.Set(ctx, ids); err != nil {
-			logger.Log.Warn("Failed to cache private circle ids: " + err.Error())
-		}
-	}
-	return ids, nil
-}
-
-// invalidatePrivateIDs 失效私密圈 ID 集合（建圈 / 修改 join_type 后调用，best-effort，TTL 兜底）。
-func (v *circleVisibility) invalidatePrivateIDs(ctx context.Context) {
-	if v.cache == nil {
-		return
-	}
-	if err := v.cache.Delete(ctx); err != nil {
-		logger.Log.Error("Failed to invalidate private circle ids cache: " + err.Error())
-	}
 }

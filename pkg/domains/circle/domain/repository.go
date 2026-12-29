@@ -41,8 +41,10 @@ type CircleRepository interface {
 	// Update 更新圈子资料的可编辑字段（CircleUpdateFields 中 nil 字段跳过）。
 	// 圈子不存在返回 ErrCircleNotFound；唯一索引冲突返回 ErrCircleNameExists/ErrCircleSlugExists。
 	Update(ctx context.Context, circleID uuid.UUID, fields CircleUpdateFields) error
+	// GetJoinType 按主键读取有效圈子的当前加入方式，未找到返回 ErrCircleNotFound。
+	GetJoinType(ctx context.Context, circleID uuid.UUID) (int16, error)
 	// ListPrivateIDs 列出全部私密圈（join_type=2）ID，含已删除圈子（其帖子仍可能留在 ES，
-	// 可见性过滤宁多勿漏）。私密圈数量很少，结果由 PrivateCircleCache 缓存。
+	// 可见性过滤宁多勿漏）。直接读取数据库，不缓存授权依据。
 	ListPrivateIDs(ctx context.Context) ([]uuid.UUID, error)
 }
 
@@ -125,18 +127,6 @@ type CircleBaseCache interface {
 	SetBase(ctx context.Context, circleID uuid.UUID, info *CircleBaseInfo) error
 	// DeleteBase 删除圈子基础信息缓存（编辑圈子资料后失效）。
 	DeleteBase(ctx context.Context, circleID uuid.UUID) error
-}
-
-// PrivateCircleCache 私密圈 ID 集合缓存（私密圈内容可见性过滤用，集合很小）。
-//
-// 建圈、修改 join_type 后由 service 调 Delete 失效；短 TTL 兜底并发回填的旧值。
-type PrivateCircleCache interface {
-	// Get 读取集合。未命中返回 nil, false, nil；命中空集合返回空切片, true。
-	Get(ctx context.Context) ([]uuid.UUID, bool, error)
-	// Set 写入集合（含空集合）。
-	Set(ctx context.Context, ids []uuid.UUID) error
-	// Delete 失效集合。
-	Delete(ctx context.Context) error
 }
 
 // CircleStatsCache 圈子统计信息缓存（member_count/post_count/hot）。

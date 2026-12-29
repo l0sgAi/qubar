@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 
@@ -11,16 +12,22 @@ import (
 	"github.com/google/uuid"
 )
 
-// visRepo 只实现 ListPrivateIDs（其余方法未用到，调用即 panic）。
+// visRepo 模拟圈子权限变化和数据库故障。
 type visRepo struct {
 	domain.CircleRepository
-	ids   []uuid.UUID
-	calls int
+	ids []uuid.UUID
+	err error
 }
 
 func (r *visRepo) ListPrivateIDs(context.Context) ([]uuid.UUID, error) {
-	r.calls++
-	return r.ids, nil
+	return r.ids, r.err
+}
+
+func (r *visRepo) GetJoinType(_ context.Context, id uuid.UUID) (int16, error) {
+	if slices.Contains(r.ids, id) {
+		return domain.CircleJoinTypePrivate, r.err
+	}
+	return domain.CircleJoinTypeDirect, r.err
 }
 
 // visMembers 只实现 ListJoinedMemberships：joined 为查看者以正常 / 禁言身份加入的圈子。
@@ -39,28 +46,12 @@ func (m *visMembers) ListJoinedMemberships(_ context.Context, _ uuid.UUID, circl
 	return out, nil
 }
 
-type memPrivateCache struct {
-	ids []uuid.UUID
-	ok  bool
-}
-
-func (c *memPrivateCache) Get(context.Context) ([]uuid.UUID, bool, error) { return c.ids, c.ok, nil }
-func (c *memPrivateCache) Set(_ context.Context, ids []uuid.UUID) error {
-	c.ids, c.ok = ids, true
-	return nil
-}
-func (c *memPrivateCache) Delete(context.Context) error {
-	c.ids, c.ok = nil, false
-	return nil
-}
-
 func TestCircleVisibility(t *testing.T) {
 	ctx := context.Background()
 	joinedPrivate, otherPrivate, public := uuid.New(), uuid.New(), uuid.New()
 	viewer := uuid.New()
 	repo := &visRepo{ids: []uuid.UUID{joinedPrivate, otherPrivate}}
-	cache := &memPrivateCache{}
-	v := newCircleVisibility(repo, &visMembers{joined: map[uuid.UUID]bool{joinedPrivate: true}}, cache)
+	v := NewCircleVisibility(repo, &visMembers{joined: map[uuid.UUID]bool{joinedPrivate: true}})
 
 	for _, tc := range []struct {
 		name           string
@@ -87,13 +78,31 @@ func TestCircleVisibility(t *testing.T) {
 	if err != nil || len(hidden) != 2 {
 		t.Fatalf("hidden for guest: %v %v", hidden, err)
 	}
-	if repo.calls != 1 {
-		t.Fatalf("private ids should be cached after first load, repo calls = %d", repo.calls)
+	// 新请求必须看到新的私密圈，不能沿用此前的空缺。
+	repo.ids = append(repo.ids, public)
+	if visible, err := v.CanView(ctx, viewer, public); err != nil || visible {
+		t.Fatalf("新转私密的圈子不能放行：%v %v", visible, err)
 	}
+	if hidden, err := v.HiddenCircleIDs(ctx, viewer); err != nil || !slices.Contains(hidden, public) {
+		t.Fatalf("不可见集合未更新：%v %v", hidden, err)
+	}
+}
 
-	v.invalidatePrivateIDs(ctx)
-	if _, err := v.HiddenCircleIDs(ctx, uuid.Nil); err != nil || repo.calls != 2 {
-		t.Fatalf("invalidate must force reload: calls=%d err=%v", repo.calls, err)
+func TestCircleVisibility_ReadFailure(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	repo := &visRepo{err: errors.New("database unavailable")}
+	v := NewCircleVisibility(repo, &visMembers{})
+	id := uuid.New()
+	if visible, err := v.CanView(ctx, uuid.Nil, id); visible || !errors.Is(err, repo.err) {
+		t.Fatalf("权限读取失败：%v %v", visible, err)
+	}
+	if _, err := v.HiddenCircleIDs(ctx, uuid.Nil); !errors.Is(err, repo.err) {
+		t.Fatalf("列表读取失败：%v", err)
+	}
+	repo.err = domain.ErrCircleNotFound
+	if visible, err := v.CanView(ctx, uuid.Nil, id); visible || err != nil {
+		t.Fatalf("不存在的圈子：%v %v", visible, err)
 	}
 }
 
@@ -137,7 +146,7 @@ func (s *activeSearcher) SearchActive(_ context.Context, size, offset int, exclu
 func TestListActiveCircles_ExcludesPrivateCircles(t *testing.T) {
 	private := uuid.New()
 	searcher := &activeSearcher{}
-	svc := NewCircleService(&visRepo{ids: []uuid.UUID{private}}, &visMembers{}, nil, nil, nil, searcher, nil, nil)
+	svc := NewCircleService(&visRepo{ids: []uuid.UUID{private}}, &visMembers{}, nil, nil, nil, searcher, nil)
 	if _, err := svc.ListActiveCircles(context.Background(), 20, 0); err != nil {
 		t.Fatal(err)
 	}

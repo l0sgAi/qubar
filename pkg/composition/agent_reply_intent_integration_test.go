@@ -104,7 +104,7 @@ func (tc intentCase) run(t *testing.T) {
 		}
 	}
 	search := &intentSearch{t: t, query: tc.site, circle: e.circle}
-	visibility := circleapp.NewCircleVisibility(e.access.circles, nil, nil)
+	visibility := circleapp.NewCircleVisibility(e.access.circles, nil)
 	var target uuid.UUID
 	if tc.site != "" {
 		target = e.createPost(t, tc.site, "夜景摄影先锁定焦点")

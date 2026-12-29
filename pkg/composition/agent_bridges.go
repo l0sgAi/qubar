@@ -42,7 +42,7 @@ func (b *agentRoleReader) GetUserRole(ctx context.Context, userID uuid.UUID) (in
 	return user.Role, true, nil
 }
 
-// replyToolAccess 仅供回复工具复核，绕过用户角色和私密圈集合缓存。
+// replyToolAccess 仅供回复工具复核，直接复核用户角色和圈子状态。
 type replyToolAccess struct {
 	users   userdomain.UserRepository
 	circles circledomain.CircleRepository

@@ -1,11 +1,11 @@
 //go:build integration
 
 // private_circle_visibility_integration_test.go 私密圈内容隔离（#170）端到端集成测试（make test-integration）：
-// 真实 PG（circle / circle_member / post / comment / post_collect / post_report）+ Redis（私密圈 ID 集合缓存、
+// 真实 PG（circle / circle_member / post / comment / post_collect / post_report）+ Redis（基础资料与
 // 计数缓存）+ Redpanda（成员侧写操作的事件）。按 composition 的桥接装配 circle → post → comment / like / collect。
 //
 // 覆盖访客、非成员、正常成员、禁言成员、已移出成员五种身份：帖子详情、评论读、写操作（评论 / 点赞 / 收藏 / 举报）、
-// 圈子详情精简视图、圈内帖子 403；以及建圈、修改 join_type 时私密圈集合缓存失效。
+// 圈子详情精简视图、圈内帖子 403；以及修改 join_type 后即时生效。
 package composition
 
 import (
@@ -54,11 +54,10 @@ func setupVisibility(t *testing.T) *visibilityEnv {
 	deps := NewDeps()
 	circleRepo := circleinfra.NewCircleRepository(db)
 	memberRepo := circleinfra.NewMemberRepository(db)
-	privateCache := circleinfra.NewPrivateCircleCache()
 	circleSvc := circleapp.NewCircleService(circleRepo, memberRepo, circleinfra.NewCircleBaseCache(),
 		circleinfra.NewCircleStatsCache(), circleinfra.NewJoinedCirclesCache(), emptyCircleSearcher{},
-		circleinfra.NewCircleEventPublisher(), privateCache)
-	vis := circleapp.NewCircleVisibility(circleRepo, memberRepo, privateCache)
+		circleinfra.NewCircleEventPublisher())
+	vis := circleapp.NewCircleVisibility(circleRepo, memberRepo)
 
 	postSvc := newPostService(deps)
 	postSvc.SetUserFacade(anyUserFacade{})
@@ -105,7 +104,7 @@ type visCircle struct {
 	postID, commentID                   uuid.UUID
 }
 
-// newVisCircle 经 CircleService.CreateCircle 建圈（走真实的私密圈集合失效路径），落成员与一篇已发布帖子，
+// newVisCircle 经 CircleService.CreateCircle 建圈，落成员与一篇已发布帖子，
 // 并由圈主发一条评论。
 func newVisCircle(t *testing.T, env *visibilityEnv, joinType int16) visCircle {
 	t.Helper()
@@ -124,6 +123,7 @@ func newVisCircle(t *testing.T, env *visibilityEnv, joinType int16) visCircle {
 		t.Fatalf("load circle id: %v", err)
 	}
 	testkit.CleanupRows(t, "domains.circle", "id", c.id)
+	testkit.CleanupKeys(t, redispkg.GetCircleInfoKey(c.id), redispkg.GetCircleStatsKey(c.id))
 	testkit.CleanupRows(t, "domains.circle_member", "circle_id", c.id)
 
 	muteEnd := time.Now().Add(time.Hour)
@@ -319,7 +319,7 @@ func TestPrivateCircle_MemberWrites(t *testing.T) {
 	}
 }
 
-// 修改 join_type 后私密圈集合缓存立即失效：公开 → 私密，非成员立刻看不到；改回公开立刻恢复。
+// 修改 join_type 后可见性立即生效，迟到的旧版基础资料不能改变权限。
 func TestPrivateCircle_JoinTypeChangeInvalidatesCache(t *testing.T) {
 	t.Parallel()
 	env := setupVisibility(t)
@@ -347,7 +347,25 @@ func TestPrivateCircle_JoinTypeChangeInvalidatesCache(t *testing.T) {
 			t.Fatalf("update join_type: %v", err)
 		}
 	}
+	// 用当前圈自己的真实基础资料模拟在途读：切换后才把旧公开资料写回。
+	baseCache := circleinfra.NewCircleBaseCache()
+	if _, err := env.circleSvc.GetCircleDetail(ctx, c.outsider, c.id); err != nil {
+		t.Fatal(err)
+	}
+	stale, err := baseCache.GetBase(ctx, c.id)
+	if err != nil || stale == nil || stale.JoinType != circledomain.CircleJoinTypeDirect {
+		t.Fatalf("读取旧资料失败：%v", err)
+	}
 	setJoinType(circledomain.CircleJoinTypePrivate)
+	if err := baseCache.SetBase(ctx, c.id, stale); err != nil {
+		t.Fatal(err)
+	}
+	for _, viewer := range []uuid.UUID{uuid.Nil, c.outsider} {
+		detail, err := env.circleSvc.GetCircleDetail(ctx, viewer, c.id)
+		if err != nil || !detail.Restricted || detail.JoinType != circledomain.CircleJoinTypePrivate || detail.Description != "" {
+			t.Fatalf("旧公开资料不应使非成员获得完整详情：%v", err)
+		}
+	}
 	if canView() {
 		t.Fatal("circle switched to private must be hidden from outsiders immediately")
 	}

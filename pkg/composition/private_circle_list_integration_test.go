@@ -1,7 +1,7 @@
 //go:build integration
 
 // private_circle_list_integration_test.go 私密圈内容隔离（#170）列表 / 检索部分的集成测试（make test-integration）：
-// 真实 PG + Redis（私密圈集合、joined ZSET）。集成栈不含 ES，ES 检索用记录入参的桩：断言 post 域把
+// 真实 PG（私密圈范围、成员身份）+ Redis（joined ZSET）。集成栈不含 ES，ES 检索用记录入参的桩：断言 post 域把
 // 「查看者不可见的私密圈」作为 must_not 传给检索层（查询体本身由 elasticsearch 包单测覆盖）；
 // PG 回源（「我的收藏」）与「TA 加入的圈子」按查看者真实过滤。
 package composition

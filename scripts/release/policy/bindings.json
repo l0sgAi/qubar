@@ -1373,5 +1373,34 @@
         "verify"
       ]
     }
+  },
+  "414": {
+    "18b0189ccd764e3f23dae1c2521f7ded282579ca8ee9c5bae3f0f361015ebb1c": {
+      "expected": "邀请处于待接受状态时没有成员记录，旧列表迟到不影响之后的可见性，受邀者接受后才可见。",
+      "cases": [
+        "invite_visibility_race",
+        "invite_visibility",
+        "circle_visibility_errors"
+      ]
+    },
+    "d4d2dbf7e64b67ed3ae4afefbb0ad76a7a37986d3ad3896f462adb25f9ae09ab": {
+      "expected": "邀请前后分别验证访客、圈主、受邀者和其他非成员，覆盖拒绝、转私密及列表过滤。",
+      "cases": [
+        "invite_visibility_race",
+        "invite_rejected",
+        "circle_join_type",
+        "circle_scope",
+        "circle_read",
+        "circle_search"
+      ]
+    },
+    "e10cf27bfa6481c7c176968dc5850a4d0d61872e56fd6c07b1df568c0fa86292": {
+      "expected": "全仓验证、迁移回放与强制真实依赖的集成测试通过，无用例跳过。",
+      "cases": [
+        "verify",
+        "migration",
+        "integration"
+      ]
+    }
   }
 }

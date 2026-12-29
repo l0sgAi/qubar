@@ -9,7 +9,6 @@ import (
 	agentapp "interestBar/pkg/domains/aiagent/application"
 	categoryinfra "interestBar/pkg/domains/category/infrastructure"
 	circleapp "interestBar/pkg/domains/circle/application"
-	circleinfra "interestBar/pkg/domains/circle/infrastructure"
 	noticeapp "interestBar/pkg/domains/notice/application"
 	userapp "interestBar/pkg/domains/user/application"
 	"interestBar/pkg/logger"
@@ -35,7 +34,7 @@ func RegisterDomainRoutes(root routing.RouterGroup) noticeapp.StreamHub {
 
 	circleSvc, circleRepo, memberRepo := newCircleService(deps)
 	circleFacade := circleapp.NewCircleFacade(circleRepo)
-	circleVisibility := circleapp.NewCircleVisibility(circleRepo, memberRepo, circleinfra.NewPrivateCircleCache())
+	circleVisibility := circleapp.NewCircleVisibility(circleRepo, memberRepo)
 
 	postSvc := newPostService(deps)
 

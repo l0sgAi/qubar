@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// postsRepo 只实现 GetCirclePosts 用到的 GetByID / ListPrivateIDs（无私密圈）。
+// postsRepo 只实现 GetCirclePosts 用到的 GetByID / GetJoinType（无私密圈）。
 type postsRepo struct {
 	domain.CircleRepository
 	circle domain.Circle
@@ -24,7 +24,9 @@ func (r *postsRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.Circle, er
 	return &c, nil
 }
 
-func (r *postsRepo) ListPrivateIDs(context.Context) ([]uuid.UUID, error) { return nil, nil }
+func (r *postsRepo) GetJoinType(context.Context, uuid.UUID) (int16, error) {
+	return r.circle.JoinType, nil
+}
 
 // fakePostsSearcher 固定返回一页 ES 帖子快照。
 type fakePostsSearcher struct {
@@ -70,7 +72,7 @@ func newCirclePostsFixture() (svc *circleServiceImpl, circleID, hit, miss uuid.U
 		{ID: hit.String(), CircleID: circleID.String(), UserID: uuid.NewString()},
 		{ID: miss.String(), CircleID: circleID.String(), UserID: uuid.NewString()},
 	}}
-	svc = NewCircleService(repo, nil, nil, nil, nil, searcher, nil, nil).(*circleServiceImpl)
+	svc = NewCircleService(repo, nil, nil, nil, nil, searcher, nil).(*circleServiceImpl)
 	return svc, circleID, hit, miss
 }
 
