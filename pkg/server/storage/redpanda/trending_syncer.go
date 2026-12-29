@@ -22,7 +22,7 @@ import (
 // ZADD 覆盖重写 Redis ZSET + 记刷新时间戳。读路径直接读 ZSET。
 //
 // 与 CircleHotSyncer 同形：{mu, ticker, stopChan, stopped} + 优雅关停 + 排干。
-// 区别：CircleHotSyncer 处理的是 circle:hot:* 增量 Δ 累加器（GETDEL 读后清零落库）；
+// 区别：CircleHotSyncer 处理的是 circle:hot:* 增量 Δ 累加器（按圈子暂存增量，核对数据库事务后清理或回补）；
 // 本 syncer 处理的是 trending:* 全量重算快照（DEL+ZADD 覆盖）。
 type TrendingRankSyncer struct {
 	mu       sync.Mutex
