@@ -88,12 +88,16 @@ func (s *fakeSession) GetTokenTimeout(token string) (int64, error) {
 
 type fakeUserStore struct{}
 
+func (*fakeUserStore) WhileActive(_ context.Context, _ string, issue func() error) error {
+	return issue()
+}
+
 func (f *fakeUserStore) GetByEmail(email string) (*domain.LoginUser, error) { return nil, nil }
 func (f *fakeUserStore) Create(input domain.CreateUserInput) (*domain.LoginUser, error) {
 	return nil, nil
 }
 func (f *fakeUserStore) FindOrCreateForOAuth(lookup domain.OAuthUserLookup) (*domain.LoginUser, error) {
-	return &domain.LoginUser{ID: "0192a0d0-0000-7000-8000-000000000001", Email: lookup.Email}, nil
+	return &domain.LoginUser{ID: "0192a0d0-0000-7000-8000-000000000001", Email: lookup.Email, Status: domain.UserStatusActive}, nil
 }
 func (f *fakeUserStore) UpdatePassword(userID, newHash string) error { return nil }
 

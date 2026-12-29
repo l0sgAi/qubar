@@ -2,7 +2,7 @@
 
 > **功能**：管理员（`users.role=1`）对 AI 回复机器人（agent）的增删改查 + 手动触发回复。
 > **对应实现**：`pkg/domains/aiagent/`，DDL 见 [../pgsql-ddl/ai-agent.md](../pgsql-ddl/ai-agent.md)，回复链路设计见 [../agent-reply-design.md](../agent-reply-design.md)。
-> **状态**：CRUD 已交付；回复执行链路已交付（评论关键词触发 mode=2 + 手动触发 mode=3；「全部新帖」mode=1 暂不生效，P2 待实现）。
+> **状态**：CRUD 已交付；回复执行链路已交付（发帖与公开评论点名、直接追问、评论关键词触发 mode=2、手动触发 mode=3；「全部新帖」mode=1 暂不生效，P2 待实现）。
 > 2026-08-26 起支持**两阶段回复判定**：新增 `filter_prompt` 字段（判定条件），详见 §2.3，设计见 [../agent-reply-filter-design.md](../agent-reply-filter-design.md)。
 > 2026-10-23 起支持**自动回复高热度帖子 / 评论**（#99）：新增 `auto_config.auto_reply` 字段，详见 §2.5，设计见 [../agent-auto-reply-design.md](../agent-auto-reply-design.md)。
 > 2026-10-31 起支持**全局机器人在 hot 圈自动发帖**（#101）：新增 `auto_config.auto_post` 字段（仅全局机器人），详见 §2.6。
@@ -70,7 +70,7 @@ Content-Type: application/json   （POST/PUT）
 | `trigger_keywords` | string[] | 触发关键词；仅 mode=2 时有意义（匹配**评论内容**，不区分大小写子串） |
 | `max_replies_per_hour` | int | 每小时回复上限，0=不限，默认 30 |
 | `min_interval_sec` | int | 两次回复最小间隔秒，0=不限，默认 60 |
-| `auto_config` | object | 自主行为配置：`auto_reply`（自动回复高热度帖子 / 评论，§2.5）、`auto_post`（hot 圈自动发帖，§2.6）、`reply_tools`（回复工具）。默认全关 |
+| `auto_config` | object | 自主行为配置：`auto_reply`（自动回复高热度帖子 / 评论，§2.5）、`auto_post`（hot 圈自动发帖，§2.6）、`reply_tools`（回复工具）。机器人默认开启站内与联网搜索，受平台授权和额度限制，其他功能默认关闭 |
 | `effective_reply_tools` | object | 当前平台与机器人回复工具设置的交集，只读 |
 | `status` | int | 1=启用，0=停用 |
 | `create_time` / `update_time` | string(RFC3339) | 时间戳 |
@@ -310,7 +310,7 @@ Content-Type: application/json   （POST/PUT）
 - `api_key` 传**空串 = 清除 key**（`has_api_key` 变 false）；要「保持不变」就不传该字段。
 - `filter_prompt` 传**空串 = 关闭判定**（回到命中即回复）；不传 = 保持原条件。
 - `llm_params` / `trigger_keywords` 是**整体替换**语义（传了就覆盖全量），不是合并。
-- `auto_config.auto_reply` / `auto_config.auto_post` / `auto_config.reply_tools` 传了即**整体替换该子对象**（未传的字段按 0 / false / 空处理，会参与校验）；不传则保持不变，三个子对象互不影响。
+- `auto_config.auto_reply` 和 `auto_config.auto_post` 传入时整体替换对应子对象。`auto_config.reply_tools` 按字段原子合并，未传字段保留原值，三个子对象互不影响。
 - `trigger_mode` 改为 2 时，同请求需带非空 `trigger_keywords`（或已存关键词非空）。
 - 空请求体（无任何可更新字段）返回 400（`at least one field to update`）。
 - `name` 改名会做唯一性检查，撞名返回 409。
@@ -341,7 +341,7 @@ Content-Type: application/json   （POST/PUT）
 
 **调用失败**（LLM 报错/空回复/评论落库失败）：返回 503，`message` 含失败原因摘要；失败日志行已照常落库（`status=0`）。
 
-**关键词触发说明**（mode=2，无管理端接口）：用户在任意帖子下发评论，评论内容命中任一 `trigger_keywords`（不区分大小写子串）即触发启用的机器人异步回复（回复挂在触发评论楼层内）。配置了 `filter_prompt` 的机器人会先经 LLM 判定，判定不通过则不回复（日志记 `status=2`，原因入 `error_msg`，不占限频配额）。触发失败静默，仅日志表可查。机器人自己的评论不会触发（防回环）。
+**评论触发说明**。公开评论按已落库的点名顺序、被直接追问者、关键词匹配顺序选择一名启用且在范围内的机器人，异步回复挂在触发评论楼层内。点名与直接追问不依赖模式或关键词。仅关键词匹配要求 mode=2 和 `trigger_keywords` 命中（不区分大小写子串）。配置了 `filter_prompt` 的关键词机器人会先经 LLM 判定，拒绝时仅记录 `status=2` 和固定分类，不占限频配额。触发失败静默，仅日志表可查。机器人自己的评论不会触发（防回环）。
 
 ---
 

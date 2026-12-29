@@ -1,7 +1,7 @@
 //go:build integration
 
 // auth_integration_test.go 请求鉴权中间件（RequireLogin / OptionalLogin / authenticate）集成测试（#131，make test-integration）：
-//   - 稳态每请求只有 GET + TTL 两条 Redis 命令，剩余有效期低于阈值才续期，续期覆盖 token / 账号映射 / 账号 session；
+//   - 稳态 sa-token 层每请求只有 GET + TTL 两条命令（账号阻断另查一次 EXISTS），剩余有效期低于阈值才续期，续期覆盖 token / 账号映射 / 账号 session；
 //   - 登出、踢下线（单终端 / 全部终端）、被顶号后立即 401，其他终端不受影响（#106 / #109 语义不变）。
 //
 // 依赖开发栈 Redis（testkit 独立测试库）。
@@ -159,7 +159,7 @@ func expireKeys(t *testing.T, ttl time.Duration, keys ...string) {
 	}
 }
 
-// TestAuthenticate_SteadyStateTwoRedisOps 稳态（未到续期阈值）每请求只有 GET token + TTL token，且不续期。
+// TestAuthenticate_SteadyStateTwoRedisOps 稳态（未到续期阈值）sa-token 层每请求只有 GET token + TTL token，且不续期。
 func TestAuthenticate_SteadyStateTwoRedisOps(t *testing.T) {
 	t.Parallel()
 	mgr, store := newCountingManager(t, true)
@@ -169,7 +169,7 @@ func TestAuthenticate_SteadyStateTwoRedisOps(t *testing.T) {
 	store.take()
 
 	for i := range 5 {
-		got, ok := authenticate(mgr, token)
+		got, ok := authenticate(t.Context(), mgr, token)
 		if !ok || got != loginID {
 			t.Fatalf("request %d: authenticate = (%q, %v), want (%q, true)", i, got, ok, loginID)
 		}
@@ -196,7 +196,7 @@ func TestAuthenticate_RenewsOnlyBelowThreshold(t *testing.T) {
 	// 刚过阈值之上：不续期。
 	expireKeys(t, threshold+30*time.Second, keys.token)
 	store.take()
-	if _, ok := authenticate(mgr, token); !ok {
+	if _, ok := authenticate(t.Context(), mgr, token); !ok {
 		t.Fatal("authenticate above threshold: want ok")
 	}
 	if ops := store.take(); len(ops) != 2 {
@@ -208,7 +208,7 @@ func TestAuthenticate_RenewsOnlyBelowThreshold(t *testing.T) {
 
 	// 跌到阈值以下（模拟距上次续期已超过 renew_interval）：续期。
 	expireKeys(t, time.Hour, keys.token, keys.account, keys.session)
-	if _, ok := authenticate(mgr, token); !ok {
+	if _, ok := authenticate(t.Context(), mgr, token); !ok {
 		t.Fatal("authenticate below threshold: want ok")
 	}
 	ops := store.take()
@@ -225,7 +225,7 @@ func TestAuthenticate_RenewsOnlyBelowThreshold(t *testing.T) {
 	}
 
 	// 续期后回到稳态。
-	if _, ok := authenticate(mgr, token); !ok {
+	if _, ok := authenticate(t.Context(), mgr, token); !ok {
 		t.Fatal("authenticate after renew: want ok")
 	}
 	if ops := store.take(); len(ops) != 2 {
@@ -241,7 +241,7 @@ func TestAuthenticate_AutoRenewDisabled(t *testing.T) {
 	token, keys := loginWith(t, mgr, loginID, "web")
 	expireKeys(t, time.Hour, keys.token)
 	store.take()
-	if _, ok := authenticate(mgr, token); !ok {
+	if _, ok := authenticate(t.Context(), mgr, token); !ok {
 		t.Fatal("authenticate: want ok")
 	}
 	if ops := store.take(); !slices.Equal(ops, []string{"GET " + keys.token}) {
@@ -263,7 +263,7 @@ func TestAuthenticate_KickedTokenNotRenewed(t *testing.T) {
 		t.Fatalf("kickout: %v", err)
 	}
 	store.take()
-	if _, ok := authenticate(mgr, token); ok {
+	if _, ok := authenticate(t.Context(), mgr, token); ok {
 		t.Fatal("kicked token: want rejected")
 	}
 	if ops := store.take(); !slices.Equal(ops, []string{"GET " + keys.token}) {

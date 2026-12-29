@@ -8,11 +8,13 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"interestBar/pkg/domains/collect/domain"
 	"interestBar/pkg/domains/collect/infrastructure"
 	redispkg "interestBar/pkg/server/storage/redis"
 	sharedomain "interestBar/pkg/shared/domain"
+	"interestBar/pkg/shared/interaction"
 	"interestBar/pkg/shared/testkit"
 
 	"github.com/google/uuid"
@@ -53,11 +55,11 @@ func TestCollectRepo_SetCollectedTransitions(t *testing.T) {
 		{false, false}, // 已取消：no-op
 		{true, true},   // 复活同一行
 	} {
-		changed, err := repo.SetCollected(ctx, user, postID, s.active)
+		version, err := repo.SetCollected(ctx, user, postID, s.active)
 		if err != nil {
 			t.Fatalf("step %d SetCollected(%v): %v", i, s.active, err)
 		}
-		if changed != s.wantChanged {
+		if changed := !version.IsZero(); changed != s.wantChanged {
 			t.Fatalf("step %d SetCollected(%v) changed = %v, want %v", i, s.active, changed, s.wantChanged)
 		}
 		if ok, err := repo.IsCollected(ctx, user, postID); err != nil || ok != s.active {
@@ -91,13 +93,13 @@ func TestCollectRepo_SetCollectedConcurrent(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			changed, err := repo.SetCollected(t.Context(), user, postID, true)
+			version, err := repo.SetCollected(t.Context(), user, postID, true)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
-			if changed {
+			if !version.IsZero() {
 				changedCount++
 			}
 		}()
@@ -204,7 +206,7 @@ func TestCollectCache_SetAndReadBack(t *testing.T) {
 	cache := infrastructure.NewPostCollectCache()
 	user, postID, other := sharedomain.NewID(), sharedomain.NewID(), sharedomain.NewID()
 	statsKey := redispkg.GetPostStatsKey(postID)
-	testkit.CleanupKeys(t, statsKey, redispkg.GetPostStatsKey(other), redispkg.GetUserPostCollectListKey(user))
+	testkit.CleanupKeys(t, statsKey, redispkg.GetPostStatsKey(other), redispkg.GetUserPostCollectListKey(user), redispkg.GetUserPostCollectPendingKey(user))
 
 	if err := redispkg.UpdatePostStatistics(postID, &redispkg.PostStatistics{CollectCount: 1, LikeCount: 9}); err != nil {
 		t.Fatalf("seed stats: %v", err)
@@ -219,7 +221,7 @@ func TestCollectCache_SetAndReadBack(t *testing.T) {
 		{false, domain.ToggleResultUncollected, 1},
 		{true, domain.ToggleResultCollected, 2},
 	} {
-		got, err := cache.Set(ctx, user, postID, s.collected)
+		got, err := cache.Set(ctx, user, postID, interaction.NewChange(false, s.collected))
 		if err != nil || got != s.want {
 			t.Fatalf("step %d Set(%v) = %d, %v; want %d", i, s.collected, got, err, s.want)
 		}
@@ -233,18 +235,65 @@ func TestCollectCache_SetAndReadBack(t *testing.T) {
 	}
 
 	// other 不在 ZSET：miss，由调用方回源 DB 后 Backfill
-	got, missed, err := cache.BatchCheck(ctx, user, []uuid.UUID{postID, other})
+	check, err := cache.BatchCheck(ctx, user, []uuid.UUID{postID, other})
 	if err != nil {
 		t.Fatalf("BatchCheck: %v", err)
 	}
-	if !got[postID] || got[other] || len(missed) != 1 || missed[0] != other {
-		t.Fatalf("BatchCheck = %v missed %v", got, missed)
+	if !check.Hits[postID] || check.Hits[other] || len(check.Missed) != 1 || check.Missed[0] != other {
+		t.Fatalf("BatchCheck = %v missed %v", check.Hits, check.Missed)
 	}
-	if err := cache.Backfill(ctx, user, []uuid.UUID{other}); err != nil {
+	if _, err := cache.Merge(ctx, user, interaction.Snapshot{Entries: []interaction.Entry{{ID: other}}}, nil); err != nil {
 		t.Fatalf("Backfill: %v", err)
 	}
-	got, missed, err = cache.BatchCheck(ctx, user, []uuid.UUID{postID, other})
-	if err != nil || !got[other] || len(missed) != 0 {
-		t.Fatalf("BatchCheck after backfill = %v missed %v err %v", got, missed, err)
+	check, err = cache.BatchCheck(ctx, user, []uuid.UUID{postID, other})
+	if err != nil || !check.Hits[other] || len(check.Missed) != 0 {
+		t.Fatalf("BatchCheck after backfill = %v missed %v err %v", check.Hits, check.Missed, err)
+	}
+}
+
+// 行版本必须随迁移严格递增。强制上一版本晚于数据库时钟，模拟时钟回退。
+func TestCollectRepo_RejectsStaleVersion(t *testing.T) {
+	t.Parallel()
+	db, ctx := testkit.PG(t), t.Context()
+	user, id := sharedomain.NewID(), sharedomain.NewID()
+	testkit.CleanupRows(t, "domains.post_collect", "user_id", user)
+	testkit.CleanupKeys(t, redispkg.GetUserPostCollectListKey(user), redispkg.GetUserPostCollectPendingKey(user), redispkg.GetPostStatsKey(id))
+	repo, cache := infrastructure.NewPostCollectRepository(db), infrastructure.NewPostCollectCache()
+	first, err := repo.SetCollected(ctx, user, id, true)
+	if err != nil || first.IsZero() {
+		t.Fatalf("collect: %v, %v", first, err)
+	}
+	if err := db.Exec("UPDATE domains.post_collect SET update_time = update_time + INTERVAL '1 hour' WHERE user_id = ?", user).Error; err != nil {
+		t.Fatal(err)
+	}
+	second, err := repo.SetCollected(ctx, user, id, false)
+	if err != nil || !second.After(first.Add(time.Hour)) {
+		t.Fatalf("uncollect: %v -> %v, %v", first, second, err)
+	}
+	third, err := repo.SetCollected(ctx, user, id, true)
+	if err != nil || !third.After(second) {
+		t.Fatalf("collect: %v -> %v, %v", second, third, err)
+	}
+	if version, err := repo.RollbackCollected(ctx, user, id, first); err != nil || !version.IsZero() {
+		t.Fatalf("stale rollback: %v, %v", version, err)
+	}
+	// 后到的取消及第一次收藏不得影响当前结果和计数。
+	for _, change := range []interaction.Change{{Want: true, RowVersion: third}, {Previous: true, RowVersion: second}, {Want: true, RowVersion: first}} {
+		if _, err := cache.Set(ctx, user, id, change); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check, err := cache.BatchCheck(ctx, user, []uuid.UUID{id})
+	if err != nil || !check.Hits[id] {
+		t.Fatalf("stale write: %+v, %v", check, err)
+	}
+	if n, err := redispkg.Client.HGet(ctx, redispkg.GetPostStatsKey(id), "collect_count").Int(); err != nil || n != 1 {
+		t.Fatalf("collect count=%d, %v", n, err)
+	}
+	if version, err := repo.RollbackCollected(ctx, user, id, third); err != nil || !version.After(third) {
+		t.Fatalf("rollback: %v, %v", version, err)
+	}
+	if ok, err := repo.IsCollected(ctx, user, id); err != nil || ok {
+		t.Fatalf("rollback active=%v, %v", ok, err)
 	}
 }

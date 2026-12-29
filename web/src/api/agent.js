@@ -76,7 +76,8 @@ export function getAgentDetail(id) {
  * - api_key 传空串 = 清除 key；要「保持不变」就不传该字段
  * - filter_prompt 传空串 = 关闭判定（回到命中即回复）；不传 = 保持原条件
  * - llm_params / trigger_keywords 是整体替换语义（传了就覆盖全量），不是合并
- * - auto_config.auto_reply / auto_post / reply_tools 传了即整体替换该子对象（未传字段按 0 / false 处理），不传保持不变
+ * - auto_config.reply_tools 按字段合并，未配置的站内和联网搜索默认开启，显式 false 和零额度保留
+ * - auto_config.auto_reply / auto_post 传了即整体替换该子对象（未传字段按 0 / false 处理），不传保持不变
  * - trigger_mode 改为 2 时需同请求带非空 trigger_keywords（或已存关键词非空）
  * - 空请求体（无任何可更新字段）返回 400
  * @param {string} id - 机器人 ID(UUIDv7)

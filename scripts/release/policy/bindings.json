@@ -1,4 +1,33 @@
 {
+  "254": {
+    "97d245473ad8f4026e6bff31ec3de1b39a57a77da4f38b2ecdaa9841415782cc": {
+      "expected": "受控入口处理禁用和删除，用户缓存和终端会话失效，不能用旧状态登录或收发私信。",
+      "cases": [
+        "account_invalidate",
+        "account_retry",
+        "account_oauth",
+        "account_cache",
+        "account_target",
+        "account_sessions",
+        "account_refill",
+        "account_issue"
+      ]
+    },
+    "3ae7a0eae2c8a566e631c58edbca51daaf68f811d8466059c63b0798c075c2c3": {
+      "expected": "运维手册记录同一入口及部分失败后的补偿步骤，重试不恢复权限。",
+      "cases": [
+        "account_retry",
+        "account_invalidate"
+      ]
+    },
+    "4f3455473302ab49b5e349e47a23260efac4ce3375282c40c10f38bea4a01585": {
+      "expected": "全仓格式、静态检查、单测和数据库空库回放通过。",
+      "cases": [
+        "verify",
+        "integration"
+      ]
+    }
+  },
   "327": {
     "384e50d65f57d5b6afaea1b9120e00de861ef773fcdaaad593e330cac6316add": {
       "expected": "服务端只在指定的绝对时间窗、圈子 UUID、已认证测试账号 UUID 和原压测脚本的固定文案模板全部匹配时，让新帖直接发布。批次未配置、配置有误、时窗外及不匹配的请求走既有审核流程。",
@@ -28,6 +57,75 @@
         "window",
         "history",
         "verify"
+      ]
+    }
+  },
+  "276": {
+    "934c04e4a5fdba0e4ddd044a29e994db214d64183ed2da82a478219278471cb0": {
+      "expected": "会话锁后查重或唯一索引竞争命中时回滚会话写入，重放无持久化副作用。",
+      "cases": [
+        "dm_replay_429",
+        "dm_race",
+        "dm_savepoint",
+        "dm_retry"
+      ]
+    },
+    "c10a2121fa8aaced855fd19aa6f665a1d82db238240314215c5addfbda9481f1": {
+      "expected": "仅首条消息占用当天新会话名额。旧空会话、并发和事务失败按实际结果结算。",
+      "cases": [
+        "dm_first_message",
+        "dm_race",
+        "dm_refund",
+        "dm_rate_settle"
+      ]
+    },
+    "c327b98190706e047f8489fa72968c11c32a861f709d62fc8e3eb3de01bfd23d": {
+      "expected": "正常重试得到原消息，跨接收方同键不留空行，满额后新键被拒绝并返回 429。",
+      "cases": [
+        "dm_replay_429",
+        "dm_retry",
+        "message"
+      ]
+    },
+    "50998c8e14cbd936d835eec4eb886c48cc6a88ade286210a31c6766bf5eaea1d": {
+      "expected": "私信设计与接口契约中的重放、名额预占退还和首条消息判定与回归用例一致。",
+      "cases": [
+        "dm_replay_429",
+        "dm_first_message",
+        "dm_rate_settle"
+      ]
+    },
+    "510e6307eb6ceeda2d2214dc642843c7015c7c3cbb33176311a04a10aa0931d5": {
+      "expected": "全仓验证、迁移和真实依赖集成运行成功且无测试跳过。",
+      "cases": [
+        "verify",
+        "migration",
+        "integration"
+      ]
+    }
+  },
+  "284": {
+    "ddd6d9eacbc8508b2f02dd7511cac04d25fe347a84f4797dcbfb45a27c7f80d0": {
+      "expected": "复现先回种后发布的顺序，计数、去重和事件一致，覆盖失败补偿和并发回种。",
+      "cases": [
+        "share_race",
+        "share_late",
+        "share_distinct",
+        "share_parallel_users",
+        "share_canceled",
+        "share_cache",
+        "share_parallel",
+        "share",
+        "rollback"
+      ]
+    },
+    "83b183e232775b302e78cacb1e0b8a892b8f12e7b5e4b44313aa5f66cea28fe0": {
+      "expected": "本地并发分享重复千次及全仓验证通过，发布时复核对应回归和真实栈。",
+      "cases": [
+        "share_parallel",
+        "share_race",
+        "verify",
+        "integration"
       ]
     }
   },
@@ -98,6 +196,80 @@
     },
     "b41c3f53042bee1fcbc8d7e07a1ba0b0bf3c66004f4962e0e9c906c2d6a03d0e": {
       "expected": "make verify 通过，在开发栈运行 make dev-up 和 make test-integration，无 SKIP。",
+      "cases": [
+        "verify",
+        "integration"
+      ]
+    }
+  },
+  "337": {
+    "5440533337bd898107897d2c5411b8b991659bf125bbd92da752035a5fa0ab3f": {
+      "expected": "帖子赞、评论赞和收藏在取消后不会因旧查询或装载变回有效状态。",
+      "cases": [
+        "pending_post_like",
+        "pending_comment_like",
+        "pending_collect",
+        "pending_race"
+      ]
+    },
+    "9de00f175f1b9f12252528601e7e96bcef93763ef51946a30e3082e9cdd289f8": {
+      "expected": "待落库的新增操作不会被全量或逐批读取旧值覆盖。",
+      "cases": [
+        "pending_post_like",
+        "pending_comment_like",
+        "pending_collect",
+        "pending_race"
+      ]
+    },
+    "74424a8b47c52a722209b545a2b77c3f9bda08717fc2f44567ae205be89d6f53": {
+      "expected": "待落库覆盖期限从刷写配置派生，覆盖 10 秒及 60 秒窗口。",
+      "cases": [
+        "pending_ttl",
+        "pending_expiry"
+      ]
+    },
+    "5d307da94f6151573512a9f90383d55e4482bde1def6dd614f5fdda3c5b94de5": {
+      "expected": "全量、逐批及单条读取回归通过，互动写入和消费链路可用。",
+      "cases": [
+        "pending_post_like",
+        "pending_comment_like",
+        "pending_collect",
+        "pending_rollback",
+        "pending_capacity",
+        "collect_version",
+        "collect_repair",
+        "collect_rollback",
+        "like"
+      ]
+    },
+    "7288320fcd3b0f8eb8f5c69f1088163410d190cff1c8021a7984cacf50fdad3a": {
+      "expected": "全仓验证及真实栈集成通过且无用例跳过。",
+      "cases": [
+        "verify",
+        "integration"
+      ]
+    }
+  },
+  "342": {
+    "34346de1fa0deefbd787b2746b1d0bb211bc0f3451e0bff4207bced24a687217": {
+      "expected": "失败后保留已领取增量，回补不覆盖并发写入，提交结果不明时按事务状态恢复。",
+      "cases": [
+        "circle_hot_failure",
+        "circle_hot_recovery",
+        "circle_hot_concurrent",
+        "circle_hot_claim_timeout"
+      ]
+    },
+    "b10251b24fdeb5dd804f6510e01b4de873505fb5898ca15fbe1e98bc7a0da0aa": {
+      "expected": "真实 PostgreSQL 和 Redis 验证领取后清零、扫描中断、非负下限、软删除和失败后增量保留。",
+      "cases": [
+        "circle_hot_scan",
+        "circle_hot_failure",
+        "circle_hot_bounds"
+      ]
+    },
+    "3af3387d201d3983e0ccb5b40b6d102b6bf327abb08bb3797e9396f71b18c685": {
+      "expected": "全仓验证及真实栈集成成功，未跳过用例。",
       "cases": [
         "verify",
         "integration"
@@ -629,6 +801,27 @@
       ]
     }
   },
+  "376": {
+    "224865a49cf2d5f595597b73386de00aa4307e06147d7f58f0ee238412be3202": {
+      "expected": "核对自动运行启动失败的原因及事件模拟，普通、高风险及同步后的 PR 分别按最新提交判定。",
+      "cases": [
+        "agent"
+      ]
+    },
+    "1f3ca1c4f956e2d0f2c1e1dcb7bf48439d8cfb773861e859e50db3dbf95d77db": {
+      "expected": "高风险或暂停状态不自动合并，未授权、过期或不匹配的审批不得放行。",
+      "cases": [
+        "agent"
+      ]
+    },
+    "f106c4c6791cb8986a5f6f73fe6afaaeb4ef8159c90ebfe11307bb5f81583991": {
+      "expected": "事件回归及全仓验证通过，明确默认分支生效条件和发布后核对步骤。",
+      "cases": [
+        "agent",
+        "verify"
+      ]
+    }
+  },
   "383": {
     "c464ff3378e4edbd9289be42391b527eb33b9444c916913644a566ea9d5b5e67": {
       "expected": "只读、开发和全流程的授权边界独立",
@@ -1059,6 +1252,155 @@
         "restore",
         "cleanup",
         "workflow"
+      ]
+    }
+  },
+  "404": {
+    "9a0a83ad362060dc9e09db1571198936c89830f522f8048c8ea0a29c5b076906": {
+      "expected": "全局和圈内未配置项默认开启站内和联网，保留显式限制并展示平台约束。",
+      "cases": [
+        "reply_defaults",
+        "reply_concurrent_config",
+        "ai_roundtrip",
+        "ai_caps",
+        "ai_roles",
+        "web_check"
+      ]
+    },
+    "cda8c67b87f1753a1359758710b59e8ff621dc681032a80e8fc9ddb184b68dc0": {
+      "expected": "五类用户入口按权限使用工具，重叠触发只处理一次，限频与防循环保持有效。",
+      "cases": [
+        "reply_intent",
+        "ai_entry",
+        "reply_comment_priority",
+        "reply_claim",
+        "ai_revoke"
+      ]
+    },
+    "a762f56bc4f5702be53bb268f0f164717129b6769c56719b6826dc5dabf9d78c": {
+      "expected": "以当前问题和必要的可见上文处理指代，不让无关标题限制查询，缺信息时澄清。",
+      "cases": [
+        "reply_intent",
+        "reply_public_query"
+      ]
+    },
+    "34f110d4a6364feee539ec9620cf6b93056102ae41831ca618a110bb9ef89fb0": {
+      "expected": "按用户指令选择不查、站内、联网、组合或授权详情。禁止搜索不扣费，联网核实实际调用。",
+      "cases": [
+        "reply_intent",
+        "reply_intent_limits",
+        "ai_session",
+        "ai_quota"
+      ]
+    },
+    "4a9dcbb47693d5bdb92f755a0c8b151a46a594d5c20020516129f22ffdf7a7ea": {
+      "expected": "引用仅来自本轮核验材料，标注时效和来源，不足或失败明确告知。",
+      "cases": [
+        "reply_intent",
+        "ai_cite",
+        "ai_cite_empty",
+        "ai_cite_reject"
+      ]
+    },
+    "ef38629cd444490af3d2b5be1e6b80d6f023328d3ec2abd420e236751f010ee5": {
+      "expected": "只读许可范围内公开内容，外发词最小化，撤权后不发布，不重复扣费。",
+      "cases": [
+        "reply_public_query",
+        "reply_intent",
+        "ai_revoke",
+        "ai_quota",
+        "ai_once"
+      ]
+    },
+    "8d8e66a18a1cb756d4924eef39e15b5e7a2beb0afa7d63fba5c50ee6d19bb7e4": {
+      "expected": "可控模型和搜索替身联通真实依赖，覆盖异常、权限、脱敏诊断、契约与管理端。",
+      "cases": [
+        "reply_intent",
+        "ai_logs",
+        "ai_fallback",
+        "reply_docs",
+        "web_check",
+        "verify",
+        "integration"
+      ]
+    }
+  },
+  "345": {
+    "3594ab3466ebd32c9e8c74ad115f0317bf6b45c1e54bc59636b8b502f7eb9228": {
+      "expected": "Markdown 依赖升级到首个修复版本或更新版本，模块和元数据均有校验和。",
+      "cases": [
+        "markdown_module"
+      ]
+    },
+    "24d83fe9b3f74d7dd4939becd867012a93f2371ce4fd81c419308b65577b3daf": {
+      "expected": "专项扫描不再报告 GO-2026-6803。扫描结果见本次 PR，候选离线复核模块修复版本。",
+      "cases": [
+        "markdown_module",
+        "markdown_article"
+      ]
+    },
+    "b5e83add0868c6c55b3e08b7296139d6440b808ff5e0728cf7e153d9d8372f69": {
+      "expected": "摘要与正文渲染、中文截断保持兼容，全仓验证通过。",
+      "cases": [
+        "markdown_article",
+        "markdown_summary",
+        "verify"
+      ]
+    }
+  },
+  "344": {
+    "e6bfc7703bfa3f3544d25b688589cb41358b53d700e76eec84c45d0f9ab6496d": {
+      "expected": "Go 指令与锁定摘要的构建镜像一致，达到 1.26.12。现有 CI 读取同一模块文件。",
+      "cases": [
+        "go_toolchain"
+      ]
+    },
+    "66156d6d2b56d94272c4c586198036f6932754e9a9c2b63ded9c5fd1d0a58883": {
+      "expected": "x/net 版本至少为 v0.64.0，不引入替换。",
+      "cases": [
+        "go_toolchain"
+      ]
+    },
+    "eaaf4281743ff8884e8e6b7b3ec21cb6b52b36d702f25dff3e93e113c55a5633": {
+      "expected": "专项扫描不再报告本次五项公告。扫描结果见本次 PR，离线验收复核版本。",
+      "cases": [
+        "go_toolchain"
+      ]
+    },
+    "4f3455473302ab49b5e349e47a23260efac4ce3375282c40c10f38bea4a01585": {
+      "expected": "全仓验证及迁移回放成功。",
+      "cases": [
+        "verify"
+      ]
+    }
+  },
+  "414": {
+    "18b0189ccd764e3f23dae1c2521f7ded282579ca8ee9c5bae3f0f361015ebb1c": {
+      "expected": "邀请处于待接受状态时没有成员记录，旧列表迟到不影响之后的可见性，受邀者接受后才可见。",
+      "cases": [
+        "invite_visibility_race",
+        "invite_visibility",
+        "circle_visibility_errors"
+      ]
+    },
+    "d4d2dbf7e64b67ed3ae4afefbb0ad76a7a37986d3ad3896f462adb25f9ae09ab": {
+      "expected": "邀请前后分别验证访客、圈主、受邀者和其他非成员，覆盖拒绝、转私密及列表过滤。",
+      "cases": [
+        "invite_visibility_race",
+        "invite_rejected",
+        "circle_join_type",
+        "circle_scope",
+        "circle_soft_deleted_posts",
+        "circle_read",
+        "circle_search"
+      ]
+    },
+    "e10cf27bfa6481c7c176968dc5850a4d0d61872e56fd6c07b1df568c0fa86292": {
+      "expected": "全仓验证、迁移回放与强制真实依赖的集成测试通过，无用例跳过。",
+      "cases": [
+        "verify",
+        "migration",
+        "integration"
       ]
     }
   }

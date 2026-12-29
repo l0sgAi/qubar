@@ -7,8 +7,11 @@ import (
 	"encoding/json"
 	"time"
 
+	"interestBar/pkg/server/storage/db/pgsql"
+
 	"github.com/google/uuid"
 	"github.com/segmentio/kafka-go"
+	"gorm.io/gorm"
 )
 
 // 供外部测试包 redpanda_test 的集成测试调用（testkit 依赖本包，包内测试无法导入 testkit）。
@@ -66,7 +69,9 @@ func UpdateCircleHotForTest(ids []uuid.UUID, delta int64) error {
 	for _, id := range ids {
 		deltas[id] += delta
 	}
-	return (&CircleHotSyncer{}).batchUpdateCircleHot(deltas)
+	return pgsql.DB.Transaction(func(tx *gorm.DB) error {
+		return (&CircleHotSyncer{}).batchUpdateCircleHot(tx, deltas)
+	})
 }
 
 // UpsertNotificationForTest 通知消费者落库：写一行通知（id 由调用方给定，模拟 Go 侧 NewID）。
@@ -121,4 +126,26 @@ func NewBoundedPostStatsForTest(committer messageCommitter, k int) *PostStatsCon
 	c := newBatchConsumer(spec, committer, time.Hour)
 	c.ticker.Stop()
 	return &PostStatsConsumerForTest{c: c}
+}
+
+// FlushCircleHotForTest 只传入测试自己的键，不扫描共享 Redis。afterUpdate 在 SQL 执行后、提交前触发。
+func FlushCircleHotForTest(keys []string, failScan bool, afterUpdate func(*gorm.DB) error) error {
+	s := &CircleHotSyncer{}
+	return s.flushScanned(func(cursor uint64) ([]string, uint64, error) {
+		if cursor != 0 {
+			return nil, 0, context.Canceled
+		}
+		if failScan {
+			return keys, 1, nil
+		}
+		return keys, 0, nil
+	}, func(tx *gorm.DB, deltas map[uuid.UUID]int64) error {
+		if err := s.batchUpdateCircleHot(tx, deltas); err != nil {
+			return err
+		}
+		if afterUpdate != nil {
+			return afterUpdate(tx)
+		}
+		return nil
+	})
 }

@@ -414,7 +414,7 @@ type circleServiceImpl struct {
 	userFacade   UserFacade                   // 可为 nil（GetCirclePosts 用）
 	postFetcher  PostMediaFetcher             // 可为 nil（GetCirclePosts 用）
 	agentCounter CircleAgentCounter           // 可为 nil（ListManagedCircles agent_count 降级 0）
-	visibility   *circleVisibility            // 私密圈可见性（详情精简 / 圈内帖子 403 / 私密圈集合失效）
+	visibility   CircleVisibility             // 私密圈内容可见性
 	inviteLinks  domain.InviteLinkRepository  // 可为 nil（未注入时邀请接口返回错误）
 	inviteEmails domain.InviteEmailRepository // 可为 nil（同上）
 	userEmails   UserEmailReader              // 可为 nil（email 邀请的被邀请人接口返回错误）
@@ -432,7 +432,6 @@ func NewCircleService(
 	joinedCache domain.JoinedCirclesCache,
 	searcher CircleSearcher,
 	publisher domain.CircleEventPublisher,
-	privateCache domain.PrivateCircleCache,
 ) CircleService {
 	return &circleServiceImpl{
 		repo:        repo,
@@ -442,7 +441,7 @@ func NewCircleService(
 		joinedCache: joinedCache,
 		searcher:    searcher,
 		publisher:   publisher,
-		visibility:  newCircleVisibility(repo, memberRepo, privateCache),
+		visibility:  NewCircleVisibility(repo, memberRepo),
 	}
 }
 
@@ -551,21 +550,20 @@ func (s *circleServiceImpl) CreateCircle(ctx context.Context, userID uuid.UUID, 
 
 	// repo.Create 在事务内把创建者设为圈主成员（status=normal），增量写 ZSET。
 	s.tryAddJoined(ctx, userID, circle.ID, time.Now().UnixMilli())
-	if circle.JoinType == domain.CircleJoinTypePrivate {
-		s.visibility.invalidatePrivateIDs(ctx)
-	}
 	return nil
 }
 
 // GetCircleDetail 获取圈子详情（缓存优先 + 统计 + 成员信息）。
 func (s *circleServiceImpl) GetCircleDetail(ctx context.Context, userID, circleID uuid.UUID) (*CircleDetailVO, error) {
 	// 1. 基础信息缓存优先
+	var joinType int16
 	base, _ := s.baseCache.GetBase(ctx, circleID)
 	if base == nil {
 		circle, err := s.repo.GetByID(ctx, circleID)
 		if err != nil {
 			return nil, err
 		}
+		joinType = circle.JoinType
 		base = &domain.CircleBaseInfo{
 			ID: circle.ID, Name: circle.Name, Slug: circle.Slug,
 			AvatarURL: circle.AvatarURL, CoverURL: circle.CoverURL,
@@ -577,6 +575,16 @@ func (s *circleServiceImpl) GetCircleDetail(ctx context.Context, userID, circleI
 		if err := s.baseCache.SetBase(ctx, circleID, base); err != nil {
 			logger.Log.Error("Failed to cache circle base info: " + err.Error())
 		}
+	} else {
+		// 基础资料也可能迟到回填。缓存中的公开标记不能用于决定是否返回完整详情。
+		current, deleted, err := s.repo.GetVisibilityState(ctx, circleID)
+		if err != nil {
+			return nil, err
+		}
+		if deleted {
+			return nil, domain.ErrCircleNotFound
+		}
+		joinType = current
 	}
 
 	// 2. 统计信息（缓存 + DB 恢复）
@@ -589,7 +597,7 @@ func (s *circleServiceImpl) GetCircleDetail(ctx context.Context, userID, circleI
 		Description: base.Description, Rule: base.Rule,
 		CreatorID: base.CreatorID, CategoryID: base.CategoryID,
 		Hot: hot, MemberCount: memberCount, PostCount: postCount,
-		JoinType: base.JoinType, Status: base.Status, Deleted: base.Deleted,
+		JoinType: joinType, Status: base.Status, Deleted: base.Deleted,
 		CreateTime: base.CreateTime, UpdateTime: base.UpdateTime,
 		IsJoined: false,
 	}
@@ -599,10 +607,10 @@ func (s *circleServiceImpl) GetCircleDetail(ctx context.Context, userID, circleI
 		return nil, err
 	}
 	// 私密圈对非成员（访客 / 申请中 / 已退出 / 被移出）只给精简视图。
-	if base.JoinType == domain.CircleJoinTypePrivate && (member == nil || !domain.IsJoinedStatus(member.Status)) {
+	if joinType == domain.CircleJoinTypePrivate && (member == nil || !domain.IsJoinedStatus(member.Status)) {
 		return &CircleDetailVO{
 			ID: base.ID, Name: base.Name, AvatarURL: base.AvatarURL,
-			JoinType: base.JoinType, MemberCount: memberCount, Restricted: true,
+			JoinType: joinType, MemberCount: memberCount, Restricted: true,
 		}, nil
 	}
 	if member != nil {
@@ -699,7 +707,7 @@ func (s *circleServiceImpl) SearchCircles(ctx context.Context, keyword string, s
 // 3. 跳过已删除（GetByIDs 已过滤 deleted=0）与非正常状态圈子。
 // 私密圈在聚合阶段排除（与 /circle/list、/circle/random 一致，不在公开榜单暴露私圈）。
 func (s *circleServiceImpl) ListActiveCircles(ctx context.Context, size, offset int) (*ActiveCircleResult, error) {
-	privateIDs, err := s.visibility.privateIDs(ctx)
+	privateIDs, err := s.repo.ListPrivateIDs(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -730,8 +738,8 @@ func (s *circleServiceImpl) ListActiveCircles(ctx context.Context, size, offset 
 		if !ok {
 			continue // 已删除（GetByIDs 已过滤 deleted=0）
 		}
-		if c.Status != domain.CircleStatusNormal {
-			continue // 非正常状态圈子不上活跃榜
+		if c.Status != domain.CircleStatusNormal || c.JoinType == domain.CircleJoinTypePrivate {
+			continue // 聚合期间也可能转为私密，按当前圈子资料再次过滤
 		}
 		categoryID := ""
 		if c.CategoryID != nil {

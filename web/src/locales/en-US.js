@@ -902,14 +902,14 @@ export default {
     statusUpdateFailed: 'Failed to update status',
     replyTools: {
       section: 'Reply tools',
-      intro: 'Tools are optional and only apply to post mentions in public circles and manual replies. Replies may omit citations when sources are insufficient.',
+      intro: 'In public circles, bots can use tools for post and comment mentions, direct follow-ups, matching comments and manual replies. Replies may omit citations when sources are insufficient.',
       loading: 'Checking platform settings…',
       forbidden: 'Only platform administrators can configure reply tools.',
       ownerOnly: 'Only the circle owner can configure reply tools. You can still edit other operational settings.',
       unavailable: 'Platform settings are unavailable. Reply tools are read-only. Reopen this form to try again.',
       platformOff: 'The platform has disabled reply tools. Saved settings are currently inactive.',
-      disabled: 'Disabled by platform',
-      noService: 'Web search service not configured',
+      disabled: 'Disabled or unauthorized by platform',
+      noService: 'Web search provider or credentials missing or invalid',
       savedOff: 'Saved as on, currently unavailable',
       site_search: 'Site search',
       site_searchHint: 'Search public posts visible to guests.',
@@ -924,10 +924,11 @@ export default {
       max_calls: 'Tool calls per reply',
       web_daily_quota: 'Daily web searches',
       limit: 'Platform limit {max}',
-      limitsHint: 'Set results or calls to 0 to use the platform limit. Web search requires a positive daily quota and shares the platform budget.',
+      limitsHint: 'Set results or calls to 0 to use the platform limit. Web search defaults to up to 3 calls per day and shares the platform budget. Set the daily quota to 0 to block web searches.',
       invalidScope: 'Select a valid site search scope.',
       invalidLimit: '{label} must be a whole number from {min} to {max}.',
-      noQuota: 'The platform daily quota is 0. Turn off web search.'
+      noQuota: 'The platform or per-bot limit is 0',
+      agentZero: 'This bot cannot search the web because its daily quota is 0'
     },
     autoPost: {
       section: 'Automatic posting',

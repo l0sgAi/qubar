@@ -178,8 +178,7 @@ func (r *agentRepoPG) CreateInCircle(ctx context.Context, agent *domain.AiAgent,
 	})
 }
 
-// UpdateFields 部分更新。auto_config 补丁（domain.AutoConfigPatch）翻译为 jsonb 顶层合并
-// `auto_config || ?::jsonb`：单条 UPDATE 原子执行，只覆盖补丁里的 key（不同子对象并发写互不覆盖）。
+// UpdateFields 单条 UPDATE 内合并。工具逐字段更新，避免并发改站内范围时覆盖显式禁用或零额度。
 func (r *agentRepoPG) UpdateFields(ctx context.Context, agentID uuid.UUID, fields map[string]interface{}) error {
 	if patch, ok := fields["auto_config"].(domain.AutoConfigPatch); ok {
 		raw, err := json.Marshal(patch)
@@ -191,6 +190,10 @@ func (r *agentRepoPG) UpdateFields(ctx context.Context, agentID uuid.UUID, field
 			cp[k] = v
 		}
 		cp["auto_config"] = gorm.Expr("auto_config || ?::jsonb", string(raw))
+		if tools, ok := patch[domain.AutoConfigKeyReplyTools]; ok {
+			cp["auto_config"] = gorm.Expr(`jsonb_set(auto_config || ?::jsonb, '{reply_tools}',
+                COALESCE(auto_config -> 'reply_tools', '{}'::jsonb) || ?::jsonb)`, string(raw), string(tools))
+		}
 		fields = cp
 	}
 	return r.db.WithContext(ctx).Model(&domain.AiAgent{}).

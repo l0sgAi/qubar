@@ -11,10 +11,13 @@
 package composition
 
 import (
+	"context"
+	"errors"
 	"strings"
 
 	authdomain "interestBar/pkg/domains/auth/domain"
 	userdomain "interestBar/pkg/domains/user/domain"
+	userinfra "interestBar/pkg/domains/user/infrastructure"
 	sharedomain "interestBar/pkg/shared/domain"
 
 	"github.com/google/uuid"
@@ -32,6 +35,28 @@ type userSessionStoreBridge struct {
 // NewUserSessionStore 构造一个桥接到 user 领域的 UserSessionStore。
 func NewUserSessionStore(db *gorm.DB) authdomain.UserSessionStore {
 	return &userSessionStoreBridge{db: db}
+}
+
+// WhileActive 在签发临界区内再查阻断标记，覆盖处置时数据库提交结果不明的情况。
+func (b *userSessionStoreBridge) WhileActive(ctx context.Context, loginID string, issue func() error) error {
+	id, err := uuid.Parse(loginID)
+	if err != nil {
+		return err
+	}
+	err = userinfra.NewAccountRepository(b.db).WhileActive(ctx, id, func() error {
+		blocked, err := userinfra.NewUserCache().IsBlocked(ctx, id)
+		if err != nil {
+			return err
+		}
+		if blocked {
+			return authdomain.ErrAccountDisabled
+		}
+		return issue()
+	})
+	if errors.Is(err, userdomain.ErrAccountBlocked) {
+		return authdomain.ErrAccountDisabled
+	}
+	return err
 }
 
 // GetByEmail 按邮箱查询用户，转换为 LoginUser。
@@ -72,19 +97,14 @@ func (b *userSessionStoreBridge) Create(input authdomain.CreateUserInput) (*auth
 
 // FindOrCreateForOAuth 按 provider ID 或 email 查找用户；不存在则创建；
 // 若按 email 匹配但缺 provider ID 则补写。
-//
-// 与旧 controller/oauth.go 的 Callback 逻辑完全一致。
 func (b *userSessionStoreBridge) FindOrCreateForOAuth(lookup authdomain.OAuthUserLookup) (*authdomain.LoginUser, error) {
-	var u userdomain.SysUser
-	result := b.db.Where(
-		"("+lookup.LookupField+" = ? OR email = ?) AND deleted = ?",
-		lookup.ProviderID, lookup.Email, 0,
-	).First(&u)
-
-	if result.Error != nil {
-		if result.Error != gorm.ErrRecordNotFound {
-			return nil, result.Error
-		}
+	repo := userinfra.NewUserRepository(b.db)
+	ctx := context.Background()
+	u, err := repo.GetByProviderIDOrEmail(ctx, lookup.LookupField, lookup.ProviderID, lookup.Email)
+	if err != nil {
+		return nil, err
+	}
+	if u == nil {
 		// 不存在 → 创建
 		username := lookup.Name
 		if username == "" {
@@ -107,16 +127,19 @@ func (b *userSessionStoreBridge) FindOrCreateForOAuth(lookup authdomain.OAuthUse
 		return b.toLoginUser(&newUser), nil
 	}
 
-	// 已存在 → 若按 email 匹配但 provider ID 缺失，则补写
-	if getProviderID(&u, lookup.Provider) == "" {
-		applyProviderID(&u, lookup.Provider, lookup.ProviderID)
-		if err := b.db.Save(&u).Error; err != nil {
-			// 补写失败：返回错误中止本次登录。
-			// 宁可本次登录失败，也不能让 provider ID 缺失导致下次按 email 再次命中并重复创建用户。
+	if u.Status != userdomain.UserStatusActive || u.Deleted != userdomain.UserNotDeleted {
+		return nil, authdomain.ErrAccountDisabled
+	}
+	if getProviderID(u, lookup.Provider) == "" {
+		if err := repo.BindProviderID(ctx, u.ID, lookup.LookupField, lookup.ProviderID); err != nil {
+			if errors.Is(err, userdomain.ErrAccountBlocked) {
+				return nil, authdomain.ErrAccountDisabled
+			}
 			return nil, err
 		}
+		applyProviderID(u, lookup.Provider, lookup.ProviderID)
 	}
-	return b.toLoginUser(&u), nil
+	return b.toLoginUser(u), nil
 }
 
 // UpdatePassword 更新指定用户的密码哈希（仅更新 pwd 字段）。

@@ -444,7 +444,7 @@ import { useI18n } from 'vue-i18n'
 import { createAgent, updateAgent, getReplyToolCapabilities } from '@/api/agent'
 import { createCircleAgent, updateCircleAgent, getCircleReplyToolCapabilities } from '@/api/circle'
 import AgentReplyTools from './AgentReplyTools.vue'
-import { validCapabilities, normalizeReplyTools, replyToolsError } from '@/utils/agentReplyTools'
+import { validCapabilities, normalizeReplyTools, replyToolsChanges, replyToolsError } from '@/utils/agentReplyTools'
 import ImageCropperModal from '@/components/common/ImageCropperModal.vue'
 import { autoPostError, normalizeAutoPost } from '@/utils/agentAutoPost'
 import { useBreakpoint } from '@/composables/useBreakpoint'
@@ -607,11 +607,10 @@ const toolAccess = computed(() => {
 })
 
 // 仅修改工具时校验当前上限。平台收紧额度后仍允许单独修改其他字段。
-const toolsChanged = computed(() => toolAccess.value === 'editable' &&
-  JSON.stringify(formData.value.reply_tools) !== JSON.stringify(normalizeReplyTools(props.agent?.auto_config?.reply_tools)))
-const toolError = computed(() => toolsChanged.value
-  ? replyToolsError(formData.value.reply_tools, capabilities.value, isCircle.value)
-  : null)
+const toolChanges = computed(() => toolAccess.value === 'editable'
+  ? replyToolsChanges(formData.value.reply_tools, props.agent?.auto_config?.reply_tools, capabilities.value)
+  : {})
+const toolError = computed(() => replyToolsError(toolChanges.value, capabilities.value, isCircle.value))
 
 const toolErrorMessage = computed(() => {
   const error = toolError.value
@@ -657,8 +656,10 @@ watch(
         ? await getCircleReplyToolCapabilities(props.circleId)
         : await getReplyToolCapabilities()
       if (!current) return
-      if (validCapabilities(res.data)) capabilities.value = res.data
-      else capabilityStatus.value = 'unavailable'
+      if (validCapabilities(res.data)) {
+        capabilities.value = res.data
+        formData.value.reply_tools = normalizeReplyTools(props.agent?.auto_config?.reply_tools, res.data)
+      } else capabilityStatus.value = 'unavailable'
     } catch (error) {
       if (current) capabilityStatus.value = (error.status ?? error.code) === 403 ? 'forbidden' : 'unavailable'
     }
@@ -713,7 +714,7 @@ const buildLlmParams = () => {
 
 const sortedJson = obj => JSON.stringify(obj, Object.keys(obj).sort())
 
-// 后端分别替换提供的子对象，未提交的子对象保留。
+// 回复工具按字段更新，自动回复和发帖仍按子对象替换。
 const putAutoConfigChanges = (payload, agent) => {
   const f = formData.value
   const config = autoReplyChanged(f.auto_reply, agent) ? buildAutoConfig(f.auto_reply) : {}
@@ -722,7 +723,7 @@ const putAutoConfigChanges = (payload, agent) => {
     const original = normalizeAutoPost(agent?.auto_config?.auto_post ?? {})
     if (JSON.stringify(post) !== JSON.stringify(original)) config.auto_post = post
   }
-  if (toolsChanged.value) config.reply_tools = normalizeReplyTools(f.reply_tools)
+  if (Object.keys(toolChanges.value).length) config.reply_tools = toolChanges.value
   if (Object.keys(config).length) payload.auto_config = config
 }
 

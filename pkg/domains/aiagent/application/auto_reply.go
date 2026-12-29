@@ -269,21 +269,25 @@ func (s *replyServiceImpl) claimAutoTarget(ctx context.Context, agent *domain.Ai
 			agent.ID, post.ID, n, limit))
 		return errAutoTargetTaken
 	}
+	return s.claimTarget(ctx, agent, post, run)
+}
+
+func (s *replyServiceImpl) claimTarget(ctx context.Context, agent *domain.AiAgent, post *PostBrief, run *replyRun) error {
 	placeholder := &domain.ReplyLog{
 		ID:              sharedomain.NewID(),
 		AgentID:         agent.ID,
 		PostID:          post.ID,
 		UserID:          post.AuthorID,
-		TriggerSource:   domain.TriggerSourceAuto,
-		TargetCommentID: target,
+		TriggerSource:   run.source,
+		TargetCommentID: run.targetCommentID(),
 		Status:          domain.ReplyStatusPending,
 	}
-	ok, err := s.replyLogRepo.CreateAutoPlaceholder(ctx, placeholder)
+	ok, err := s.replyLogRepo.ClaimReplyTarget(ctx, placeholder, domain.ReplyClaimLimits{MaxRepliesPerHour: agent.MaxRepliesPerHour, MinIntervalSec: agent.MinIntervalSec})
 	if err != nil {
 		return err
 	}
 	if !ok {
-		logger.Log.Info(fmt.Sprintf("agent reply skip: agent=%s post=%s reason=auto_target_already_triggered", agent.ID, post.ID))
+		logger.Log.Info(fmt.Sprintf("agent reply skip: agent=%s post=%s reason=target_already_triggered", agent.ID, post.ID))
 		return errAutoTargetTaken
 	}
 	run.placeholderID = placeholder.ID
@@ -297,7 +301,7 @@ type autoTargetKey struct {
 }
 
 // autoReplyExclusions 由窗口内自动回复记录算出某机器人本轮应排除的帖子 / 评论：
-// 本机器人已触发过的目标 + 已达 maxAgents 个机器人自动回复的目标（status=2 分类器判定
+// 用户入口已处理的目标 + 本机器人已触发过的目标 + 已达 maxAgents 个机器人自动回复的目标（status=2 分类器判定
 // 不回复的不占名额）。排除在候选 SQL 里做，避免已处理目标长期占住 top-N 名额。
 func autoReplyExclusions(records []domain.AutoTargetRecord, agentID uuid.UUID, maxAgents int) (posts, comments []uuid.UUID) {
 	counts := make(map[autoTargetKey]int)
@@ -307,7 +311,7 @@ func autoReplyExclusions(records []domain.AutoTargetRecord, agentID uuid.UUID, m
 		if r.TargetCommentID != nil {
 			k.comment = *r.TargetCommentID
 		}
-		if r.AgentID == agentID {
+		if r.AgentID == agentID || r.TriggerSource == domain.TriggerSourceKeyword || r.TriggerSource == domain.TriggerSourceMention {
 			excluded[k] = true
 		}
 		if r.Status != domain.ReplyStatusSkipped {

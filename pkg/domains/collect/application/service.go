@@ -16,6 +16,7 @@ import (
 	"interestBar/pkg/domains/collect/domain"
 	postapp "interestBar/pkg/domains/post/application"
 	"interestBar/pkg/logger"
+	"interestBar/pkg/shared/interaction"
 
 	"github.com/google/uuid"
 )
@@ -134,7 +135,7 @@ func (s *collectServiceImpl) Toggle(ctx context.Context, userID uuid.UUID, input
 		logger.Log.Error("Failed to restore post stats cache: " + err.Error())
 	}
 
-	current, err := s.isCollected(ctx, userID, input.PostID)
+	current, err := interaction.ResolveOne(ctx, userID, input.PostID, s.cache, s.repo.IsCollected)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve post collect state: %w", err)
 	}
@@ -143,22 +144,25 @@ func (s *collectServiceImpl) Toggle(ctx context.Context, userID uuid.UUID, input
 		return nil, err
 	}
 
-	changed, err := s.repo.SetCollected(ctx, userID, input.PostID, want)
+	version, err := s.repo.SetCollected(ctx, userID, input.PostID, want)
 	if err != nil {
 		return nil, fmt.Errorf("failed to persist post collect: %w", err)
 	}
 
-	if _, err := s.cache.Set(ctx, userID, input.PostID, want); err != nil {
-		logger.Log.Error("Failed to set post collect cache: " + err.Error())
+	// PG 已是期望态但缓存仍保留旧值时，只纠正缓存，不额外计数或发布事件。
+	change := interaction.Change{Want: want, Previous: current, RowVersion: version, Repair: version.IsZero()}
+	if !change.Repair || current != want {
+		if _, err := s.cache.Set(ctx, userID, input.PostID, change); err != nil {
+			logger.Log.Error("Failed to set post collect cache: " + err.Error())
+		}
 	}
-
-	if changed {
+	if !version.IsZero() {
 		amount := domain.ToggleResultUncollected
 		if want {
 			amount = domain.ToggleResultCollected
 		}
 		if err := s.publisher.PublishPostCollect(ctx, userID, input.PostID, amount.Int64()); err != nil {
-			s.rollbackCollect(ctx, userID, input.PostID, !want)
+			s.rollbackCollect(ctx, userID, input.PostID, change)
 			return nil, fmt.Errorf("%w: %v", domain.ErrEventPublishFailed, err)
 		}
 	}
@@ -169,37 +173,22 @@ func (s *collectServiceImpl) Toggle(ctx context.Context, userID uuid.UUID, input
 	}, nil
 }
 
-// rollbackCollect 事件投递失败时把流水与缓存设回原状态（best-effort，失败仅记日志）。
-func (s *collectServiceImpl) rollbackCollect(ctx context.Context, userID, postID uuid.UUID, original bool) {
-	if _, err := s.repo.SetCollected(ctx, userID, postID, original); err != nil {
+// rollbackCollect 仅当流水仍是本次写入版本时才撤销，用补偿后的新版本更新缓存。
+func (s *collectServiceImpl) rollbackCollect(ctx context.Context, userID, postID uuid.UUID, change interaction.Change) {
+	rbCtx, cancel := interaction.RollbackContext(ctx)
+	defer cancel()
+	version, err := s.repo.RollbackCollected(rbCtx, userID, postID, change.RowVersion)
+	if err != nil {
 		logger.Log.Error("Failed to roll back post collect row: " + err.Error())
+		return
 	}
-	if _, err := s.cache.Set(ctx, userID, postID, original); err != nil {
+	if version.IsZero() {
+		return
+	}
+	reverse := interaction.Change{Previous: change.Want, Want: !change.Want, RowVersion: version}
+	if _, err := s.cache.Set(rbCtx, userID, postID, reverse); err != nil {
 		logger.Log.Error("Failed to roll back post collect cache: " + err.Error())
 	}
-}
-
-// isCollected 用户当前是否已收藏（缓存优先，miss 回源 DB，DB 已收藏则回填缓存）。
-// 用户收藏 ZSET 有 TTL 与容量上限，miss 不等于未收藏。缓存故障直接回源 DB；DB 错误原样返回。
-func (s *collectServiceImpl) isCollected(ctx context.Context, userID, postID uuid.UUID) (bool, error) {
-	hits, missed, err := s.cache.BatchCheck(ctx, userID, []uuid.UUID{postID})
-	if err == nil && (hits[postID] || len(missed) == 0) {
-		return hits[postID], nil // 命中，或 ZSET 已完整加载（缺失即未收藏，#129）
-	}
-	if err != nil {
-		logger.Log.Error("Failed to check post collected from cache, falling back to DB: " + err.Error())
-	}
-
-	collected, err := s.repo.IsCollected(ctx, userID, postID)
-	if err != nil {
-		return false, err
-	}
-	if collected {
-		if bfErr := s.cache.Backfill(ctx, userID, []uuid.UUID{postID}); bfErr != nil {
-			logger.Log.Error("Failed to backfill post collect cache: " + bfErr.Error())
-		}
-	}
-	return collected, nil
 }
 
 // ListCollectedPosts 查看当前用户的收藏列表。

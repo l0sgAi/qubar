@@ -364,7 +364,7 @@ export function getCircleAgentDetail(id) {
  * 凭据字段（api_protocol/base_url/api_key）仅圈主——请求体中任一凭据字段非空即整体
  * 要求圈主，管理员混提也会 403，前端须按表单分组控制提交。
  * 特殊语义：api_key 传空串=清除，不传=保持不变；llm_params/trigger_keywords 整体替换；
- * auto_config.reply_tools 创建和更新均仅圈主可传；
+ * auto_config.reply_tools 创建和更新均仅圈主可传，按字段合并，未配置的站内和联网搜索默认开启；
  * auto_config.auto_reply（运营字段，admin+ 可改）传了即整体替换该子对象，不传保持不变。
  * @param {string} id - 机器人 ID(UUID)
  * @param {Object} data - 只含变更字段的对象（按权限裁剪）

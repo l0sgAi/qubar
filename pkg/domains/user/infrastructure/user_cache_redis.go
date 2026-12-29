@@ -8,35 +8,67 @@ import (
 	redispkg "interestBar/pkg/server/storage/redis"
 
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 )
 
-// userInfoCacheTTL 用户信息缓存有效期（与旧 controller/user.go 一致：30 分钟）。
 const userInfoCacheTTL = 30 * time.Minute
 
-// userCacheRedis 基于 Redis 的 UserCache 实现。
-//
-// 复用 pkg/server/storage/redis 包的 GetJSONCompressed/SetJSONCompressed，
-// 保持与旧 controller GetUserDetail 的压缩缓存行为一致。
 type userCacheRedis struct{}
 
-// NewUserCache 构造一个基于 Redis 的 UserCache。
 func NewUserCache() domain.UserCache {
 	return &userCacheRedis{}
 }
 
-// GetUser 从 Redis 读取用户信息。未命中返回 nil, nil。
-func (c *userCacheRedis) GetUser(ctx context.Context, userID uuid.UUID) (*domain.SysUser, error) {
-	key := redispkg.GetUserInfoKey(userID)
-	var user domain.SysUser
-	if err := redispkg.GetJSONCompressed(key, &user); err != nil {
-		// 未命中或反序列化失败，均按"未命中"处理。
+// GetUser 同一条命令读取阻断标记和压缩资料，避免旧版本实例迟到的回填影响状态判断。
+func (c *userCacheRedis) GetUser(ctx context.Context, id uuid.UUID) (*domain.SysUser, error) {
+	values, err := redispkg.Client.MGet(ctx, redispkg.GetUserBlockedKey(id), redispkg.GetUserInfoKey(id)).Result()
+	if err != nil {
+		return nil, err
+	}
+	if values[0] != nil {
+		return nil, domain.ErrAccountBlocked
+	}
+	raw, ok := values[1].(string)
+	if !ok {
 		return nil, nil
+	}
+	var user domain.SysUser
+	if err := redispkg.DecodeJSONCompressed([]byte(raw), &user); err != nil {
+		return nil, err
 	}
 	return &user, nil
 }
 
-// SetUser 写入用户信息缓存（压缩）。
-func (c *userCacheRedis) SetUser(ctx context.Context, userID uuid.UUID, user *domain.SysUser) error {
-	key := redispkg.GetUserInfoKey(userID)
-	return redispkg.SetJSONCompressed(key, user, userInfoCacheTTL)
+// 与 BlockUser 串行：回填在前则由处置删除，处置在前则丢弃过期快照。
+var cacheActiveUser = redis.NewScript(`
+if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+redis.call('SET', KEYS[2], ARGV[1], 'EX', ARGV[2])
+return 1
+`)
+
+func (c *userCacheRedis) SetUser(ctx context.Context, id uuid.UUID, user *domain.SysUser) error {
+	data, _, err := redispkg.EncodeJSONCompressed(user)
+	if err != nil {
+		return err
+	}
+	keys := []string{redispkg.GetUserBlockedKey(id), redispkg.GetUserInfoKey(id)}
+	ok, err := cacheActiveUser.Run(ctx, redispkg.Client, keys, data, int64(userInfoCacheTTL/time.Second)).Int()
+	if err == nil && ok == 0 {
+		return domain.ErrAccountBlocked
+	}
+	return err
+}
+
+func (c *userCacheRedis) BlockUser(ctx context.Context, id uuid.UUID) error {
+	_, err := redispkg.Client.TxPipelined(ctx, func(p redis.Pipeliner) error {
+		p.Set(ctx, redispkg.GetUserBlockedKey(id), "1", 0)
+		p.Del(ctx, redispkg.GetUserInfoKey(id))
+		return nil
+	})
+	return err
+}
+
+func (c *userCacheRedis) IsBlocked(ctx context.Context, id uuid.UUID) (bool, error) {
+	n, err := redispkg.Client.Exists(ctx, redispkg.GetUserBlockedKey(id)).Result()
+	return n > 0, err
 }

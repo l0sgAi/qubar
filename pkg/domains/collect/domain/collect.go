@@ -32,7 +32,7 @@ const (
 	PostCollectCanceled = 1
 )
 
-// ToggleResult 收藏设值结果（与 redis.CollectSetResult 值一致）。
+// ToggleResult 收藏设值结果。
 type ToggleResult int
 
 const (

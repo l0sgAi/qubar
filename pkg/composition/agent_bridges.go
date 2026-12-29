@@ -42,7 +42,7 @@ func (b *agentRoleReader) GetUserRole(ctx context.Context, userID uuid.UUID) (in
 	return user.Role, true, nil
 }
 
-// replyToolAccess 仅供回复工具复核，绕过用户角色和私密圈集合缓存。
+// replyToolAccess 仅供回复工具复核，直接复核用户角色和圈子状态。
 type replyToolAccess struct {
 	users   userdomain.UserRepository
 	circles circledomain.CircleRepository
@@ -54,6 +54,11 @@ func (a replyToolAccess) GetUserRole(ctx context.Context, id uuid.UUID) (int, bo
 		return 0, false, err
 	}
 	return u.Role, true, nil
+}
+
+func (a replyToolAccess) IsActiveBot(ctx context.Context, id uuid.UUID) bool {
+	role, ok, err := a.GetUserRole(ctx, id)
+	return err == nil && ok && role == botUserRole
 }
 
 func (a replyToolAccess) IsPublicCircle(ctx context.Context, id uuid.UUID) bool {

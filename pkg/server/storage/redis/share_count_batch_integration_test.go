@@ -17,11 +17,11 @@ import (
 func newSharePost(t *testing.T) uuid.UUID {
 	t.Helper()
 	id := sharedomain.NewID()
-	testkit.CleanupKeys(t, redispkg.GetPostShareCountKey(id))
+	testkit.CleanupKeys(t, redispkg.GetPostShareCountKey(id), redispkg.GetPostShareRefreshKey(id))
 	return id
 }
 
-// MGET 只返回存在的 key；SET NX 回种不覆盖已有值（含分享自增后的新值），新 key 带 TTL。
+// MGET 只返回存在的 key；SET NX 回种不覆盖已有值（含分享刷新后的新值），新 key 带 TTL。
 func TestPostShareCounts_BatchGetAndSeed(t *testing.T) {
 	t.Parallel()
 	testkit.Redis(t)
@@ -34,9 +34,17 @@ func TestPostShareCounts_BatchGetAndSeed(t *testing.T) {
 	if _, err := redispkg.SeedPostShareCount(ctx, cached, 2); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if _, ok, err := redispkg.IncrPostShareCountIfCached(ctx, cached); err != nil || !ok {
-		t.Fatalf("incr = %v, %v", ok, err)
+	refresh := func(id uuid.UUID, n int64) {
+		t.Helper()
+		token := sharedomain.NewID()
+		if err := redispkg.BeginPostShareCountRefresh(ctx, id, token); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := redispkg.FinishPostShareCountRefresh(ctx, id, token, n); err != nil || !ok {
+			t.Fatalf("refresh = %v, %v", ok, err)
+		}
 	}
+	refresh(cached, 3)
 	if err := redispkg.Client.Set(ctx, redispkg.GetPostShareCountKey(dirty), "x", 0).Err(); err != nil {
 		t.Fatalf("set dirty: %v", err)
 	}
@@ -46,7 +54,7 @@ func TestPostShareCounts_BatchGetAndSeed(t *testing.T) {
 		t.Fatalf("GetPostShareCounts = %v, %v; want only cached=3 (cold missing, dirty value treated as miss)", got, err)
 	}
 
-	// 回种：已有 key（含自增后的 3）不被 PG 旧值覆盖；冷 key 写入并带 TTL
+	// 回种：已有 key（含刷新后的 3）不被 PG 旧值覆盖；冷 key 写入并带 TTL
 	if err := redispkg.SeedPostShareCounts(ctx, map[uuid.UUID]int64{cached: 1, cold: 5}); err != nil {
 		t.Fatalf("SeedPostShareCounts: %v", err)
 	}
@@ -61,8 +69,9 @@ func TestPostShareCounts_BatchGetAndSeed(t *testing.T) {
 		t.Fatalf("seeded key TTL = %v, want > 0", ttl)
 	}
 
-	// 回种后的 key 继续走分享自增与落库校准
-	if v, ok, err := redispkg.IncrPostShareCountIfCached(ctx, cold); err != nil || !ok || v != 6 {
-		t.Fatalf("incr after seed = %d, %v, %v; want 6", v, ok, err)
+	// 回种后的 key 继续走分享刷新与落库校准
+	refresh(cold, 6)
+	if v, ok, err := redispkg.GetPostShareCount(ctx, cold); err != nil || !ok || v != 6 {
+		t.Fatalf("refresh after seed = %d, %v, %v; want 6", v, ok, err)
 	}
 }

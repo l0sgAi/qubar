@@ -39,16 +39,15 @@ func setupEmailInvite(t *testing.T) *emailInviteEnv {
 
 	circleRepo := circleinfra.NewCircleRepository(db)
 	memberRepo := circleinfra.NewMemberRepository(db)
-	privateCache := circleinfra.NewPrivateCircleCache()
 	svc := circleapp.NewCircleService(circleRepo, memberRepo, circleinfra.NewCircleBaseCache(),
 		circleinfra.NewCircleStatsCache(), circleinfra.NewJoinedCirclesCache(), emptyCircleSearcher{},
-		circleinfra.NewCircleEventPublisher(), privateCache)
+		circleinfra.NewCircleEventPublisher())
 	userFacade := userapp.NewUserFacade(newUserService(deps))
 	svc.SetUserFacade(&circleUserFacade{delegate: userFacade})
 	svc.SetUserEmailReader(&circleUserEmailReader{delegate: userFacade})
 	svc.SetInviteEmailRepository(circleinfra.NewInviteEmailRepository(db))
 
-	env := &emailInviteEnv{db: db, svc: svc, vis: circleapp.NewCircleVisibility(circleRepo, memberRepo, privateCache)}
+	env := &emailInviteEnv{db: db, svc: svc, vis: circleapp.NewCircleVisibility(circleRepo, memberRepo)}
 	env.owner = insertInviteUser(t, db, "")
 	if err := svc.CreateCircle(t.Context(), env.owner, circleapp.CreateCircleInput{
 		Name: "it169-" + sharedomain.NewID().String(), Description: "email invite", CategoryID: sharedomain.NewID(),
@@ -112,16 +111,13 @@ func TestEmailInvite_EndToEnd(t *testing.T) {
 		t.Errorf("other user accept err = %v, want invalid", err)
 	}
 
-	if visible, _ := env.vis.CanView(ctx, invitee, env.circleID); visible {
-		t.Fatal("invitee sees private circle before accepting")
-	}
+	checkInviteVisibility(t, env, invitee, false)
 	got, err := env.svc.RespondInviteEmail(ctx, invitee, inviteID, true)
 	if err != nil || got.AlreadyMember {
 		t.Fatalf("accept = %+v, %v", got, err)
 	}
-	if visible, _ := env.vis.CanView(ctx, invitee, env.circleID); !visible {
-		t.Error("invitee cannot see private circle after accepting")
-	}
+	checkInviteVisibility(t, env, invitee, true)
+	checkInviteVisibility(t, env, other, false)
 	again, err := env.svc.RespondInviteEmail(ctx, invitee, inviteID, true)
 	if err != nil || !again.AlreadyMember {
 		t.Errorf("repeat accept = %+v, %v; want already member", again, err)
@@ -163,11 +159,13 @@ func TestEmailInvite_BannedAndReject(t *testing.T) {
 		t.Errorf("banned accept err = %v", err)
 	}
 	inviteOf(banned) // 仍是待接受
+	checkInviteVisibility(t, env, banned, false)
 
 	rid := inviteOf(rejecter)
 	if _, err := env.svc.RespondInviteEmail(ctx, rejecter, rid, false); err != nil {
 		t.Fatalf("reject: %v", err)
 	}
+	checkInviteVisibility(t, env, rejecter, false)
 	if mine, _ := env.svc.ListMyInvites(ctx, rejecter, 1, 20); len(mine.Data) != 0 {
 		t.Error("rejected invite still listed")
 	}

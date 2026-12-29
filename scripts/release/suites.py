@@ -13,6 +13,8 @@ SUITES = {
     "verify": [["make", "verify", f"BIN={ROOT / 'bin'}"]],
     "version": [[*PY, "scripts/test-product-release.py"], ["bash", "scripts/test-stage-product.sh"]],
     "history": [[*PY, "scripts/release/check_history.py"]],
+    "go_toolchain": [[*PY, "scripts/release/check_contracts.py", "GoToolchain"]],
+    "markdown_module": [[*PY, "scripts/release/check_contracts.py", "MarkdownModule"]],
     "reply_docs": [[*PY, "scripts/release/check_contracts.py", "ReplyDocs"]],
     "iac": [[*PY, "deploy/iac/test_toolchain.py"], [*PY, "scripts/release/check_contracts.py", "IaC"]],
     "agent": [[*PY, "scripts/test-agent-workflow.py"], [*PY, "scripts/test-ci-scope.py"],

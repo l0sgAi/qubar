@@ -178,11 +178,22 @@ func (r *circleRepoPG) Update(ctx context.Context, circleID uuid.UUID, f domain.
 	return nil
 }
 
+// GetVisibilityState 只读可见性判断所需的两列，避免每次校验都加载圈子简介和规则。
+func (r *circleRepoPG) GetVisibilityState(ctx context.Context, circleID uuid.UUID) (int16, bool, error) {
+	var c domain.Circle
+	err := r.db.WithContext(ctx).Select("join_type", "deleted").Where("id = ?", circleID).Take(&c).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, false, domain.ErrCircleNotFound
+	}
+	return c.JoinType, c.Deleted != 0, err
+}
+
 // ListPrivateIDs 列出全部私密圈 ID（不过滤 deleted：已删圈子的帖子可能仍在 ES）。
+// 固定谓词与 idx_circle_private_visibility 一致，通用查询计划也能使用部分索引。
 func (r *circleRepoPG) ListPrivateIDs(ctx context.Context) ([]uuid.UUID, error) {
 	var ids []uuid.UUID
 	err := r.db.WithContext(ctx).Model(&domain.Circle{}).
-		Where("join_type = ?", domain.CircleJoinTypePrivate).
+		Where("join_type = 2").
 		Pluck("id", &ids).Error
 	if err != nil {
 		return nil, err

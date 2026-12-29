@@ -5,6 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"interestBar/pkg/shared/interaction"
+
 	"github.com/google/uuid"
 )
 
@@ -102,52 +104,20 @@ type PostStatsCache interface {
 }
 
 // PostShareCountCache 帖子分享数缓存（Redis String post:sharecnt:{post_id}，#233）。
-// post 领域只读取并在 miss 时回种；分享自增由 share 领域负责，落库后校准由帖子统计消费者负责。
+// post 领域只读取并在 miss 时回种；分享人数由 share 领域按明细刷新，落库后校准由帖子统计消费者负责。
 type PostShareCountCache interface {
 	// BatchGet 批量读分享数（1 RTT）。只返回缓存命中的 postID，未命中的不在结果里。
 	BatchGet(ctx context.Context, postIDs []uuid.UUID) (map[uuid.UUID]int64, error)
-	// SeedIfAbsent 批量回种（仅 key 不存在时写入，不覆盖并发自增 / 校准过的新值）。
+	// SeedIfAbsent 批量回种（仅 key 不存在时写入，不覆盖并发刷新 / 校准过的新值）。
 	SeedIfAbsent(ctx context.Context, counts map[uuid.UUID]int64) error
 }
 
-// InteractionCheck 用户点赞 / 收藏 ZSET 批查结果。
-type InteractionCheck struct {
-	// Hits 每个查询 postID → 是否命中缓存（已赞 / 已藏）；未命中为 false。
-	Hits map[uuid.UUID]bool
-	// Missed 缓存无法判定、需回源 DB 的 postID；ZSET 已完整加载时为空（缺失即 false）。
-	Missed []uuid.UUID
-	// Loadable 完整加载标记不存在：调用方可一次性全量装载该用户的记录（#129）。
-	// 记录数超过装载上限的用户标记为"超限"，Loadable=false，只能逐批回源。
-	Loadable bool
-}
+// InteractionEntry 全量装载时携带交互时间，保留推荐种子的原始顺序。
+type InteractionEntry = interaction.Entry
 
-// InteractionEntry 一条有效的点赞 / 收藏记录（全量装载用）。
-type InteractionEntry struct {
-	ID uuid.UUID // postID
-	At time.Time // 交互时间（ZSET score）
-}
-
-// PostLikeCache 帖子点赞状态缓存（Redis ZSET + 完整加载标记）。
-type PostLikeCache interface {
-	// BatchCheck 批量检查用户是否点赞了多个帖子。
-	BatchCheck(ctx context.Context, userID uuid.UUID, postIDs []uuid.UUID) (InteractionCheck, error)
-	// Backfill 回填 DB 查询确认的点赞状态到 ZSET。
-	Backfill(ctx context.Context, userID uuid.UUID, likedPostIDs []uuid.UUID) error
-	// LoadAll 全量装载用户的点赞并写完整加载标记；complete=false（超过装载上限）只写超限标记。
-	LoadAll(ctx context.Context, userID uuid.UUID, entries []InteractionEntry, complete bool) error
-}
-
-// PostCollectCache 帖子收藏状态缓存（Redis ZSET + 完整加载标记，只读）。
-// post 领域仅读取它来判断"当前用户是否收藏"（详情页 / 信息流 is_collected 回显）；
-// 收藏的原子切换由 collect 领域负责。
-type PostCollectCache interface {
-	// BatchCheck 批量检查用户是否收藏了多个帖子。
-	BatchCheck(ctx context.Context, userID uuid.UUID, postIDs []uuid.UUID) (InteractionCheck, error)
-	// Backfill 回填 DB 查询确认的收藏状态到 ZSET。
-	Backfill(ctx context.Context, userID uuid.UUID, collectedPostIDs []uuid.UUID) error
-	// LoadAll 全量装载用户的收藏并写完整加载标记；complete=false（超过装载上限）只写超限标记。
-	LoadAll(ctx context.Context, userID uuid.UUID, entries []InteractionEntry, complete bool) error
-}
+// 帖子领域只读两类交互，设值分别由 like、collect 领域负责。
+type PostLikeCache interface{ interaction.Cache }
+type PostCollectCache interface{ interaction.Cache }
 
 // PostEventPublisher 帖子事件发布（异步持久化统计到 DB / 通知 / 审核）。
 type PostEventPublisher interface {

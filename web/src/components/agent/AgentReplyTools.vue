@@ -14,6 +14,9 @@
         <span v-else-if="capabilities?.enabled && capabilities.tools[key] === 'disabled'" class="tool-status">
           {{ label('disabled') }}
         </span>
+        <span v-else-if="capabilities?.tools[key] === 'no_quota'" class="tool-status">{{ label('noQuota') }}</span>
+        <span v-else-if="key === 'web_search' && draft.web_search && draft.web_daily_quota === 0 &&
+          capabilities?.enabled && capabilities.web_daily_quota > 0" class="tool-status">{{ label('agentZero') }}</span>
         <p>{{ label(key + 'Hint') }}</p>
       </div>
       <NSwitch v-model:value="draft[key]" :aria-label="label(key)" :disabled="readonly" />
@@ -67,8 +70,9 @@ const label = key => t('agent.replyTools.' + key)
 const readonly = computed(() => props.access !== 'editable')
 
 // 实际可用性仅作提示，绝不拿它覆盖保存的开关。
-const unavailable = key => props.agent?.auto_config?.reply_tools?.[key] &&
-  (props.agent.effective_reply_tools?.[key] === false ||
+const unavailable = key => draft.value[key] && props.agent?.auto_config?.reply_tools?.[key] &&
+  ((props.agent.effective_reply_tools?.[key] === false && (key !== 'web_search' ||
+    draft.value.web_daily_quota === props.agent.auto_config.reply_tools.web_daily_quota)) ||
     (props.capabilities && (!props.capabilities.enabled || props.capabilities.tools[key] !== 'available')))
 </script>
 

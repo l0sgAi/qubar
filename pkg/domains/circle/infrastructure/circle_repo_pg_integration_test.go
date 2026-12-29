@@ -6,6 +6,7 @@ package infrastructure_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"interestBar/pkg/domains/circle/domain"
@@ -82,5 +83,35 @@ func TestCircleRepo_Create_UniqueConflicts(t *testing.T) {
 	dupName.Name = first.Name
 	if err := repo.Create(t.Context(), dupName); !errors.Is(err, domain.ErrCircleNameExists) {
 		t.Errorf("duplicate name: err = %v, want ErrCircleNameExists", err)
+	}
+}
+
+// 单圈与列表都保留软删除行，圈子详情可区分软删除与行不存在。
+func TestCircleRepo_VisibilityScope(t *testing.T) {
+	t.Parallel()
+	ctx, db := t.Context(), testkit.PG(t)
+	repo := infrastructure.NewCircleRepository(db)
+	public, private, gone := newCircle(t, ""), newCircle(t, ""), newCircle(t, "")
+	private.JoinType, gone.JoinType = domain.CircleJoinTypePrivate, domain.CircleJoinTypePrivate
+	for _, c := range []*domain.Circle{public, private, gone} {
+		if err := repo.Create(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Model(gone).Update("deleted", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []*domain.Circle{public, private, gone} {
+		got, deleted, err := repo.GetVisibilityState(ctx, c.ID)
+		if err != nil || got != c.JoinType || deleted != (c == gone) {
+			t.Fatalf("圈子权限读取不符：join_type=%d deleted=%v err=%v", got, deleted, err)
+		}
+	}
+	if _, _, err := repo.GetVisibilityState(ctx, sharedomain.NewID()); !errors.Is(err, domain.ErrCircleNotFound) {
+		t.Fatalf("缺失圈子：%v", err)
+	}
+	ids, err := repo.ListPrivateIDs(ctx)
+	if err != nil || slices.Contains(ids, public.ID) || !slices.Contains(ids, private.ID) || !slices.Contains(ids, gone.ID) {
+		t.Fatalf("私密圈过滤范围不符：%v", err)
 	}
 }

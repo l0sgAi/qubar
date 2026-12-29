@@ -19,6 +19,72 @@
     "组件、权限和接口回归，禁止空集与跳过",
     "web"
   ],
+  "pending_post_like": [
+    "帖子点赞全量装载和逐批回填不会恢复已取消的点赞",
+    "pg",
+    "composition",
+    "TestPendingPostLike"
+  ],
+  "pending_comment_like": [
+    "评论点赞全量装载和逐批回填尊重用户的最新操作",
+    "pg",
+    "composition",
+    "TestPendingCommentLike"
+  ],
+  "pending_collect": [
+    "收藏读取旧快照后不覆盖后续取消和新增",
+    "pg",
+    "composition",
+    "TestPendingPostCollect"
+  ],
+  "pending_race": [
+    "数据库读期间出现新操作，单条、全量和逐批结果及缓存均遵从最新状态",
+    "pg",
+    "server/storage/redis",
+    "TestInteractionPendingRace"
+  ],
+  "pending_rollback": [
+    "连续变更时只撤销对应版本，避免回滚覆盖后续操作或重复计数",
+    "pg",
+    "server/storage/redis",
+    "TestInteractionPendingRollback"
+  ],
+  "pending_expiry": [
+    "每个目标独立过期，读操作及其他目标写入不续期",
+    "pg",
+    "server/storage/redis",
+    "TestInteractionPendingExpiry"
+  ],
+  "pending_capacity": [
+    "超容量后降级为部分缓存，不误判完整集合",
+    "pg",
+    "server/storage/redis",
+    "TestInteractionMergeCapacity"
+  ],
+  "collect_repair": [
+    "旧缓存与明细不一致时幂等修复，不改变计数或重复投递",
+    "pg",
+    "composition",
+    "TestPendingCollectRepair"
+  ],
+  "collect_rollback": [
+    "投递失败时补偿收藏流水并同步缓存，避免撤销较新状态",
+    "pg",
+    "composition",
+    "TestPendingCollectRollback"
+  ],
+  "collect_version": [
+    "只回滚指定版本的同步收藏流水，保留较新的操作",
+    "pg",
+    "domains/collect/infrastructure",
+    "TestCollectRepo_RejectsStaleVersion"
+  ],
+  "pending_ttl": [
+    "按各自刷写窗口计算覆盖期限，独立过期",
+    "unit",
+    "server/storage/redis",
+    "TestInteractionPendingTTL"
+  ],
   "like": [
     "两次有效点赞、重复不增、取消后 PG 与 Redis 收敛",
     "pg",
@@ -30,6 +96,48 @@
     "pg",
     "server/storage/redpanda",
     "TestPostStats_LikeReplay"
+  ],
+  "share_distinct": [
+    "不同用户同时首次分享后计数与各自事件、明细一致",
+    "unit",
+    "domains/share/application",
+    "TestSharePost_ConcurrentDistinctUsers"
+  ],
+  "share_parallel_users": [
+    "两位不同分享人的计数交错完成时，较早的查询不能覆盖新值",
+    "unit",
+    "domains/share/application",
+    "TestSharePost_LateCountAfterAnotherUser"
+  ],
+  "share_canceled": [
+    "客户端取消且投递失败时仍能补偿明细及并发写入的缓存",
+    "unit",
+    "domains/share/application",
+    "TestSharePost_CanceledPublishRollsBackSeed"
+  ],
+  "share_race": [
+    "发布前重复请求回种后，首个请求完成时不会再多计一次",
+    "unit",
+    "domains/share/application",
+    "TestSharePost_RepeatSeedsBeforePublish"
+  ],
+  "share_parallel": [
+    "同一用户并发分享只有一个首次、一个事件，分享人数为一",
+    "unit",
+    "domains/share/application",
+    "TestSharePost_ConcurrentSameUser"
+  ],
+  "share_late": [
+    "投递失败后迟到的旧计数不能覆盖补偿结果",
+    "unit",
+    "domains/share/application",
+    "TestSharePost_LateCountAfterRollback"
+  ],
+  "share_cache": [
+    "并发刷新计数时旧请求不会覆盖新的有效计数",
+    "pg",
+    "domains/share/infrastructure",
+    "TestShareCountCache_ConcurrentRefresh"
   ],
   "share": [
     "并发多次请求仅首次生效，核对事件数",
@@ -54,6 +162,48 @@
     "unit",
     "domains/share/application",
     "TestSharePost_PublishFailureRollsBack"
+  ],
+  "dm_replay_429": [
+    "满额时同键重放返回原消息，不修改时间、不留会话或成员，换新键返回 429",
+    "pg",
+    "domains/message/infrastructure",
+    "TestSend_ReplayNewConversation429"
+  ],
+  "dm_first_message": [
+    "旧空会话首条消息扣一次名额，双方隐藏的历史会话继续发送不再占额",
+    "pg",
+    "domains/message/infrastructure",
+    "TestSend_EmptyConversationCountsOnFirstMessage"
+  ],
+  "dm_race": [
+    "并发同键跨接收方重放只保留原消息，同一会话并发仅扣一次新会话额度",
+    "pg",
+    "domains/message/infrastructure",
+    "TestSend_ConcurrentReplayRate"
+  ],
+  "dm_refund": [
+    "消息写入后事务失败回滚，条数和新会话预占全部退还",
+    "pg",
+    "domains/message/infrastructure",
+    "TestSend_TransactionFailureRefund"
+  ],
+  "dm_savepoint": [
+    "外层事务提交时也不保留重放的会话写入",
+    "pg",
+    "domains/message/infrastructure",
+    "TestSend_ReplayInOuterTransaction"
+  ],
+  "dm_retry": [
+    "同一接收方合法重试不改变消息、成员、未读和发送计数",
+    "pg",
+    "domains/message/infrastructure",
+    "TestIdempotent_ReplayReturnsOriginalWithoutSideEffects"
+  ],
+  "dm_rate_settle": [
+    "预占名额只按真实首条消息结算，失败退还",
+    "unit",
+    "domains/message/application",
+    "TestSend_RateLimitSettlement"
   ],
   "message": [
     "私信重放返回原消息，发送上限不破坏幂等",
@@ -112,6 +262,54 @@
   "cleanup": [
     "本轮资源已全部回收",
     "cleanup"
+  ],
+  "account_cache": [
+    "处置与签发按行锁串行，回填不能让禁用或软删除的账号恢复",
+    "pg",
+    "domains/user/infrastructure",
+    "TestAccountLockingAndCache"
+  ],
+  "account_target": [
+    "拒绝不存在的账号及机器人身份",
+    "pg",
+    "domains/user/infrastructure",
+    "TestAccountRejectsBotAndMissingUser"
+  ],
+  "account_sessions": [
+    "清除目标终端和会话映射，不影响其他账号",
+    "pg",
+    "domains/auth/infrastructure",
+    "TestRevokeAccountSessions"
+  ],
+  "account_refill": [
+    "拒绝返回已阻断账号的旧快照",
+    "unit",
+    "domains/user/application",
+    "TestGetByID_BlockedDuringRefill"
+  ],
+  "account_issue": [
+    "禁用或签发事务失败时不向客户端返回令牌",
+    "unit",
+    "domains/auth/application",
+    "TestIssueToken_AccountStatusAndCommitFailure"
+  ],
+  "account_invalidate": [
+    "禁用和删除账号时清除多端会话及用户缓存，旧令牌和双向私信均被拒绝",
+    "pg",
+    "composition",
+    "TestAccountInvalidation"
+  ],
+  "account_retry": [
+    "清理异常不得放行，重复处置可完成失效",
+    "pg",
+    "composition",
+    "TestAccountInvalidationFailure"
+  ],
+  "account_oauth": [
+    "第三方登录和绑定不能恢复已失效账号",
+    "pg",
+    "composition",
+    "TestAccountOAuthStatus"
   ],
   "accounts": [
     "OAuth、关注、私信与 SSE、分享、邀请均由审核人验收",
@@ -359,6 +557,48 @@
     "composition",
     "TestAgentGetPostRechecksPublicCircle"
   ],
+  "reply_concurrent_config": [
+    "工具按字段并发合并，保留未编辑的授权和同级设置",
+    "pg",
+    "domains/aiagent/infrastructure",
+    "TestAgentRepo_ConcurrentReplyTools"
+  ],
+  "reply_intent_limits": [
+    "提问的范围、禁令与澄清策略优先于模型建议",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyIntentPolicy"
+  ],
+  "reply_comment_priority": [
+    "评论触发优先处理明确提及和直接追问，不重复命中关键词",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyCommentPriority"
+  ],
+  "reply_claim": [
+    "不同入口竞争同一消息不重复生成，限频在数据库锁内复核",
+    "pg",
+    "domains/aiagent/infrastructure",
+    "TestReplyTargetAcrossEntrypoints"
+  ],
+  "reply_defaults": [
+    "两种机器人采用搜索默认值，部分更新保留明确关闭和零额度",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyToolDefaultsAndPartialUpdate"
+  ],
+  "reply_intent": [
+    "在公开评论和追问中核对工具调用、权限范围、计费次数、引用和最终落库文本",
+    "es",
+    "composition",
+    "TestReplyIntentEndToEnd"
+  ],
+  "reply_public_query": [
+    "只允许当前公开问题中的最小检索词，拒绝私密字段与内部指令",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestPublicQuestionBoundary"
+  ],
   "ai_entry": [
     "实库核验全局及圈内权限、最小间隔、公开圈变化、评论数与日志",
     "pg",
@@ -551,6 +791,42 @@
     "domains/aiagent/infrastructure",
     "TestFastSearchCancelAndTimeout"
   ],
+  "circle_hot_claim_timeout": [
+    "真实 Redis 客户端在领取请求读超时后不重发，避免旧事务误领新增量",
+    "unit",
+    "server/storage/redis",
+    "TestCircleHotClaimNoReplay"
+  ],
+  "circle_hot_failure": [
+    "事务回滚保留正负增量，并发写入合并且重试只生效一次",
+    "pg",
+    "server/storage/redpanda",
+    "TestCircleHotSyncerFailure"
+  ],
+  "circle_hot_scan": [
+    "后续扫描失败时前面页面的增量仍可读取",
+    "pg",
+    "server/storage/redpanda",
+    "TestCircleHotSyncerPartialScan"
+  ],
+  "circle_hot_bounds": [
+    "零值、负数下限、越界隔离、软删除和冷热缓存符合约定",
+    "pg",
+    "server/storage/redpanda",
+    "TestCircleHotSyncerBounds"
+  ],
+  "circle_hot_recovery": [
+    "进程中断后按事务结果回补，未决不抢占，已提交不重复计入",
+    "pg",
+    "server/storage/redpanda",
+    "TestCircleHotSyncerRecovery"
+  ],
+  "circle_hot_concurrent": [
+    "多个同步器并发扫描时同一批增量只结算一次",
+    "pg",
+    "server/storage/redpanda",
+    "TestCircleHotSyncerConcurrent"
+  ],
   "post_batch_locks": [
     "多种行序并发写入同一组帖子，无死锁且核对各项增量",
     "pg",
@@ -591,6 +867,26 @@
     "回复工具权限、契约、灰度、监控与停用边界",
     "suite"
   ],
+  "go_toolchain": [
+    "核对 Go 工具链、构建镜像版本与摘要、x/net 的版本下限和校验和条目",
+    "suite"
+  ],
+  "markdown_module": [
+    "候选依赖清单使用已修复的 Markdown 模块且校验和齐全",
+    "suite"
+  ],
+  "markdown_article": [
+    "正常文章的摘要、全文、格式化文本和 HTML 与升级前一致",
+    "unit",
+    "server/utils",
+    "TestMarkdownArticleRendering"
+  ],
+  "markdown_summary": [
+    "中文摘要在长度限制内按句截断，提取全文不截断",
+    "unit",
+    "server/utils",
+    "TestGenerateSummaryTruncation"
+  ],
   "version": [
     "校验本轮定版、重试、冲突及历史与后续版本",
     "suite"
@@ -606,5 +902,59 @@
   "web_check": [
     "全量前端覆盖率门槛和生产构建",
     "web_check"
+  ],
+  "invite_visibility_race": [
+    "旧权限快照晚返回不改变后续请求，待接受期间不能查看私密圈",
+    "pg",
+    "composition",
+    "TestEmailInvite_ConcurrentVisibility"
+  ],
+  "invite_visibility": [
+    "邮箱邀请未接受时隐藏，接受后仅成员可见，重复接受幂等",
+    "pg",
+    "composition",
+    "TestEmailInvite_EndToEnd"
+  ],
+  "invite_rejected": [
+    "被移出或拒绝邀请的用户没有私密圈内容权限",
+    "pg",
+    "composition",
+    "TestEmailInvite_BannedAndReject"
+  ],
+  "circle_join_type": [
+    "转私密后即使旧公开资料回填也不能获取完整详情或帖子",
+    "pg",
+    "composition",
+    "TestPrivateCircle_JoinTypeChangeInvalidatesCache"
+  ],
+  "circle_read": [
+    "普通和禁言成员可查看私密圈，其他身份无权读取正文",
+    "pg",
+    "composition",
+    "TestPrivateCircle_ReadVisibility"
+  ],
+  "circle_search": [
+    "搜索列表排除查看者不可见的私密圈",
+    "pg",
+    "composition",
+    "TestPrivateCircle_SearchExcludesHiddenCircles"
+  ],
+  "circle_soft_deleted_posts": [
+    "软删除圈子后帖子和评论的私密性过滤与列表一致，缓存不能恢复圈子资料",
+    "pg",
+    "composition",
+    "TestPrivateCircle_SoftDeletedPostVisibility"
+  ],
+  "circle_scope": [
+    "单圈权限和私密圈 ID 列表均包含软删除行，单圈可判断删除状态",
+    "pg",
+    "domains/circle/infrastructure",
+    "TestCircleRepo_VisibilityScope"
+  ],
+  "circle_visibility_errors": [
+    "圈子缺失或权限读取失败时拒绝放行",
+    "unit",
+    "domains/circle/application",
+    "TestCircleVisibility_ReadFailure"
   ]
 }

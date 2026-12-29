@@ -13,6 +13,7 @@ import (
 	"interestBar/pkg/domains/like/infrastructure"
 	redispkg "interestBar/pkg/server/storage/redis"
 	sharedomain "interestBar/pkg/shared/domain"
+	"interestBar/pkg/shared/interaction"
 	"interestBar/pkg/shared/testkit"
 
 	"github.com/google/uuid"
@@ -41,7 +42,7 @@ func TestPostLikeCache_SetIsIdempotent(t *testing.T) {
 	cache := infrastructure.NewPostLikeCache()
 	user, postID := sharedomain.NewID(), sharedomain.NewID()
 	statsKey, zsetKey := redispkg.GetPostStatsKey(postID), redispkg.GetUserPostLikeListKey(user)
-	testkit.CleanupKeys(t, statsKey, zsetKey)
+	testkit.CleanupKeys(t, statsKey, zsetKey, redispkg.GetUserPostLikePendingKey(user))
 
 	// 读路径先回种统计 Hash（与 RestoreStats 一致），like_count 从 DB 基线 4 开始
 	if err := redispkg.UpdatePostStatistics(postID, &redispkg.PostStatistics{LikeCount: 4}); err != nil {
@@ -60,7 +61,7 @@ func TestPostLikeCache_SetIsIdempotent(t *testing.T) {
 		{true, domain.ToggleResultLiked, 5},
 	}
 	for i, s := range steps {
-		got, err := cache.Set(ctx, user, postID, s.liked)
+		got, err := cache.Set(ctx, user, postID, interaction.NewChange(false, s.liked))
 		if err != nil {
 			t.Fatalf("step %d Set(%v): %v", i, s.liked, err)
 		}
@@ -72,7 +73,7 @@ func TestPostLikeCache_SetIsIdempotent(t *testing.T) {
 		}
 	}
 
-	chk, err := redispkg.BatchCheckPostLiked(ctx, user, []uuid.UUID{postID, sharedomain.NewID()})
+	chk, err := redispkg.PostLike.BatchCheck(ctx, user, []uuid.UUID{postID, sharedomain.NewID()})
 	if err != nil {
 		t.Fatalf("BatchCheckPostLiked: %v", err)
 	}
@@ -97,15 +98,15 @@ func TestPostLikeCache_UnlikeClampsAtZero(t *testing.T) {
 	cache := infrastructure.NewPostLikeCache()
 	user, postID := sharedomain.NewID(), sharedomain.NewID()
 	statsKey := redispkg.GetPostStatsKey(postID)
-	testkit.CleanupKeys(t, statsKey, redispkg.GetUserPostLikeListKey(user))
+	testkit.CleanupKeys(t, statsKey, redispkg.GetUserPostLikeListKey(user), redispkg.GetUserPostLikePendingKey(user))
 
-	if err := redispkg.BackfillPostLikes(user, []uuid.UUID{postID}); err != nil {
+	if _, err := redispkg.PostLike.Merge(ctx, user, interaction.Snapshot{Entries: []interaction.Entry{{ID: postID}}}, nil); err != nil {
 		t.Fatalf("BackfillPostLikes: %v", err)
 	}
 	if err := redispkg.UpdatePostStatistics(postID, &redispkg.PostStatistics{}); err != nil {
 		t.Fatalf("seed stats: %v", err)
 	}
-	got, err := cache.Set(ctx, user, postID, false)
+	got, err := cache.Set(ctx, user, postID, interaction.NewChange(false, false))
 	if err != nil || got != domain.ToggleResultUnliked {
 		t.Fatalf("Set(false) = %d, %v; want unliked", got, err)
 	}
@@ -128,7 +129,7 @@ func TestPostLikeCache_ConcurrentLikes(t *testing.T) {
 	users := make([]uuid.UUID, n)
 	for i := range users {
 		users[i] = sharedomain.NewID()
-		testkit.CleanupKeys(t, redispkg.GetUserPostLikeListKey(users[i]))
+		testkit.CleanupKeys(t, redispkg.GetUserPostLikeListKey(users[i]), redispkg.GetUserPostLikePendingKey(users[i]))
 	}
 
 	var wg sync.WaitGroup
@@ -138,7 +139,7 @@ func TestPostLikeCache_ConcurrentLikes(t *testing.T) {
 			wg.Add(1)
 			go func(u uuid.UUID) {
 				defer wg.Done()
-				if _, err := cache.Set(ctx, u, postID, true); err != nil {
+				if _, err := cache.Set(ctx, u, postID, interaction.NewChange(false, true)); err != nil {
 					errs <- err
 				}
 			}(u)
@@ -165,7 +166,7 @@ func TestCommentLikeCache_SetIsIdempotent(t *testing.T) {
 	cache := infrastructure.NewCommentLikeCache()
 	user, commentID := sharedomain.NewID(), sharedomain.NewID()
 	zsetKey, statsKey := redispkg.GetUserCommentLikeListKey(user), legacyCommentStatsKey(commentID)
-	testkit.CleanupKeys(t, statsKey, zsetKey)
+	testkit.CleanupKeys(t, statsKey, zsetKey, redispkg.GetUserCommentLikePendingKey(user))
 
 	for i, s := range []struct {
 		liked bool
@@ -177,7 +178,7 @@ func TestCommentLikeCache_SetIsIdempotent(t *testing.T) {
 		{false, domain.ToggleResultUnchanged},
 		{true, domain.ToggleResultLiked},
 	} {
-		got, err := cache.Set(ctx, user, commentID, s.liked)
+		got, err := cache.Set(ctx, user, commentID, interaction.NewChange(false, s.liked))
 		if err != nil || got != s.want {
 			t.Fatalf("step %d Set(%v) = %d, %v; want %d", i, s.liked, got, err, s.want)
 		}
@@ -192,7 +193,7 @@ func TestCommentLikeCache_SetIsIdempotent(t *testing.T) {
 	if ttl := redispkg.Client.TTL(ctx, zsetKey).Val(); ttl <= 0 {
 		t.Fatalf("%s TTL = %v, want renewed positive TTL", zsetKey, ttl)
 	}
-	checked, err := redispkg.BatchCheckCommentLiked(ctx, user, []uuid.UUID{commentID})
+	checked, err := redispkg.CommentLike.BatchCheck(ctx, user, []uuid.UUID{commentID})
 	if err != nil || !checked.Hits[commentID] {
 		t.Fatalf("BatchCheckCommentLiked after re-like = %v, %v; want liked", checked.Hits, err)
 	}
@@ -206,7 +207,7 @@ func TestCommentLikeCache_LeavesLegacyStatsUntouched(t *testing.T) {
 	cache := infrastructure.NewCommentLikeCache()
 	user, commentID := sharedomain.NewID(), sharedomain.NewID()
 	statsKey := legacyCommentStatsKey(commentID)
-	testkit.CleanupKeys(t, statsKey, redispkg.GetUserCommentLikeListKey(user))
+	testkit.CleanupKeys(t, statsKey, redispkg.GetUserCommentLikeListKey(user), redispkg.GetUserCommentLikePendingKey(user))
 
 	const legacyTTL = time.Minute
 	if err := redispkg.Client.HSet(ctx, statsKey, "like_count", 7).Err(); err != nil {
@@ -216,7 +217,7 @@ func TestCommentLikeCache_LeavesLegacyStatsUntouched(t *testing.T) {
 		t.Fatalf("expire legacy stats: %v", err)
 	}
 	for _, liked := range []bool{true, false} {
-		if _, err := cache.Set(ctx, user, commentID, liked); err != nil {
+		if _, err := cache.Set(ctx, user, commentID, interaction.NewChange(false, liked)); err != nil {
 			t.Fatalf("Set(%v): %v", liked, err)
 		}
 	}

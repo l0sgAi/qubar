@@ -48,7 +48,8 @@ func newTestPost(t *testing.T, db *gorm.DB) uuid.UUID {
 func newTestUser(t *testing.T) uuid.UUID {
 	t.Helper()
 	u := sharedomain.NewID()
-	testkit.CleanupKeys(t, redispkg.GetUserPostLikeListKey(u), redispkg.GetUserCommentLikeListKey(u))
+	testkit.CleanupKeys(t, redispkg.GetUserPostLikeListKey(u), redispkg.GetUserCommentLikeListKey(u),
+		redispkg.GetUserPostLikePendingKey(u), redispkg.GetUserCommentLikePendingKey(u))
 	return u
 }
 

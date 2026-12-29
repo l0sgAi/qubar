@@ -58,6 +58,10 @@ func (f siteSearchPGFixture) ReadPublicPosts(ctx context.Context, _ agentapp.Rep
 // 临时索引按测试隔离，模拟 CDC 尚未追上 PG。显式映射保证无业务索引和模板时也能测试。
 func siteSearchIndex(t *testing.T, docs map[uuid.UUID]uuid.UUID) elasticsearch.PostCandidateIndex {
 	t.Helper()
+	return siteSearchIndexForTitle(t, docs, "focus 旧标题")
+}
+func siteSearchIndexForTitle(t *testing.T, docs map[uuid.UUID]uuid.UUID, title string) elasticsearch.PostCandidateIndex {
+	t.Helper()
 	client := testkit.ES(t)
 	index := "qubar-site-search-" + sharedomain.NewID().String()
 	mapping := `{"settings":{"number_of_shards":1,"number_of_replicas":0},"mappings":{"properties":{"id":{"type":"keyword"},"circle_id":{"type":"keyword"},"title":{"type":"text","fields":{"keyword":{"type":"keyword"}}},"summary":{"type":"text"}}}}`
@@ -86,7 +90,7 @@ func siteSearchIndex(t *testing.T, docs map[uuid.UUID]uuid.UUID) elasticsearch.P
 		if err := enc.Encode(map[string]any{"index": map[string]any{"_index": index, "_id": id}}); err != nil {
 			t.Fatal(err)
 		}
-		if err := enc.Encode(map[string]any{"id": id, "circle_id": circle, "status": 1, "deleted": 0, "title": "focus 旧标题", "summary": "过期摘要"}); err != nil {
+		if err := enc.Encode(map[string]any{"id": id, "circle_id": circle, "status": 1, "deleted": 0, "title": title, "summary": "过期摘要"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -122,7 +126,7 @@ func TestSiteSearchAuthoritativePG(t *testing.T) {
 	index := siteSearchIndex(t, map[uuid.UUID]uuid.UUID{
 		trigger: home, current: home, foreign: other, moved: home, removed: home, draft: home,
 	})
-	visibility := circleapp.NewCircleVisibility(reader.circles, nil, nil)
+	visibility := circleapp.NewCircleVisibility(reader.circles, nil)
 	search := agentSiteSearch{delegate: postapp.GuestPostSearch{Index: index, Visibility: visibility}}
 	scope := agentapp.ReplyScope{AgentID: sharedomain.NewID(), CircleID: home, PostID: trigger, Public: true, Trigger: agentdomain.TriggerSourceMention}
 	ids, err := search.Search(t.Context(), scope, "focus", 11)

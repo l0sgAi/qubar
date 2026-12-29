@@ -23,12 +23,16 @@ type UserRepository interface {
 	// GetByProviderIDOrEmail 按 OAuth provider ID 或 email 查询（OAuth 登录用）。
 	// lookupField 是 db 列名（google_id/github_id/microsoft_id）。
 	GetByProviderIDOrEmail(ctx context.Context, lookupField, providerID, email string) (*SysUser, error)
-	// Save 整行保存（OAuth 首次登录后补 provider_id 用）。
-	Save(ctx context.Context, user *SysUser) error
+	// BindProviderID 仅给仍有效的账号补写缺失的 OAuth ID。
+	BindProviderID(ctx context.Context, id uuid.UUID, field, providerID string) error
 }
 
 // UserCache 是 user 领域的缓存接口（可选，由 infrastructure 实现）。
 type UserCache interface {
+	// BlockUser 原子阻断登录和回填、删除缓存。重复调用安全。
+	BlockUser(ctx context.Context, userID uuid.UUID) error
+	// IsBlocked 读取账号阻断标记，出错时不能授权。
+	IsBlocked(ctx context.Context, userID uuid.UUID) (bool, error)
 	// GetUser 从缓存读取用户信息。未命中返回 nil, nil。
 	GetUser(ctx context.Context, userID uuid.UUID) (*SysUser, error)
 	// SetUser 写入用户信息缓存。

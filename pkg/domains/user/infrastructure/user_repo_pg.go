@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // userRepoPG 基于 GORM 的 UserRepository 实现。
@@ -92,26 +93,37 @@ func (r *userRepoPG) UpdateFields(ctx context.Context, userID uuid.UUID, fields 
 		Updates(fields).Error
 }
 
-// GetByProviderIDOrEmail 按 OAuth provider ID 或 email 查询。
-//
-// 对应旧 oauth.go 中的查询：
-//
-//	WHERE (google_id = ? OR email = ?) AND deleted = 0
+// GetByProviderIDOrEmail 保留已软删除行，防止同一外部身份换邮箱后重新注册。
 func (r *userRepoPG) GetByProviderIDOrEmail(ctx context.Context, lookupField, providerID, email string) (*domain.SysUser, error) {
 	var user domain.SysUser
-	err := r.db.WithContext(ctx).
-		Where("("+lookupField+" = ? OR email = ?) AND deleted = ?", providerID, email, 0).
-		First(&user).Error
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, nil
-		}
-		return nil, err
+	query := r.db.WithContext(ctx).Where("email = ?", email)
+	if providerID != "" {
+		query = query.Or(clause.Eq{Column: lookupField, Value: providerID})
 	}
-	return &user, nil
+	// 两种身份命中不同行时，优先处理已禁用或已删除的匹配项。
+	err := query.Order("deleted DESC, status ASC").First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	return &user, err
 }
 
-// Save 整行保存。
-func (r *userRepoPG) Save(ctx context.Context, user *domain.SysUser) error {
-	return r.db.WithContext(ctx).Save(user).Error
+// BindProviderID 只写指定列，避免整行 Save 用旧快照复活并发禁用、删除的账号。
+func (r *userRepoPG) BindProviderID(ctx context.Context, id uuid.UUID, field, providerID string) error {
+	switch field {
+	case "google_id", "github_id", "microsoft_id":
+	default:
+		return errors.New("unknown OAuth provider column")
+	}
+	res := r.db.WithContext(ctx).Model(&domain.SysUser{}).
+		Where("id = ? AND status = 1 AND deleted = 0", id).
+		Where("("+field+" IS NULL OR "+field+" IN ?)", []string{"", providerID}).
+		Update(field, providerID)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return domain.ErrAccountBlocked
+	}
+	return nil
 }

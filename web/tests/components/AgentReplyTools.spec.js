@@ -22,6 +22,7 @@ const off = {
   site_search: false, get_post: false, web_search: false,
   scope: 'current_circle', max_calls: 0, max_results: 0, web_daily_quota: 0
 }
+const defaults = { ...off, site_search: true, web_search: true, web_daily_quota: 3 }
 const agent = { id: 'bot', name: 'bot', model: 'model', trigger_mode: 3 }
 const circle = { scope: 'circle', circleId: 'c1' }
 const withTools = tools => ({ ...agent, auto_config: { reply_tools: { ...off, ...tools } } })
@@ -61,28 +62,27 @@ afterEach(() => {
 })
 
 describe('回复工具表单与管理接口', () => {
-  it.each(['site_search', 'get_post', 'web_search'])('全局新建，键盘单开 %s', async key => {
+  it.each(['site_search', 'get_post', 'web_search'])('全局新建，键盘独立切换 %s', async key => {
     mock.onGet('/agent/reply-tools').reply(...success(caps))
     mock.onPost('/agent').reply(...success(agent))
     await open({}, 'en-US')
-    expect(draft()).toEqual(off)
+    expect(draft()).toEqual(defaults)
     expect(section().text()).toContain('third party')
     expect(section().text()).toContain('manual replies')
     const toggle = switches()[['site_search', 'get_post', 'web_search'].indexOf(key)]
     expect(toggle.attributes('aria-label')).toBe(enUS.agent.replyTools[key])
     await toggle.trigger('keydown', { key: ' ' })
     await toggle.trigger('keyup', { key: ' ' })
-    if (key === 'web_search') draft().web_daily_quota = 1
     await submit()
     expect(sent('post').auto_config).toEqual({
-      reply_tools: { ...off, [key]: true, web_daily_quota: key === 'web_search' ? 1 : 0 }
+      reply_tools: { [key]: !defaults[key] }
     })
   })
 
   it.each([
     ['/agent', {}, getAgentDetail],
     ['/circle/agent', circle, getCircleAgentDetail]
-  ])('%s 组合、重读、全关，仅替换工具子对象', async (prefix, props, detail) => {
+  ])('%s 组合、重读、全关，仅提交变化的字段', async (prefix, props, detail) => {
     const config = { ...off, site_search: true, get_post: true, web_search: true,
       max_results: 5, max_calls: 1, web_daily_quota: 20 }
     if (!props.scope) config.scope = 'all_public'
@@ -90,15 +90,18 @@ describe('回复工具表单与管理接口', () => {
     const original = { ...agent, auto_config: { auto_post: { enabled: false }, auto_reply: { enabled: false } } }
     mock.onGet(prefix + '/reply-tools').reply(...success(caps))
     mock.onPut(url).reply(req => success({ ...original, ...JSON.parse(req.data) }))
-    mock.onGet(url).reply(() => success({ ...original, ...sent('put') }))
+    mock.onGet(url).reply(() => success(withTools({ ...defaults, ...sent('put').auto_config.reply_tools })))
     await open({ ...props, agent: original })
     expect(mock.history.get[0].params).toEqual(props.scope ? { circle_id: 'c1' } : undefined)
     expect(section().findAll('input[type=radio]')).toHaveLength(props.scope ? 0 : 2)
-    expect(section().text()).toContain('公开圈发帖 @')
+    expect(section().text()).toContain('公开圈发帖或评论 @ 机器人、直接追问')
     expect(section().text()).toContain('资料不足时可能不附引用')
     Object.assign(draft(), config)
     await submit()
-    expect(sent('put')).toEqual({ auto_config: { reply_tools: config } })
+    expect(sent('put')).toEqual({ auto_config: { reply_tools: {
+      get_post: true, max_results: 5, max_calls: 1, web_daily_quota: 20,
+      ...(props.scope ? {} : { scope: 'all_public' })
+    } } })
     expect(wrapper.emitted('success')).toHaveLength(1)
     await wrapper.setProps({ show: false })
     await wrapper.setProps({ show: true, agent: (await detail('bot')).data })
@@ -106,7 +109,7 @@ describe('回复工具表单与管理接口', () => {
     expect(draft()).toEqual(config)
     for (const toggle of switches()) await toggle.trigger('click')
     await submit()
-    expect(sent('put')).toEqual({ auto_config: { reply_tools: { ...config,
+    expect(sent('put')).toEqual({ auto_config: { reply_tools: {
       site_search: false, get_post: false, web_search: false } } })
   })
 
@@ -120,7 +123,7 @@ describe('回复工具表单与管理接口', () => {
     draft().scope = 'current_circle'
     draft().get_post = true
     await submit()
-    expect(sent('post')).toMatchObject({ circle_id: 'c1', auto_config: { reply_tools: { ...off, get_post: true } } })
+    expect(sent('post')).toMatchObject({ circle_id: 'c1', auto_config: { reply_tools: { get_post: true } } })
   })
 
   it.each([true, false])('普通圈管理员只读，创建与编辑均不混提，服务端 can_edit=%s', async canEdit => {
@@ -155,7 +158,7 @@ describe('回复工具表单与管理接口', () => {
     await wrapper.setProps({ agent: { ...agent, id: 'next' } })
     resolve(success(caps))
     await flushPromises()
-    expect(draft()).toEqual(off)
+    expect(draft()).toEqual(defaults)
     expect(section().text()).toContain('暂时只读')
     wrapper.vm.formData.name = 'new'
     draft().web_search = true
@@ -164,12 +167,12 @@ describe('回复工具表单与管理接口', () => {
     await wrapper.setProps({ show: false })
     await wrapper.setProps({ show: true })
     await flushPromises()
-    expect(draft()).toEqual(off)
+    expect(draft()).toEqual(defaults)
     expect(switches()[0].props('disabled')).toBe(false)
     await switches()[0].trigger('click')
     await wrapper.setProps({ show: false })
     await wrapper.setProps({ show: true })
-    expect(draft()).toEqual(off)
+    expect(draft()).toEqual(defaults)
   })
 
   it('区分平台限制和联网服务缺失，保留已保存值，收紧上限不影响改名', async () => {
@@ -199,23 +202,63 @@ describe('回复工具表单与管理接口', () => {
     expect(switches().every(s => s.props('disabled'))).toBe(true)
   })
 
-  it('平台关闭可预存，零预算不能开启联网', async () => {
+  it.each([['/agent', {}], ['/circle/agent', circle]])('%s 新建采用平台上限内的默认值，不覆盖缺省字段', async (prefix, props) => {
+    mock.onGet(prefix + '/reply-tools').reply(...success({ ...caps, web_daily_quota: 2 }))
+    mock.onPost(prefix).reply(...success(agent))
+    await open(props)
+    expect(draft()).toEqual({ ...defaults, web_daily_quota: 2 })
+    await submit()
+    expect(sent('post')).not.toHaveProperty('auto_config')
+  })
+
+  it('平台关闭仍可单独预存，未配置的零上限不写回', async () => {
     mock.onGet('/agent/reply-tools').reply(...success({ ...caps, enabled: false, web_daily_quota: 0 }))
     mock.onPut('/agent/bot').reply(...success(agent))
     await open({ agent })
     expect(section().text()).toContain('平台已关闭')
-    draft().web_search = true
+    expect(draft().web_daily_quota).toBe(0)
+    draft().get_post = true
     await submit()
-    expect(section().text()).toContain('请关闭联网搜索')
-    expect(mock.history.put).toHaveLength(0)
-    Object.assign(draft(), { web_search: false, get_post: true })
+    expect(sent('put').auto_config.reply_tools).toEqual({ get_post: true })
+  })
+
+  it('明确清零并保留开关，回读显式关闭和零额度', async () => {
+    mock.onGet('/agent/reply-tools').reply(...success(caps))
+    mock.onPut('/agent/bot').reply(...success(agent))
+    await open({ agent })
+    Object.assign(draft(), { site_search: false, web_daily_quota: 0 })
+    await flushPromises()
+    expect(section().text()).toContain('此机器人的日限额为 0')
     await submit()
-    expect(sent('put').auto_config.reply_tools.get_post).toBe(true)
+    expect(sent('put').auto_config.reply_tools).toEqual({ site_search: false, web_daily_quota: 0 })
+    await wrapper.setProps({ show: false })
+    await wrapper.setProps({ show: true, agent: { ...agent, auto_config: sent('put').auto_config } })
+    await flushPromises()
+    expect(draft()).toEqual({ ...defaults, site_search: false, web_daily_quota: 0 })
+  })
+
+  it('收紧平台额度后仍可关闭联网，不把超限的旧值或只读字段写回', async () => {
+    mock.onGet('/agent/reply-tools').reply(...success(caps))
+    mock.onPut('/agent/bot').reply(...success(agent))
+    await open({ agent: withTools({ web_search: true, web_daily_quota: 50, scope: 'all_public' }) })
+    Object.assign(draft(), { web_search: false, can_edit: true, tools: caps.tools })
+    await submit()
+    expect(sent('put')).toEqual({ auto_config: { reply_tools: { web_search: false } } })
+  })
+
+  it('区分平台无额度与机器人明确清零', async () => {
+    mock.onGet('/agent/reply-tools').reply(...success({
+      ...caps, tools: { ...caps.tools, web_search: 'no_quota' }, web_daily_quota: 0
+    }))
+    await open()
+    expect(section().text()).toContain('平台或单机器人联网额度为 0')
+    expect(switches()[0].props('disabled')).toBe(false)
+    expect(draft().web_search).toBe(true)
   })
 
   it.each([
     ['max_calls', -1], ['max_calls', 4], ['max_results', 6], ['max_results', 1.5],
-    ['web_daily_quota', 21], ['web_daily_quota', 0], ['web_daily_quota', null]
+    ['web_daily_quota', 21], ['web_daily_quota', -1], ['web_daily_quota', null]
   ])('拦截非法值 %s=%s', async (field, value) => {
     mock.onGet('/agent/reply-tools').reply(...success(caps))
     await open({ agent })
@@ -232,13 +275,13 @@ describe('回复工具表单与管理接口', () => {
     else update.replyOnce(status, { code: status === 403 ? 203 : 201, message: 'rejected' })
     mock.onPut('/agent/bot').reply(...success(agent))
     await open({ agent })
-    draft().site_search = true
+    draft().site_search = false
     await submit()
     expect(message.error).toHaveBeenCalledWith(status === 'network' ? 'Network Error' : 'rejected')
     expect(message.success).not.toHaveBeenCalled()
     expect(wrapper.emitted('success')).toBeUndefined()
     expect(wrapper.emitted('update:show')).toBeUndefined()
-    expect(draft().site_search).toBe(true)
+    expect(draft().site_search).toBe(false)
     await submit()
     expect(sent('put')).toEqual(JSON.parse(mock.history.put[0].data))
     expect(message.success).toHaveBeenCalledTimes(1)

@@ -12,7 +12,7 @@ const PostHotCapPrefix = "post:hotcap:"
 
 // CircleHotPrefix 圈子热度增量累加器 key 前缀
 // 完整key格式: circle:hot:{circle_id}
-// string(int)：累加帖子 hot 的 fan-out Δ；CircleHotSyncer 定时 GETDEL 读后清零并落库。TTL 50h。
+// string(int)：累加帖子 hot 的 fan-out Δ，CircleHotSyncer 原子转入暂存键后落库。TTL 50h。
 // 与 circle:stats:{circle_id} 的 hot 字段区别：本 key 是 Δ 累加器（待落库），stats hash 是读路径热值。
 const CircleHotPrefix = "circle:hot:"
 
@@ -24,4 +24,16 @@ func GetPostHotCapKey(postID uuid.UUID) string {
 // GetCircleHotKey 获取圈子热度增量累加器的完整 key。
 func GetCircleHotKey(circleID uuid.UUID) string {
 	return CircleHotPrefix + circleID.String()
+}
+
+// CircleHotPendingPrefix 暂存已领取的圈子热度，独立于旧版 GETDEL 的扫描范围。
+// string「PG 事务号:有符号增量」，不设 TTL，确认事务结果后才清理。
+const CircleHotPendingPrefix = "circle:hot_pending:"
+
+// CircleHotScanPattern 同时发现累加键和独立的暂存键，调用方还需核对前缀与圈子 ID。
+const CircleHotScanPattern = "circle:hot*"
+
+// GetCircleHotPendingKey 获取单个圈子未确认的热度增量键。
+func GetCircleHotPendingKey(circleID uuid.UUID) string {
+	return CircleHotPendingPrefix + circleID.String()
 }
