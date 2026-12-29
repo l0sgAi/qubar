@@ -250,6 +250,32 @@
       ]
     }
   },
+  "342": {
+    "34346de1fa0deefbd787b2746b1d0bb211bc0f3451e0bff4207bced24a687217": {
+      "expected": "失败后保留已领取增量，回补不覆盖并发写入，提交结果不明时按事务状态恢复。",
+      "cases": [
+        "circle_hot_failure",
+        "circle_hot_recovery",
+        "circle_hot_concurrent",
+        "circle_hot_claim_timeout"
+      ]
+    },
+    "b10251b24fdeb5dd804f6510e01b4de873505fb5898ca15fbe1e98bc7a0da0aa": {
+      "expected": "真实 PostgreSQL 和 Redis 验证领取后清零、扫描中断、非负下限、软删除和失败后增量保留。",
+      "cases": [
+        "circle_hot_scan",
+        "circle_hot_failure",
+        "circle_hot_bounds"
+      ]
+    },
+    "3af3387d201d3983e0ccb5b40b6d102b6bf327abb08bb3797e9396f71b18c685": {
+      "expected": "全仓验证及真实栈集成成功，未跳过用例。",
+      "cases": [
+        "verify",
+        "integration"
+      ]
+    }
+  },
   "361": {
     "27cb627f7f3d79f690dcf479226037f3306844970e62ed6b984d48a3b1877b04": {
       "expected": "设计文档列明三工具输入输出、权限、调用流程、敏感数据、失败处理和分阶段启停。",
@@ -1318,6 +1344,32 @@
       "cases": [
         "markdown_article",
         "markdown_summary",
+        "verify"
+      ]
+    }
+  },
+  "344": {
+    "e6bfc7703bfa3f3544d25b688589cb41358b53d700e76eec84c45d0f9ab6496d": {
+      "expected": "Go 指令与锁定摘要的构建镜像一致，达到 1.26.12。现有 CI 读取同一模块文件。",
+      "cases": [
+        "go_toolchain"
+      ]
+    },
+    "66156d6d2b56d94272c4c586198036f6932754e9a9c2b63ded9c5fd1d0a58883": {
+      "expected": "x/net 版本至少为 v0.64.0，不引入替换。",
+      "cases": [
+        "go_toolchain"
+      ]
+    },
+    "eaaf4281743ff8884e8e6b7b3ec21cb6b52b36d702f25dff3e93e113c55a5633": {
+      "expected": "专项扫描不再报告本次五项公告。扫描结果见本次 PR，离线验收复核版本。",
+      "cases": [
+        "go_toolchain"
+      ]
+    },
+    "4f3455473302ab49b5e349e47a23260efac4ce3375282c40c10f38bea4a01585": {
+      "expected": "全仓验证及迁移回放成功。",
+      "cases": [
         "verify"
       ]
     }

@@ -791,6 +791,42 @@
     "domains/aiagent/infrastructure",
     "TestFastSearchCancelAndTimeout"
   ],
+  "circle_hot_claim_timeout": [
+    "真实 Redis 客户端在领取请求读超时后不重发，避免旧事务误领新增量",
+    "unit",
+    "server/storage/redis",
+    "TestCircleHotClaimNoReplay"
+  ],
+  "circle_hot_failure": [
+    "事务回滚保留正负增量，并发写入合并且重试只生效一次",
+    "pg",
+    "server/storage/redpanda",
+    "TestCircleHotSyncerFailure"
+  ],
+  "circle_hot_scan": [
+    "后续扫描失败时前面页面的增量仍可读取",
+    "pg",
+    "server/storage/redpanda",
+    "TestCircleHotSyncerPartialScan"
+  ],
+  "circle_hot_bounds": [
+    "零值、负数下限、越界隔离、软删除和冷热缓存符合约定",
+    "pg",
+    "server/storage/redpanda",
+    "TestCircleHotSyncerBounds"
+  ],
+  "circle_hot_recovery": [
+    "进程中断后按事务结果回补，未决不抢占，已提交不重复计入",
+    "pg",
+    "server/storage/redpanda",
+    "TestCircleHotSyncerRecovery"
+  ],
+  "circle_hot_concurrent": [
+    "多个同步器并发扫描时同一批增量只结算一次",
+    "pg",
+    "server/storage/redpanda",
+    "TestCircleHotSyncerConcurrent"
+  ],
   "post_batch_locks": [
     "多种行序并发写入同一组帖子，无死锁且核对各项增量",
     "pg",
@@ -829,6 +865,10 @@
   ],
   "reply_docs": [
     "回复工具权限、契约、灰度、监控与停用边界",
+    "suite"
+  ],
+  "go_toolchain": [
+    "核对 Go 工具链、构建镜像版本与摘要、x/net 的版本下限和校验和条目",
     "suite"
   ],
   "markdown_module": [
