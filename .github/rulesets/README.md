@@ -11,7 +11,7 @@ GitHub 上的分支规则、仓库设置和标签不在代码里，这里记录�
 - 由 `risk-gate` 核验高风险审批，保留真人 `/approve <head-sha>`，允许受托的本地 Agent 经 main 工作流独立审批。新提交需重新审批。见[维护手册](../../docs/ops/agent-workflow-runbook.md)。
 - `claude-review` 是必需检查：没配 `CLAUDE_CODE_OAUTH_TOKEN` 或额度用完时所有 PR 都会卡住，需要 admin 在 PR 上越过规则合并。
 - admin 可以在 PR 上越过规则合并（`bypass_mode: pull_request`），但不能直接 push 到 develop。
-- **生效顺序**：`pr-gate`（`pull_request_target`）和所有 claude-code-action 工作流都只按默认分支（main）上的版本运行。
+- **生效顺序**：`pr-gate-signal` 在 `pull_request` 下无权限通知。`pr-gate` 只在默认分支 main 处理 `workflow_run`、审批评论与补跑。见[启动失败与切换验收](../../docs/ops/agent-workflow-runbook.md#pr-gate-启动失败与切换验收)。
   先把工作流发版到 main、装好 Claude GitHub App、配好 `CLAUDE_CODE_OAUTH_TOKEN`，确认 PR 上出现了 `risk-gate` / `claude-review` 状态，
   再更新规则把它们设为必需检查，否则所有 PR 都会卡住。
 
@@ -39,7 +39,7 @@ gh api -X PUT repos/l0sgAi/qubar/rulesets/$id --input .github/rulesets/develop.j
 - **安全更新提到 main**：Dependabot 的安全更新（Settings → Code security → Dependabot security updates）固定提到默认分支 `main`，
   `target-branch` 改不了它。这类 PR **不要合并**（会绕过 develop 的全部闸口，且 develop → main 只由人发版）。二选一：
   - 关闭（默认）：每周的分组版本更新会把同一依赖升到最新，等它合入 develop 再发版，alert 随之关闭。
-  - 急需时改目标分支，然后关闭再打开一次（改 base 不会触发 `pull_request` / `pull_request_target`，reopen 会）：
+  - 急需时改目标分支，然后关闭再打开一次（`edited` 只让风险闸口重查目标，重新打开才会触发其余 PR 检查）：
 
     ```bash
     gh pr edit <PR> --base develop
