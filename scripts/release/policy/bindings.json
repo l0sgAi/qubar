@@ -1403,5 +1403,46 @@
         "integration"
       ]
     }
+  },
+  "417": {
+    "84a489d8f3c68e0488fb02366ecafdcd73ffe55f13d3c6a4ec08bda964a64872": {
+      "expected": "授权充足时，全局中文和圈内英文表单依次为站内开、详情关、联网开，日限额为 3。逐个键盘反转并恢复，保留移动端、范围、布局与权限检查。",
+      "cases": [
+        "browser",
+        "vitest"
+      ]
+    },
+    "ac8dbc18213ca2a5f9f47beee1e00cc9e3dd1e113190178f85dafe9f08e88f1b": {
+      "expected": "账号会话签发及后续私信重放用例均有通过事件并能复核，全量集成无跳过，隔离容器清理完成。",
+      "cases": [
+        "account_issue",
+        "dm_replay_429",
+        "integration",
+        "cleanup"
+      ]
+    },
+    "e702dfc2da844f2bcd3776c77688a6a80fd54399a9bb64394d52c1e89da8b424": {
+      "expected": "每个登记的 Go 测试名均能通过观察值校验和回执复核。敏感值、篡改、失败、缺失与跳过仍被拒绝。",
+      "cases": [
+        "workflow"
+      ]
+    },
+    "e199960629c3981dcb74e6fb9b3118ebb65150117582a4cfb1212a36b6f1b11d": {
+      "expected": "全仓验证、验收脚本、真实依赖集成和前端覆盖率与构建通过，隔离浏览器与账号用例均通过。预演与正式回执分开。",
+      "cases": [
+        "verify",
+        "workflow",
+        "integration",
+        "web_check",
+        "browser",
+        "account_issue"
+      ]
+    },
+    "e02e87b75deba56e17a58ff37d900f9c73fbff0ec7af69d1409665e16df266ae": {
+      "expected": "按发布手册核对变更片段和条款映射，保留既有覆盖。旧草稿绑定原提交，新提交须重新验收。",
+      "cases": [
+        "workflow"
+      ]
+    }
   }
 }
