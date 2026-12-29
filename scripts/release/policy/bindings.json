@@ -31,6 +31,50 @@
       ]
     }
   },
+  "276": {
+    "934c04e4a5fdba0e4ddd044a29e994db214d64183ed2da82a478219278471cb0": {
+      "expected": "会话锁后查重或唯一索引竞争命中时回滚会话写入，重放无持久化副作用。",
+      "cases": [
+        "dm_replay_429",
+        "dm_race",
+        "dm_savepoint",
+        "dm_retry"
+      ]
+    },
+    "c10a2121fa8aaced855fd19aa6f665a1d82db238240314215c5addfbda9481f1": {
+      "expected": "仅首条消息占用当天新会话名额。旧空会话、并发和事务失败按实际结果结算。",
+      "cases": [
+        "dm_first_message",
+        "dm_race",
+        "dm_refund",
+        "dm_rate_settle"
+      ]
+    },
+    "c327b98190706e047f8489fa72968c11c32a861f709d62fc8e3eb3de01bfd23d": {
+      "expected": "正常重试得到原消息，跨接收方同键不留空行，满额后新键被拒绝并返回 429。",
+      "cases": [
+        "dm_replay_429",
+        "dm_retry",
+        "message"
+      ]
+    },
+    "50998c8e14cbd936d835eec4eb886c48cc6a88ade286210a31c6766bf5eaea1d": {
+      "expected": "私信设计与接口契约中的重放、名额预占退还和首条消息判定与回归用例一致。",
+      "cases": [
+        "dm_replay_429",
+        "dm_first_message",
+        "dm_rate_settle"
+      ]
+    },
+    "510e6307eb6ceeda2d2214dc642843c7015c7c3cbb33176311a04a10aa0931d5": {
+      "expected": "全仓验证、迁移和真实依赖集成运行成功且无测试跳过。",
+      "cases": [
+        "verify",
+        "migration",
+        "integration"
+      ]
+    }
+  },
   "331": {
     "e8c46cb0d5e42a5a8120313a8e4a99a746228ea94f4d46a494807452ddffade1": {
       "expected": "记录部署硬件和同机组件、压测入口、场景配比、时窗及数据规模。",
