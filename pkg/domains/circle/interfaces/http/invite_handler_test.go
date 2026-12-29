@@ -113,7 +113,7 @@ func (stubInviteRepo) GetByTokenHash(context.Context, string) (*domain.CircleInv
 // inviteInvalidErr 经真实 service 取得 errInviteInvalid（未导出哨兵）。
 func inviteInvalidErr(t *testing.T) error {
 	t.Helper()
-	svc := application.NewCircleService(nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := application.NewCircleService(nil, nil, nil, nil, nil, nil, nil)
 	svc.SetInviteLinkRepository(stubInviteRepo{})
 	_, err := svc.PreviewInvite(context.Background(), "unknown")
 	if !application.IsInviteInvalidErr(err) {

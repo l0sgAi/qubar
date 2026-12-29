@@ -182,8 +182,8 @@ func newJoinedFixture() *joinedFixture {
 		cache:    newFakeJoinedCache(),
 		base:     time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
 	}
-	f.svc = NewCircleService(nil, f.repo, nil, nil, f.cache, f.searcher, nil, nil).(*circleServiceImpl)
-	f.svc.visibility = newCircleVisibility(&visRepo{}, f.repo, nil) // 无私密圈
+	f.svc = NewCircleService(nil, f.repo, nil, nil, f.cache, f.searcher, nil).(*circleServiceImpl)
+	f.svc.visibility = NewCircleVisibility(&visRepo{}, f.repo) // 无私密圈
 	return f
 }
 

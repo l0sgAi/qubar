@@ -157,6 +157,9 @@ COMMENT ON COLUMN domains.circle.update_time IS '更新时间';
 CREATE UNIQUE INDEX idx_circle_name ON domains.circle(name) WHERE deleted = 0;
 -- 如果使用了 slug 用于 URL 访问
 CREATE UNIQUE INDEX idx_circle_slug ON domains.circle(slug) WHERE deleted = 0;
+
+-- #414 私密圈可见性列表按当前加入方式读取，已删除的私密圈也要过滤仍残留在搜索索引中的帖子。
+CREATE INDEX idx_circle_private_visibility ON domains.circle(id) WHERE join_type = 2;
 ```
 
 ## 成员权限表

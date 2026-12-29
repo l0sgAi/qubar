@@ -126,7 +126,7 @@ func TestSiteSearchAuthoritativePG(t *testing.T) {
 	index := siteSearchIndex(t, map[uuid.UUID]uuid.UUID{
 		trigger: home, current: home, foreign: other, moved: home, removed: home, draft: home,
 	})
-	visibility := circleapp.NewCircleVisibility(reader.circles, nil, nil)
+	visibility := circleapp.NewCircleVisibility(reader.circles, nil)
 	search := agentSiteSearch{delegate: postapp.GuestPostSearch{Index: index, Visibility: visibility}}
 	scope := agentapp.ReplyScope{AgentID: sharedomain.NewID(), CircleID: home, PostID: trigger, Public: true, Trigger: agentdomain.TriggerSourceMention}
 	ids, err := search.Search(t.Context(), scope, "focus", 11)
