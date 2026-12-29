@@ -15,6 +15,7 @@ import (
 	likeapp "interestBar/pkg/domains/like/application"
 	redispkg "interestBar/pkg/server/storage/redis"
 	sharedomain "interestBar/pkg/shared/domain"
+	"interestBar/pkg/shared/interaction"
 	"interestBar/pkg/shared/testkit"
 
 	"github.com/google/uuid"
@@ -27,7 +28,7 @@ func newInteractionUser(t *testing.T) uuid.UUID {
 	u := newTestUser(t)
 	testkit.CleanupKeys(t,
 		redispkg.GetUserPostLikeLoadedKey(u),
-		redispkg.GetUserPostCollectListKey(u), redispkg.GetUserPostCollectLoadedKey(u),
+		redispkg.GetUserPostCollectPendingKey(u), redispkg.GetUserPostCollectListKey(u), redispkg.GetUserPostCollectLoadedKey(u),
 		redispkg.GetUserCommentLikeLoadedKey(u),
 	)
 	return u
@@ -122,7 +123,7 @@ func TestPostInteractions_FullLoadNegativeCache(t *testing.T) {
 	}
 
 	// 收藏设值脚本同样维护 ZSET：取消收藏后立即为 false，标记仍完整
-	if _, err := redispkg.SetPostCollect(ctx, user, collected, false); err != nil {
+	if _, err := redispkg.PostCollect.Set(ctx, user, collected, interaction.NewChange(true, false)); err != nil {
 		t.Fatalf("SetPostCollect(false): %v", err)
 	}
 	if _, collectedMap, _ = postSvc.BatchCheckInteractions(ctx, user, all); collectedMap[collected] {

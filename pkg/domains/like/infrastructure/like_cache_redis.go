@@ -7,6 +7,8 @@ import (
 	"interestBar/pkg/domains/like/domain"
 	redispkg "interestBar/pkg/server/storage/redis"
 
+	"interestBar/pkg/shared/interaction"
+
 	"github.com/google/uuid"
 )
 
@@ -20,8 +22,8 @@ func NewPostLikeCache() domain.PostLikeCache {
 	return &postLikeCacheRedis{}
 }
 
-func (c *postLikeCacheRedis) Set(ctx context.Context, userID, postID uuid.UUID, liked bool) (domain.ToggleResult, error) {
-	r, err := redispkg.SetPostLike(ctx, userID, postID, liked)
+func (c *postLikeCacheRedis) Set(ctx context.Context, userID, postID uuid.UUID, change interaction.Change) (domain.ToggleResult, error) {
+	r, err := redispkg.PostLike.Set(ctx, userID, postID, change)
 	if err != nil {
 		return 0, err
 	}
@@ -40,8 +42,8 @@ func NewCommentLikeCache() domain.CommentLikeCache {
 	return &commentLikeCacheRedis{}
 }
 
-func (c *commentLikeCacheRedis) Set(ctx context.Context, userID, commentID uuid.UUID, liked bool) (domain.ToggleResult, error) {
-	r, err := redispkg.SetCommentLike(ctx, userID, commentID, liked)
+func (c *commentLikeCacheRedis) Set(ctx context.Context, userID, commentID uuid.UUID, change interaction.Change) (domain.ToggleResult, error) {
+	r, err := redispkg.CommentLike.Set(ctx, userID, commentID, change)
 	if err != nil {
 		return 0, err
 	}

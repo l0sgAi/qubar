@@ -19,6 +19,72 @@
     "组件、权限和接口回归，禁止空集与跳过",
     "web"
   ],
+  "pending_post_like": [
+    "帖子点赞全量装载和逐批回填不会恢复已取消的点赞",
+    "pg",
+    "composition",
+    "TestPendingPostLike"
+  ],
+  "pending_comment_like": [
+    "评论点赞全量装载和逐批回填尊重用户的最新操作",
+    "pg",
+    "composition",
+    "TestPendingCommentLike"
+  ],
+  "pending_collect": [
+    "收藏读取旧快照后不覆盖后续取消和新增",
+    "pg",
+    "composition",
+    "TestPendingPostCollect"
+  ],
+  "pending_race": [
+    "数据库读期间出现新操作，单条、全量和逐批结果及缓存均遵从最新状态",
+    "pg",
+    "server/storage/redis",
+    "TestInteractionPendingRace"
+  ],
+  "pending_rollback": [
+    "连续变更时只撤销对应版本，避免回滚覆盖后续操作或重复计数",
+    "pg",
+    "server/storage/redis",
+    "TestInteractionPendingRollback"
+  ],
+  "pending_expiry": [
+    "每个目标独立过期，读操作及其他目标写入不续期",
+    "pg",
+    "server/storage/redis",
+    "TestInteractionPendingExpiry"
+  ],
+  "pending_capacity": [
+    "超容量后降级为部分缓存，不误判完整集合",
+    "pg",
+    "server/storage/redis",
+    "TestInteractionMergeCapacity"
+  ],
+  "collect_repair": [
+    "旧缓存与明细不一致时幂等修复，不改变计数或重复投递",
+    "pg",
+    "composition",
+    "TestPendingCollectRepair"
+  ],
+  "collect_rollback": [
+    "投递失败时补偿收藏流水并同步缓存，避免撤销较新状态",
+    "pg",
+    "composition",
+    "TestPendingCollectRollback"
+  ],
+  "collect_version": [
+    "只回滚指定版本的同步收藏流水，保留较新的操作",
+    "pg",
+    "domains/collect/infrastructure",
+    "TestCollectRepo_RejectsStaleVersion"
+  ],
+  "pending_ttl": [
+    "按各自刷写窗口计算覆盖期限，独立过期",
+    "unit",
+    "server/storage/redis",
+    "TestInteractionPendingTTL"
+  ],
   "like": [
     "两次有效点赞、重复不增、取消后 PG 与 Redis 收敛",
     "pg",

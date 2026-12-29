@@ -202,6 +202,54 @@
       ]
     }
   },
+  "337": {
+    "5440533337bd898107897d2c5411b8b991659bf125bbd92da752035a5fa0ab3f": {
+      "expected": "帖子赞、评论赞和收藏在取消后不会因旧查询或装载变回有效状态。",
+      "cases": [
+        "pending_post_like",
+        "pending_comment_like",
+        "pending_collect",
+        "pending_race"
+      ]
+    },
+    "9de00f175f1b9f12252528601e7e96bcef93763ef51946a30e3082e9cdd289f8": {
+      "expected": "待落库的新增操作不会被全量或逐批读取旧值覆盖。",
+      "cases": [
+        "pending_post_like",
+        "pending_comment_like",
+        "pending_collect",
+        "pending_race"
+      ]
+    },
+    "74424a8b47c52a722209b545a2b77c3f9bda08717fc2f44567ae205be89d6f53": {
+      "expected": "待落库覆盖期限从刷写配置派生，覆盖 10 秒及 60 秒窗口。",
+      "cases": [
+        "pending_ttl",
+        "pending_expiry"
+      ]
+    },
+    "5d307da94f6151573512a9f90383d55e4482bde1def6dd614f5fdda3c5b94de5": {
+      "expected": "全量、逐批及单条读取回归通过，互动写入和消费链路可用。",
+      "cases": [
+        "pending_post_like",
+        "pending_comment_like",
+        "pending_collect",
+        "pending_rollback",
+        "pending_capacity",
+        "collect_version",
+        "collect_repair",
+        "collect_rollback",
+        "like"
+      ]
+    },
+    "7288320fcd3b0f8eb8f5c69f1088163410d190cff1c8021a7984cacf50fdad3a": {
+      "expected": "全仓验证及真实栈集成通过且无用例跳过。",
+      "cases": [
+        "verify",
+        "integration"
+      ]
+    }
+  },
   "361": {
     "27cb627f7f3d79f690dcf479226037f3306844970e62ed6b984d48a3b1877b04": {
       "expected": "设计文档列明三工具输入输出、权限、调用流程、敏感数据、失败处理和分阶段启停。",

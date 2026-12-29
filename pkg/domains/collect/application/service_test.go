@@ -5,9 +5,11 @@ import (
 	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"interestBar/pkg/domains/collect/domain"
 	"interestBar/pkg/logger"
+	"interestBar/pkg/shared/interaction"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -26,7 +28,8 @@ type fakeCollectCache struct {
 	setErr     error
 }
 
-func (c *fakeCollectCache) Set(_ context.Context, _, postID uuid.UUID, collected bool) (domain.ToggleResult, error) {
+func (c *fakeCollectCache) Set(_ context.Context, _, postID uuid.UUID, change interaction.Change) (domain.ToggleResult, error) {
+	collected := change.Want
 	c.setArgs = append(c.setArgs, collected)
 	if c.setErr != nil {
 		return 0, c.setErr
@@ -35,7 +38,7 @@ func (c *fakeCollectCache) Set(_ context.Context, _, postID uuid.UUID, collected
 	return domain.ToggleResultUnchanged, nil
 }
 func (c *fakeCollectCache) StatsExists(context.Context, uuid.UUID) (bool, error) { return true, nil }
-func (c *fakeCollectCache) BatchCheck(_ context.Context, _ uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, []uuid.UUID, error) {
+func (c *fakeCollectCache) BatchCheck(_ context.Context, _ uuid.UUID, ids []uuid.UUID) (interaction.Check, error) {
 	hits := map[uuid.UUID]bool{}
 	var missed []uuid.UUID
 	for _, id := range ids {
@@ -44,14 +47,14 @@ func (c *fakeCollectCache) BatchCheck(_ context.Context, _ uuid.UUID, ids []uuid
 			missed = append(missed, id)
 		}
 	}
-	return hits, missed, nil
+	return interaction.Check{Hits: hits, Missed: missed}, nil
 }
-func (c *fakeCollectCache) Backfill(_ context.Context, _ uuid.UUID, ids []uuid.UUID) error {
-	c.backfilled = append(c.backfilled, ids...)
-	for _, id := range ids {
-		c.inZset[id] = true
+func (c *fakeCollectCache) Merge(_ context.Context, _ uuid.UUID, snapshot interaction.Snapshot, _ []uuid.UUID) (map[uuid.UUID]bool, error) {
+	for _, entry := range snapshot.Entries {
+		c.backfilled = append(c.backfilled, entry.ID)
+		c.inZset[entry.ID] = true
 	}
-	return nil
+	return nil, nil
 }
 
 // fakeCollectRepo 模拟 post_collect 流水：SetCollected 只在状态迁移时返回 changed=true。
@@ -66,13 +69,19 @@ func (r *fakeCollectRepo) ListCollectedPostIDs(context.Context, uuid.UUID, strin
 func (r *fakeCollectRepo) IsCollected(_ context.Context, _, postID uuid.UUID) (bool, error) {
 	return r.rows[postID], r.dbErr
 }
-func (r *fakeCollectRepo) SetCollected(_ context.Context, _, postID uuid.UUID, active bool) (bool, error) {
+func (r *fakeCollectRepo) SetCollected(_ context.Context, _, postID uuid.UUID, active bool) (time.Time, error) {
 	if r.dbErr != nil {
-		return false, r.dbErr
+		return time.Time{}, r.dbErr
 	}
-	changed := r.rows[postID] != active
+	if r.rows[postID] == active {
+		return time.Time{}, nil
+	}
 	r.rows[postID] = active
-	return changed, nil
+	return time.Now(), nil
+}
+
+func (r *fakeCollectRepo) RollbackCollected(ctx context.Context, userID, postID uuid.UUID, _ time.Time) (time.Time, error) {
+	return r.SetCollected(ctx, userID, postID, !r.rows[postID])
 }
 
 type fakeCollectPublisher struct {
@@ -159,8 +168,8 @@ func TestCollectToggle_DBFailureLeavesCacheUntouched(t *testing.T) {
 
 type failingSetRepo struct{ *fakeCollectRepo }
 
-func (r *failingSetRepo) SetCollected(context.Context, uuid.UUID, uuid.UUID, bool) (bool, error) {
-	return false, errors.New("db down")
+func (r *failingSetRepo) SetCollected(context.Context, uuid.UUID, uuid.UUID, bool) (time.Time, error) {
+	return time.Time{}, errors.New("db down")
 }
 
 func TestCollectToggle_CacheFailureStillSucceeds(t *testing.T) {

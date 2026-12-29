@@ -80,46 +80,14 @@ func (c *postStatsCacheRedis) IncrCommentCount(ctx context.Context, postID uuid.
 	return redispkg.IncrementPostCommentCount(postID)
 }
 
-// postLikeCacheRedis 基于 Redis ZSET 的 PostLikeCache 实现。
-type postLikeCacheRedis struct{}
-
-// NewPostLikeCache 构造 PostLikeCache。
+// NewPostLikeCache 构造帖子点赞状态读缓存。
 func NewPostLikeCache() domain.PostLikeCache {
-	return &postLikeCacheRedis{}
+	return redispkg.PostLike
 }
 
-func (c *postLikeCacheRedis) BatchCheck(ctx context.Context, userID uuid.UUID, postIDs []uuid.UUID) (domain.InteractionCheck, error) {
-	r, err := redispkg.BatchCheckPostLiked(ctx, userID, postIDs)
-	return toInteractionCheck(r), err
-}
-
-func (c *postLikeCacheRedis) Backfill(ctx context.Context, userID uuid.UUID, likedPostIDs []uuid.UUID) error {
-	return redispkg.BackfillPostLikes(userID, likedPostIDs)
-}
-
-func (c *postLikeCacheRedis) LoadAll(ctx context.Context, userID uuid.UUID, entries []domain.InteractionEntry, complete bool) error {
-	return redispkg.LoadPostLikes(ctx, userID, toRedisEntries(entries), complete)
-}
-
-// postCollectCacheRedis 基于 Redis ZSET 的 PostCollectCache 实现（只读 BatchCheck/Backfill）。
-type postCollectCacheRedis struct{}
-
-// NewPostCollectCache 构造 PostCollectCache。
+// NewPostCollectCache 构造帖子收藏状态读缓存。
 func NewPostCollectCache() domain.PostCollectCache {
-	return &postCollectCacheRedis{}
-}
-
-func (c *postCollectCacheRedis) BatchCheck(ctx context.Context, userID uuid.UUID, postIDs []uuid.UUID) (domain.InteractionCheck, error) {
-	r, err := redispkg.BatchCheckPostCollected(ctx, userID, postIDs)
-	return toInteractionCheck(r), err
-}
-
-func (c *postCollectCacheRedis) Backfill(ctx context.Context, userID uuid.UUID, collectedPostIDs []uuid.UUID) error {
-	return redispkg.BackfillPostCollects(userID, collectedPostIDs)
-}
-
-func (c *postCollectCacheRedis) LoadAll(ctx context.Context, userID uuid.UUID, entries []domain.InteractionEntry, complete bool) error {
-	return redispkg.LoadPostCollects(ctx, userID, toRedisEntries(entries), complete)
+	return redispkg.PostCollect
 }
 
 // postShareCountCacheRedis 基于 Redis String 的 PostShareCountCache 实现（读 + 冷 key 回种，#233）。
@@ -136,16 +104,4 @@ func (c *postShareCountCacheRedis) BatchGet(ctx context.Context, postIDs []uuid.
 
 func (c *postShareCountCacheRedis) SeedIfAbsent(ctx context.Context, counts map[uuid.UUID]int64) error {
 	return redispkg.SeedPostShareCounts(ctx, counts)
-}
-
-func toInteractionCheck(r redispkg.InteractionCheck) domain.InteractionCheck {
-	return domain.InteractionCheck{Hits: r.Hits, Missed: r.Missed, Loadable: r.State == redispkg.InteractionUnloaded}
-}
-
-func toRedisEntries(entries []domain.InteractionEntry) []redispkg.InteractionEntry {
-	out := make([]redispkg.InteractionEntry, len(entries))
-	for i, e := range entries {
-		out[i] = redispkg.InteractionEntry{ID: e.ID, At: e.At}
-	}
-	return out
 }

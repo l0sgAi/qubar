@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"interestBar/pkg/shared/interaction"
+
 	"github.com/google/uuid"
 )
 
@@ -74,25 +76,8 @@ type AutoReplyCommentRow struct {
 	PostCircleID uuid.UUID  `gorm:"column:post_circle_id"`
 }
 
-// LikeCheck 用户评论点赞 ZSET 批查结果。
-type LikeCheck struct {
-	// Hits 每个查询 commentID → 是否命中缓存（已赞）；未命中为 false。
-	Hits map[uuid.UUID]bool
-	// Missed 缓存无法判定、需回源 DB 的 commentID；ZSET 已完整加载时为空（缺失即未赞）。
-	Missed []uuid.UUID
-	// Loadable 完整加载标记不存在：调用方可一次性全量装载该用户的评论点赞（#129）。
-	Loadable bool
-}
-
-// CommentLikeCache 评论点赞状态缓存（Redis ZSET + 完整加载标记）。
-type CommentLikeCache interface {
-	// BatchCheck 批量检查用户是否点赞了多条评论。
-	BatchCheck(ctx context.Context, userID uuid.UUID, commentIDs []uuid.UUID) (LikeCheck, error)
-	// Backfill 回填 DB 查询确认的点赞状态到 ZSET。
-	Backfill(ctx context.Context, userID uuid.UUID, likedCommentIDs []uuid.UUID) error
-	// LoadAll 全量装载用户的评论点赞并写完整加载标记；complete=false（超过装载上限）只写超限标记。
-	LoadAll(ctx context.Context, userID uuid.UUID, likes []CommentLike, complete bool) error
-}
+// CommentLikeCache 读取评论点赞状态，回填时合并用户更新的操作。
+type CommentLikeCache interface{ interaction.Cache }
 
 // CommentEventPublisher 评论事件发布（异步累积帖子热度 + CF 互动）。
 type CommentEventPublisher interface {

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"interestBar/pkg/domains/post/domain"
+	"interestBar/pkg/shared/interaction"
 
 	"github.com/google/uuid"
 )
@@ -20,11 +21,16 @@ type fakeInteractionCache struct {
 	loads      int
 }
 
-func (c *fakeInteractionCache) BatchCheck(_ context.Context, _ uuid.UUID, postIDs []uuid.UUID) (domain.InteractionCheck, error) {
+func (c *fakeInteractionCache) BatchCheck(_ context.Context, _ uuid.UUID, postIDs []uuid.UUID) (interaction.Check, error) {
 	if c.err != nil {
-		return domain.InteractionCheck{}, c.err
+		return interaction.Check{}, c.err
 	}
-	chk := domain.InteractionCheck{Hits: make(map[uuid.UUID]bool, len(postIDs)), Loadable: !c.complete && !c.overflow}
+	chk := interaction.Check{Hits: make(map[uuid.UUID]bool, len(postIDs))}
+	if c.complete {
+		chk.State = interaction.Complete
+	} else if c.overflow {
+		chk.State = interaction.Overflow
+	}
 	for _, id := range postIDs {
 		chk.Hits[id] = c.members[id]
 		if !c.members[id] && !c.complete {
@@ -34,25 +40,26 @@ func (c *fakeInteractionCache) BatchCheck(_ context.Context, _ uuid.UUID, postID
 	return chk, nil
 }
 
-func (c *fakeInteractionCache) Backfill(_ context.Context, _ uuid.UUID, postIDs []uuid.UUID) error {
-	c.backfilled = append(c.backfilled, postIDs...)
-	return nil
-}
-
-func (c *fakeInteractionCache) LoadAll(_ context.Context, _ uuid.UUID, entries []domain.InteractionEntry, complete bool) error {
+func (c *fakeInteractionCache) Merge(_ context.Context, _ uuid.UUID, snapshot interaction.Snapshot, _ []uuid.UUID) (map[uuid.UUID]bool, error) {
+	if snapshot.State == interaction.Unloaded {
+		for _, entry := range snapshot.Entries {
+			c.backfilled = append(c.backfilled, entry.ID)
+		}
+		return nil, nil
+	}
 	c.loads++
-	if !complete {
+	if snapshot.State == interaction.Overflow {
 		c.overflow = true
-		return nil
+		return nil, nil
 	}
 	if c.members == nil {
 		c.members = map[uuid.UUID]bool{}
 	}
-	for _, e := range entries {
-		c.members[e.ID] = true
+	for _, entry := range snapshot.Entries {
+		c.members[entry.ID] = true
 	}
 	c.complete = true
-	return nil
+	return nil, nil
 }
 
 func dbWith(liked ...uuid.UUID) (func(context.Context, uuid.UUID, []uuid.UUID) (map[uuid.UUID]bool, error), *[][]uuid.UUID) {
@@ -99,7 +106,7 @@ func TestResolveInteraction_CacheMissFallsBackToDBAndBackfills(t *testing.T) {
 	cache := &fakeInteractionCache{members: map[uuid.UUID]bool{cached: true}, overflow: true}
 	db, calls := dbWith(expired)
 
-	got := resolveInteraction(context.Background(), "like", uuid.New(), []uuid.UUID{cached, expired, notLiked}, cache, db, noList)
+	got := interaction.ResolveBatch(context.Background(), "like", uuid.New(), []uuid.UUID{cached, expired, notLiked}, cache, db, noList)
 
 	if !got[cached] || !got[expired] || got[notLiked] {
 		t.Fatalf("got %v", got)
@@ -119,7 +126,7 @@ func TestResolveInteraction_FirstMissLoadsAllThenSkipsDB(t *testing.T) {
 	db, dbCalls := dbWith(liked)
 	list, listCalls := listWith(3, liked)
 
-	got := resolveInteraction(context.Background(), "like", uuid.New(), []uuid.UUID{liked, notLiked}, cache, db, list)
+	got := interaction.ResolveBatch(context.Background(), "like", uuid.New(), []uuid.UUID{liked, notLiked}, cache, db, list)
 	if !got[liked] || got[notLiked] {
 		t.Fatalf("got %v", got)
 	}
@@ -127,7 +134,7 @@ func TestResolveInteraction_FirstMissLoadsAllThenSkipsDB(t *testing.T) {
 		t.Fatalf("want one full load and no IN query, list=%d db=%v loads=%d", *listCalls, *dbCalls, cache.loads)
 	}
 
-	got = resolveInteraction(context.Background(), "like", uuid.New(), []uuid.UUID{liked, notLiked, uuid.New()}, cache, db, list)
+	got = interaction.ResolveBatch(context.Background(), "like", uuid.New(), []uuid.UUID{liked, notLiked, uuid.New()}, cache, db, list)
 	if !got[liked] || got[notLiked] {
 		t.Fatalf("second call got %v", got)
 	}
@@ -141,10 +148,10 @@ func TestResolveInteraction_OverflowFallsBackToBatchQuery(t *testing.T) {
 	liked := uuid.New()
 	cache := &fakeInteractionCache{}
 	db, dbCalls := dbWith(liked)
-	list, listCalls := listWith(interactionFullLoadLimit + 1)
+	list, listCalls := listWith(interaction.FullLoadLimit + 1)
 
 	for i := 0; i < 2; i++ {
-		got := resolveInteraction(context.Background(), "collect", uuid.New(), []uuid.UUID{liked}, cache, db, list)
+		got := interaction.ResolveBatch(context.Background(), "collect", uuid.New(), []uuid.UUID{liked}, cache, db, list)
 		if !got[liked] {
 			t.Fatalf("call %d got %v", i, got)
 		}
@@ -159,7 +166,7 @@ func TestResolveInteraction_FullLoadErrorUsesDB(t *testing.T) {
 	cache := &fakeInteractionCache{}
 	db, calls := dbWith(id)
 
-	got := resolveInteraction(context.Background(), "like", uuid.New(), []uuid.UUID{id}, cache, db, noList)
+	got := interaction.ResolveBatch(context.Background(), "like", uuid.New(), []uuid.UUID{id}, cache, db, noList)
 
 	if !got[id] || len(*calls) != 1 || cache.loads != 0 {
 		t.Fatalf("got %v, db calls %v, loads %d", got, *calls, cache.loads)
@@ -171,7 +178,7 @@ func TestResolveInteraction_AllHitsSkipDB(t *testing.T) {
 	cache := &fakeInteractionCache{members: map[uuid.UUID]bool{id: true}}
 	db, calls := dbWith()
 
-	got := resolveInteraction(context.Background(), "like", uuid.New(), []uuid.UUID{id}, cache, db, noList)
+	got := interaction.ResolveBatch(context.Background(), "like", uuid.New(), []uuid.UUID{id}, cache, db, noList)
 
 	if !got[id] || len(*calls) != 0 {
 		t.Fatalf("got %v, db calls %v", got, *calls)
@@ -183,7 +190,7 @@ func TestResolveInteraction_CacheErrorUsesDB(t *testing.T) {
 	cache := &fakeInteractionCache{err: errors.New("redis down")}
 	db, calls := dbWith(id)
 
-	got := resolveInteraction(context.Background(), "collect", uuid.New(), []uuid.UUID{id}, cache, db, noList)
+	got := interaction.ResolveBatch(context.Background(), "collect", uuid.New(), []uuid.UUID{id}, cache, db, noList)
 
 	if !got[id] || len(*calls) != 1 {
 		t.Fatalf("got %v, db calls %v", got, *calls)
@@ -194,7 +201,7 @@ func TestResolveInteraction_NilCacheUsesDBOnly(t *testing.T) {
 	id := uuid.New()
 	db, _ := dbWith(id)
 
-	got := resolveInteraction(context.Background(), "collect", uuid.New(), []uuid.UUID{id}, nil, db, noList)
+	got := interaction.ResolveBatch(context.Background(), "collect", uuid.New(), []uuid.UUID{id}, nil, db, noList)
 
 	if !got[id] {
 		t.Fatalf("got %v", got)
@@ -208,7 +215,7 @@ func TestResolveInteraction_DBErrorKeepsCacheResults(t *testing.T) {
 		return nil, errors.New("db down")
 	}
 
-	got := resolveInteraction(context.Background(), "like", uuid.New(), []uuid.UUID{hit, miss}, cache, failing, noList)
+	got := interaction.ResolveBatch(context.Background(), "like", uuid.New(), []uuid.UUID{hit, miss}, cache, failing, noList)
 
 	if !got[hit] || got[miss] {
 		t.Fatalf("got %v", got)

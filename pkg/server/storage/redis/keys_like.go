@@ -43,3 +43,17 @@ func GetUserPostLikeLoadedKey(userID uuid.UUID) string {
 func GetUserCommentLikeLoadedKey(userID uuid.UUID) string {
 	return UserCommentLikeLoadedPrefix + userID.String()
 }
+
+// 待落库点赞 Hash，按目标独立过期，保留至少两个点赞刷写窗口。值含期望状态、操作版本与时间。
+const (
+	UserPostLikePendingPrefix    = "user:like:posts:pending:"
+	UserCommentLikePendingPrefix = "user:like:comments:pending:"
+)
+
+func GetUserPostLikePendingKey(userID uuid.UUID) string {
+	return UserPostLikePendingPrefix + userID.String()
+}
+
+func GetUserCommentLikePendingKey(userID uuid.UUID) string {
+	return UserCommentLikePendingPrefix + userID.String()
+}

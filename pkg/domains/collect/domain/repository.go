@@ -2,6 +2,9 @@ package domain
 
 import (
 	"context"
+	"time"
+
+	"interestBar/pkg/shared/interaction"
 
 	"github.com/google/uuid"
 )
@@ -21,14 +24,10 @@ type PostTarget interface {
 type PostCollectCache interface {
 	// Set 原子设置帖子收藏状态（collected=true 收藏 / false 取消）。
 	// 已处于期望状态时返回 ToggleResultUnchanged，不修改计数。
-	Set(ctx context.Context, userID, postID uuid.UUID, collected bool) (ToggleResult, error)
+	Set(ctx context.Context, userID, postID uuid.UUID, change interaction.Change) (ToggleResult, error)
 	// StatsExists 检查帖子统计 Hash 是否存在（用于恢复缓存）。
 	StatsExists(ctx context.Context, postID uuid.UUID) (bool, error)
-	// BatchCheck 批量检查用户是否收藏了多个帖子（信息流「是否已收藏」回显）。
-	// 返回：已收藏的 map、需回源 DB 的 postID 列表（ZSET 已完整加载时为空，缺失即未收藏）、error。
-	BatchCheck(ctx context.Context, userID uuid.UUID, postIDs []uuid.UUID) (collected map[uuid.UUID]bool, missed []uuid.UUID, err error)
-	// Backfill 回填 DB 查询确认的收藏状态到 ZSET。
-	Backfill(ctx context.Context, userID uuid.UUID, collectedPostIDs []uuid.UUID) error
+	interaction.Cache
 }
 
 // CollectEventPublisher 收藏事件发布（异步持久化到 DB）。
@@ -49,6 +48,8 @@ type PostCollectRepository interface {
 	IsCollected(ctx context.Context, userID, postID uuid.UUID) (bool, error)
 	// SetCollected 同步 upsert 收藏流水行（active=true 新增/恢复，active=false 标记取消）。
 	// 供 Toggle 即时入库：收藏流水是「我的收藏」列表的权威源，必须即时可见。
-	// 返回 changed：行状态是否真正发生迁移（已处于期望态为 false）。幂等、并发安全。
-	SetCollected(ctx context.Context, userID, postID uuid.UUID, active bool) (changed bool, err error)
+	// 返回迁移后的行版本（更新时间）；已处于期望态时返回零时间。
+	SetCollected(ctx context.Context, userID, postID uuid.UUID, active bool) (version time.Time, err error)
+	// RollbackCollected 仅撤销指定版本的迁移，已被更新时返回零时间。
+	RollbackCollected(ctx context.Context, userID, postID uuid.UUID, version time.Time) (time.Time, error)
 }
