@@ -2,7 +2,7 @@
 
 // post_share_count_integration_test.go 帖子分享数展示（#233）端到端集成测试（make test-integration）：
 // 生产装配的 PostService 详情 / 列表（PG 来源的收藏列表、circle 与 ES 来源列表共用的 BatchGetShareCounts）
-// 与 ShareService 分享自增读同一个 Redis post:sharecnt，冷启动 / 缓存缺失从 PG post.share_count 回种；
+// 与 ShareService 分享刷新读同一个 Redis post:sharecnt，冷启动 / 缓存缺失从 PG post.share_count 回种；
 // is_shared 在详情与信息流交互态桥接器里口径一致。ES 来源列表（搜索 / 用户帖子 / 首页 / 热榜 / 发现 / 最近浏览）
 // 的组装依赖 ES 文档，开发栈没有 CDC，这里只覆盖它们共用的 known=nil 回源路径。
 package composition
@@ -66,13 +66,20 @@ func TestPostShareCount_DetailAndListsConsistent(t *testing.T) {
 	}
 
 	// 1. 冷启动：Redis 无 key，从 PG share_count 恢复并回种
+	// PG 冗余列由分享明细重算，确保两者都包含相同的五位历史分享用户。
+	for range 5 {
+		if err := db.Exec("INSERT INTO domains.post_share (id, user_id, post_id) VALUES (?, ?, ?)",
+			sharedomain.NewID(), sharedomain.NewID(), postID).Error; err != nil {
+			t.Fatalf("insert historical share: %v", err)
+		}
+	}
 	setPG(5)
 	assertAll("cold start", 5)
 	if v, err := redispkg.Client.Get(ctx, key).Int(); err != nil || v != 5 {
 		t.Fatalf("seeded cache = %d, %v; want 5", v, err)
 	}
 
-	// 2. 分享自增后（PG 尚未落库）详情与列表同时看到新值，PG 旧值不会覆盖缓存
+	// 2. 分享刷新后（PG 尚未落库）详情与列表同时看到新值，PG 旧值不会覆盖缓存
 	sharer := newShareCountViewer(t, postID)
 	res, err := shareSvc.SharePost(ctx, sharer, postID)
 	if err != nil || !res.FirstShare || res.ShareCount != 6 {

@@ -96,37 +96,73 @@ func TestShareRepo_ConcurrentSameUser(t *testing.T) {
 	}
 }
 
-// 分享数缓存：冷 key 不自增；SET NX 回种不覆盖已有值；落库后校准只升不降。
-func TestShareCountCache_SeedIncrReconcile(t *testing.T) {
+// 按同一帖的查询开始顺序刷新。模拟详情回种、并发分享、失败撤销与旧查询迟到。
+func TestShareCountCache_ConcurrentRefresh(t *testing.T) {
 	t.Parallel()
 	testkit.Redis(t)
 	cache := infrastructure.NewShareCountCache()
 	ctx := t.Context()
 	postID := sharedomain.NewID()
-	key := redispkg.GetPostShareCountKey(postID)
-	testkit.CleanupKeys(t, key)
-
-	if _, ok, err := cache.IncrIfCached(ctx, postID); err != nil || ok {
-		t.Fatalf("IncrIfCached on cold key = ok %v, %v; want not cached", ok, err)
+	key, marker := redispkg.GetPostShareCountKey(postID), redispkg.GetPostShareRefreshKey(postID)
+	testkit.CleanupKeys(t, key, marker)
+	begin := func() uuid.UUID {
+		t.Helper()
+		token := sharedomain.NewID()
+		if err := cache.BeginRefresh(ctx, postID, token); err != nil {
+			t.Fatal(err)
+		}
+		if ttl := redispkg.Client.TTL(ctx, marker).Val(); ttl <= 0 {
+			t.Fatalf("pending refresh TTL = %v, want > 0", ttl)
+		}
+		return token
 	}
-	if redispkg.Client.Exists(ctx, key).Val() != 0 {
-		t.Fatal("IncrIfCached must not create a cold key")
+	finish := func(token uuid.UUID, n int64, want bool) {
+		t.Helper()
+		if ok, err := cache.FinishRefresh(ctx, postID, token, n); err != nil || ok != want {
+			t.Fatalf("FinishRefresh(%d) = %v, %v; want %v", n, ok, err, want)
+		}
 	}
 	if _, ok, err := cache.Get(ctx, postID); err != nil || ok {
 		t.Fatalf("Get on cold key = ok %v, %v", ok, err)
 	}
-
-	if v, err := cache.Seed(ctx, postID, 3); err != nil || v != 3 {
-		t.Fatalf("Seed = %d, %v; want 3", v, err)
+	old, latest := begin(), begin()
+	if err := redispkg.SeedPostShareCounts(ctx, map[uuid.UUID]int64{postID: 3}); err != nil {
+		t.Fatal(err)
+	}
+	finish(old, 2, false)
+	finish(latest, 3, true)
+	if n, _, _ := cache.Get(ctx, postID); n != 3 {
+		t.Fatalf("refresh after read seed = %d, want 3", n)
 	}
 	if ttl := redispkg.Client.TTL(ctx, key).Val(); ttl <= 0 {
-		t.Fatalf("seeded key TTL = %v, want > 0", ttl)
+		t.Fatalf("refreshed key TTL = %v, want > 0", ttl)
 	}
-	if v, err := cache.Seed(ctx, postID, 1); err != nil || v != 3 {
-		t.Fatalf("second Seed = %d, %v; want existing 3 kept", v, err)
+	// 另一位用户触发的统计重算也看见了待投递的第 4 条明细，并提前抬高缓存。
+	pending := begin()
+	if fixed, err := redispkg.ReconcilePostShareCounts(map[uuid.UUID]int64{postID: 4}); err != nil || fixed != 1 {
+		t.Fatalf("reconcile before rollback = %d, %v; want 1 fixed", fixed, err)
 	}
-	if v, ok, err := cache.IncrIfCached(ctx, postID); err != nil || !ok || v != 4 {
-		t.Fatalf("IncrIfCached = %d, %v, %v; want 4", v, ok, err)
+	finish(begin(), 3, true)
+	finish(pending, 4, false)
+	if n, _, _ := cache.Get(ctx, postID); n != 3 {
+		t.Fatalf("late count after rollback = %d, want 3", n)
+	}
+	finish(begin(), 0, true)
+	if n, err := redispkg.Client.Exists(ctx, key, marker).Result(); err != nil || n != 0 {
+		t.Fatalf("keys after last rollback = %d, %v; want 0", n, err)
+	}
+}
+
+// 统计消费者落库后只升不降，不写冷 key。
+func TestShareCountCache_Reconcile(t *testing.T) {
+	t.Parallel()
+	testkit.Redis(t)
+	cache := infrastructure.NewShareCountCache()
+	ctx := t.Context()
+	postID := sharedomain.NewID()
+	testkit.CleanupKeys(t, redispkg.GetPostShareCountKey(postID))
+	if _, err := redispkg.SeedPostShareCount(ctx, postID, 4); err != nil {
+		t.Fatal(err)
 	}
 
 	// 校准：低于 PG 抬高，高于 PG 不降；不存在的 key 跳过

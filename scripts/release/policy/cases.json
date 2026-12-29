@@ -31,6 +31,48 @@
     "server/storage/redpanda",
     "TestPostStats_LikeReplay"
   ],
+  "share_distinct": [
+    "不同用户同时首次分享后计数与各自事件、明细一致",
+    "unit",
+    "domains/share/application",
+    "TestSharePost_ConcurrentDistinctUsers"
+  ],
+  "share_parallel_users": [
+    "两位不同分享人的计数交错完成时，较早的查询不能覆盖新值",
+    "unit",
+    "domains/share/application",
+    "TestSharePost_LateCountAfterAnotherUser"
+  ],
+  "share_canceled": [
+    "客户端取消且投递失败时仍能补偿明细及并发写入的缓存",
+    "unit",
+    "domains/share/application",
+    "TestSharePost_CanceledPublishRollsBackSeed"
+  ],
+  "share_race": [
+    "发布前重复请求回种后，首个请求完成时不会再多计一次",
+    "unit",
+    "domains/share/application",
+    "TestSharePost_RepeatSeedsBeforePublish"
+  ],
+  "share_parallel": [
+    "同一用户并发分享只有一个首次、一个事件，分享人数为一",
+    "unit",
+    "domains/share/application",
+    "TestSharePost_ConcurrentSameUser"
+  ],
+  "share_late": [
+    "投递失败后迟到的旧计数不能覆盖补偿结果",
+    "unit",
+    "domains/share/application",
+    "TestSharePost_LateCountAfterRollback"
+  ],
+  "share_cache": [
+    "并发刷新计数时旧请求不会覆盖新的有效计数",
+    "pg",
+    "domains/share/infrastructure",
+    "TestShareCountCache_ConcurrentRefresh"
+  ],
   "share": [
     "并发多次请求仅首次生效，核对事件数",
     "pg",
