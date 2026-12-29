@@ -1,0 +1,14 @@
+# 只产生 GitHub 的运行记录。PR 可修改此文件，因此不能在这里判风险、传可信参数或申请写权限。
+name: pr-gate-signal
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review, converted_to_draft, edited]
+
+permissions: {}
+
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    steps:
+      - run: 'true'

@@ -41,7 +41,7 @@ python3 scripts/agent-workflow.py finish 80 --issue 42 --sha "$HEAD_SHA" --execu
 1. 原会话持续查询 `status`。检查失败时按返回的链接查看日志或 Claude 意见，修复后跑本地验证，推回原分支。冲突需要本地解决，禁止强推。每次 head 变化都要重新核对授权范围、完整 SHA 和检查。任务超出授权、被暂停或需要产品决策时向维护者汇报阻塞原因。
 2. `approve` 向 main 上的 `pr-gate` 发起一次独立派发。工作流只接受有写权限的用户身份，拒绝重新运行、其他分支和不匹配的 SHA。授权来源、调用者、时间、PR 和完整 SHA 记在运行摘要中，状态链接回该运行。对话本身由受托会话核实，GitHub 只能验证调用身份和引用，无法验证聊天内容。引用会公开，勿填密钥、私密会话内容或访问链接。真人仍可独立评论 `/approve <sha>`。Agent 禁止发真人审批评论或自行写通过状态。
 3. `finish` 每次推进一步，先核对显式给定的 issue、PR 与 SHA。低风险等待已有自动合并。高风险合并前重新读取分支、标签、实时必需检查、Claude 结论、批准证据及当前写权限，锁定完整 head，禁止管理员绕过。仅代合并已批准的 PR 时用 `merge 80 --sha "$HEAD_SHA" --execute`。合并后用 `finish` 确认关闭，develop 不是默认分支，必要时显式关闭关联的在审 issue。回报 PR、提交、检查结果和 issue 状态。
-4. 若 `pr-gate` 未启动（#376），先核对高风险路径和标签，再用 `gh workflow run pr-gate.yml -R l0sgAi/qubar --ref main -f pr=<PR>` 补跑。普通补跑不提供授权。不得移除风险或暂停标签。
+4. 若 `pr-gate` 未启动（[#376](#pr-gate-启动失败与切换验收)），先核对当前提交和路径。切换前遇到高风险 PR 须先确认已有 `risk:high`，再用 `gh workflow run pr-gate.yml -R l0sgAi/qubar --ref main -f pr=<PR>` 补跑。普通补跑不提供授权。不得移除风险或暂停标签。
 
 ### CI 范围、测量和切换
 
@@ -197,10 +197,28 @@ gh secret list -R l0sgAi/qubar
 
 ## 生效条件（为什么改了工作流没反应）
 
-- `pull_request_target`（`pr-gate`）、`issues` / `issue_comment`（`agent-dispatch`、`claude`、`/approve`）、`schedule`（`pr-sync`、`agent-dispatch` 补位、`agent-patrol`、`agent-metrics`）、`workflow_run`（`agent-fix`）都只按 **main** 上的工作流运行。
+- `pull_request` 的 `pr-gate-signal` 在 PR 的合并提交上运行，只发送通知。`issues` / `issue_comment`（`agent-dispatch`、`claude`、`/approve`）、`schedule`（`pr-sync`、`agent-dispatch` 补位、`agent-patrol`、`agent-metrics`）、`workflow_run`（`pr-gate`、`agent-fix`）都只按 **main** 上的工作流运行。
 - 用 claude-code-action 的工作流（`agent-dispatch`、`agent-fix`、`agent-patrol`、`claude-review`、`claude`）还要求文件与 main 上的版本完全一致（换 token 时校验，`claude-review` 已验证），手动 `workflow_dispatch` 也一样。
 - 用 `GITHUB_TOKEN` 推的提交 / 打的标签 / 触发的合并不会再触发别的工作流（`workflow_dispatch` 除外）；claude[bot] 用 App token 推的会触发。
 - 所以：改了工作流 → 合并到 develop → **发版到 main** 才生效。
+
+## pr-gate 启动失败与切换验收
+
+[#376](https://github.com/l0sgAi/qubar/issues/376) 的 [#373](https://github.com/l0sgAi/qubar/actions/runs/51760635719)、[#374](https://github.com/l0sgAi/qubar/actions/runs/51761157750) 和 [12 月 21 日依赖更新](https://github.com/l0sgAi/qubar/actions/runs/50706429664) 都在 Summary 的 Annotations 报告公开仓库默认限制 `pull_request_target`。#373 的 check suite `139892257442` 没有创建任何 job。排查时仓库公开，Actions 已启用，仓库级 Actions policies 数量为零，默认令牌只读。[GitHub 的默认事件策略](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target)在分配 runner 前阻断事件。普通 [#373 补跑](https://github.com/l0sgAi/qubar/actions/runs/51761124781) 和 [#374 补跑](https://github.com/l0sgAi/qubar/actions/runs/51761239713) 只运行旧 `gate`，在已有高风险标签的提交写入等待状态。补跑成功无法证明自动打标或自动合并正常。
+
+### 运行边界
+
+- 保持公开仓库的事件限制。`pr-gate-signal` 监听打开、同步、重开、增减标签、转为就绪或草稿及编辑事件，令牌无权限。`pr-gate` 通过 [workflow_run](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run) 在 main 运行。两个工作流都不检出代码。只信 GitHub 的工作流路径、运行身份、同仓来源和 PR 元数据，忽略标题、产物及输出。关联为空时按同仓源分支查询开放 PR，只有唯一匹配并复读确认 head 和目标时才继续。跨仓、过期、歧义和失败的通知不会放行。
+- 在同仓 develop PR 上先写等待，按工作流所在 main 提交读取 [.github/labeler.yml](../../.github/labeler.yml)。规则使用 YAML 的 JSON 子集，支持精确路径和目录下全部文件。分页核对文件总数和重命名前后路径。只追加 `risk:high` 并复读，移除标签后仍命中路径会重新加上。无法读取规则、[超出文件接口的 3000 项上限](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files)、打标失败或核对期间提交变化均不放行。
+- 只有普通非草稿 PR 的自动事件会开启自动合并。保持 `risk-gate` 等待，绑定已核对的 head 切换开关，再以独立权限确认提交、标签和开关后写通过。草稿、高风险和 `hold` 关掉已有自动合并，改投其他分支时只关闭遗留开关。变更目标前仍须人工核对开关，[GitHub 对无写权限用户的自动关闭规则](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/automatically-merging-a-pull-request)不能代替此检查。
+- 评论与普通补跑会重查风险路径，不开启自动合并。`hold` 保持等待。高风险 PR 如果仍开着自动合并，先确认关闭再复核审批。真人批准须有写权限并匹配当前提交，独立 Agent 审批仍限前述明确委托。缺少审批时禁止合并。PR 有冲突、通知缺失或遇到权限限制时先排障，按前述入口从 main 补跑。普通补跑不会补开自动合并。
+
+### 切换与验证
+
+1. 合入 develop 后仅可验证只读通知和离线回归。新特权工作流与风险规则由维护者发布到默认分支 main 后启用。切换前旧工作流仍可能启动失败，不得用本次改动审批自身。
+2. 本地运行 `actionlint .github/workflows/pr-gate{,-signal}.yml`、`node --test scripts/test-agent-gate.cjs` 和 `make verify`。离线测试以 API 替身覆盖通知、重命名、打标、审批和竞态，不能证明实际仓库已切换。
+3. 切换后，在后续真实 PR 上逐项记录通知和闸口的运行链接、轮次、当前完整 SHA、标签、`risk-gate` 和自动合并状态。普通 PR 应在自动合并就绪后通过，暂停后等待并关闭，恢复时重新评估。高风险路径须自动打标并等待，真人批准后仅当前提交通过，再推提交应重新等待。核对目标改离 develop 后没有开启自动合并。继续检查全部分支规则和独立审查。
+4. 异常时由维护者暂停受影响 PR、核对自动合并已关闭，保留风险标签与必需检查。按普通回退 PR 流程恢复旧版后，原公开仓库限制仍在，须继续使用已核对标签的补跑和人工审批。不得放宽事件策略或分支保护。
 
 ## 验证记录（2026-10-18 ~ 19 激活时）
 

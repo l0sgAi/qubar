@@ -1,17 +1,12 @@
-# PR 闸口（l0sgAi/qubar#67 P3），先打标签，再执行审批和自动合并判断，保证后面的 job 看到的是最终标签：
-#   label：按 .github/labeler.yml 的路径给 PR 打 risk:high（只加不减；只在 opened / synchronize / reopened 时跑，
-#          人手动去掉 risk:high 后不会被立刻加回来）。
-#   gate ：给 PR 头提交写 commit status `risk-gate`（develop 分支规则的必需检查）：
-#          - 没有 risk:high → success；
-#          - 有 risk:high → 真人评论，或本地 agent 经维护者全流程授权后从 main 派发。
-#   automerge：仅处理无 risk:high / hold 的同仓库非草稿 develop PR。
-# 特权任务不 checkout，不执行 PR 代码。新审批入口随 main 发布后生效。
+# 公开仓库默认禁止 pull_request_target。只消费 GitHub 记录的运行与 PR 元数据，
+# 不 checkout，不读取上游产物、输出或 PR 里的规则。评论和普通补跑也要复核风险路径。
 name: pr-gate
-run-name: ${{ inputs.agent_sha && format('Agent PR#{0} {1}', inputs.pr, inputs.agent_sha) || format('Risk gate PR#{0}', github.event.pull_request.number || github.event.issue.number || inputs.pr) }}
+run-name: ${{ inputs.agent_sha && format('Agent PR#{0} {1}', inputs.pr, inputs.agent_sha) || format('Risk gate PR#{0}', github.event.workflow_run.pull_requests[0].number || github.event.issue.number || inputs.pr) }}
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
+  workflow_run:
+    workflows: [pr-gate-signal]
+    types: [completed]
   issue_comment:
     types: [created]
   workflow_dispatch: # pr-sync 在 update-branch 后用它给新的 head sha 补 risk-gate 状态
@@ -26,34 +21,32 @@ on:
         description: 对话授权引用 chat:<会话或指令标识>，不要填写对话内容
         required: false
 
-permissions:
-  contents: read
-  pull-requests: write
-  issues: read
-  statuses: write
+permissions: {}
 
 concurrency:
-  group: pr-gate-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+  group: pr-gate-${{ github.event.workflow_run.pull_requests[0].number || github.event.issue.number || inputs.pr || github.run_id }}
   cancel-in-progress: false
 
 jobs:
-  label:
-    if: github.event_name == 'pull_request_target' && contains(fromJSON('["opened","synchronize","reopened"]'), github.event.action)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/labeler@v7
-        with:
-          sync-labels: false
-
   gate:
-    needs: label
     if: >-
-      always() && contains(fromJSON('["success","skipped"]'), needs.label.result) &&
+      github.ref == 'refs/heads/main' &&
       (github.event_name != 'issue_comment' ||
        (github.event.issue.pull_request && startsWith(github.event.comment.body, '/approve')))
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: read
+      statuses: write
     runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.check.outputs.number }}
+      sha: ${{ steps.check.outputs.sha }}
+      base: ${{ steps.check.outputs.base }}
+      eligible: ${{ steps.check.outputs.eligible }}
     steps:
-      - uses: actions/github-script@v9
+      - id: check
+        uses: actions/github-script@v9
         env:
           PR_INPUT: ${{ inputs.pr }}
           AGENT_SHA: ${{ inputs.agent_sha }}
@@ -61,28 +54,97 @@ jobs:
         with:
           script: |
             const { owner, repo } = context.repo;
-            const number = context.payload.pull_request?.number ?? context.payload.issue?.number ?? Number(process.env.PR_INPUT);
-            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number });
-            const sha = pr.head.sha;
-            const set = (state, description) =>
-              github.rest.repos.createCommitStatus({ owner, repo, sha, state, context: 'risk-gate', description: description.slice(0, 140) });
-
-            const labels = pr.labels.map(l => l.name);
+            const { repository, workflow, workflow_run: run, issue } = context.payload;
             const { AGENT_SHA: expected, SOURCE: source } = process.env;
-            if (expected || source) {
-              // 禁止重跑旧授权、从功能分支派发，或使用 PR 文本提供的身份。
+            const delegated = expected || source;
+            const same = r => r?.id === repository.id && r.full_name === repository.full_name;
+            const validSHA = value => /^[a-f0-9]{40}$/.test(value);
+            if (context.ref !== 'refs/heads/main' || repository.default_branch !== 'main') {
+              throw new Error('授权来源必须是默认分支 main');
+            }
+
+            // 名称只用于订阅。校验 GitHub 提供的工作流路径、运行、仓库和唯一关联。
+            let number, notifiedBase;
+            if (context.eventName === 'workflow_run') {
+              if (workflow?.path !== '.github/workflows/pr-gate-signal.yml' || run.path !== workflow.path ||
+                  run.workflow_id !== workflow.id || run.event !== 'pull_request' || run.status !== 'completed' ||
+                  run.conclusion !== 'success' || !same(run.repository) || !same(run.head_repository) ||
+                  !validSHA(run.head_sha) || !run.head_branch || !Array.isArray(run.pull_requests)) {
+                core.info('忽略不匹配的通知');
+                return;
+              }
+              let matches = run.pull_requests;
+              if (!matches.length) {
+                // 关联可能已消失。只用同仓源分支查开放 PR，不从标题或产物取编号。
+                matches = await github.paginate(github.rest.pulls.list, {
+                  owner, repo, state: 'open', head: `${owner}:${run.head_branch}`, per_page: 100
+                });
+              }
+              const [link] = matches;
+              if (matches.length !== 1 || link.base.repo?.id !== repository.id || !link.base.ref ||
+                  link.head.repo?.id !== repository.id || link.head.ref !== run.head_branch || link.head.sha !== run.head_sha) {
+                core.info('无唯一匹配的 PR');
+                return;
+              }
+              number = link.number;
+              notifiedBase = link.base.ref;
+            } else if (context.eventName === 'issue_comment' && issue?.pull_request) {
+              number = issue.number;
+            } else if (context.eventName === 'workflow_dispatch') {
+              number = Number(process.env.PR_INPUT);
+            }
+            if (!Number.isSafeInteger(number) || number < 1) throw new Error('无效 PR 编号');
+
+            const pull = { owner, repo, pull_number: number };
+            const get = async () => (await github.rest.pulls.get(pull)).data;
+            const pr = await get();
+            const sha = pr.head.sha;
+            const current = p => p.number === number && p.state === 'open' && same(p.base.repo) && same(p.head.repo) &&
+              p.base.ref === pr.base.ref && p.base.sha === pr.base.sha && p.head.ref === pr.head.ref && p.head.sha === sha;
+            if (!current(pr) || !validSHA(sha) || !validSHA(pr.base.sha) ||
+                (run && (sha !== run.head_sha || pr.head.ref !== run.head_branch))) {
+              if (delegated) throw new Error('授权来源、PR 状态或提交不匹配');
+              core.info('忽略过期或跨仓 PR');
+              return;
+            }
+            const identify = () => {
+              core.setOutput('number', number);
+              core.setOutput('sha', sha);
+              core.setOutput('base', pr.base.sha);
+            };
+            if (pr.base.ref !== 'develop') {
+              if (delegated) throw new Error('授权来源、PR 状态或提交不匹配');
+              // 目标改离 develop 后，只允许关闭遗留的自动合并。
+              if (run && pr.auto_merge) identify();
+              return;
+            }
+            if (run && notifiedBase !== pr.base.ref) return;
+            const has = (p, name) => p.labels.some(l => l.name === name);
+            const stable = async () => {
+              const latest = await get();
+              if (!current(latest) || latest.draft !== pr.draft ||
+                  ['risk:high', 'hold'].some(name => has(pr, name) !== has(latest, name)) ||
+                  !!latest.auto_merge !== !!pr.auto_merge) {
+                throw new Error('检查期间 PR 发生变化，请按最新状态复核');
+              }
+            };
+            const set = (state, description, target_url) => github.rest.repos.createCommitStatus({
+              owner, repo, sha, state, context: 'risk-gate', description: description.slice(0, 140), target_url
+            });
+            const canApprove = async username => {
+              const { data } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username });
+              return ['admin', 'maintain', 'write'].includes(data.permission);
+            };
+            if (delegated) {
+              // 仅对已标高风险的当前提交接受独立授权，不从通知、评论或 PR 文本取得身份。
               const actor = context.actor;
-              if (context.eventName !== 'workflow_dispatch' || context.ref !== 'refs/heads/main' ||
-                  context.payload.repository.default_branch !== 'main' || process.env.GITHUB_RUN_ATTEMPT !== '1' ||
+              if (context.eventName !== 'workflow_dispatch' || process.env.GITHUB_RUN_ATTEMPT !== '1' ||
                   context.payload.sender?.type !== 'User' || actor !== context.payload.sender.login ||
-                  !/^chat:[a-zA-Z0-9_-]{1,80}$/.test(source) || !/^[a-f0-9]{40}$/.test(expected) || expected !== sha ||
-                  pr.state !== 'open' || pr.draft !== false || pr.base.ref !== 'develop' ||
-                  pr.head.repo?.full_name !== context.payload.repository.full_name || pr.auto_merge ||
-                  !labels.includes('risk:high') || labels.includes('hold')) {
+                  !/^chat:[a-zA-Z0-9_-]{1,80}$/.test(source) || !validSHA(expected) || expected !== sha ||
+                  pr.draft !== false || pr.auto_merge || !has(pr, 'risk:high') || has(pr, 'hold')) {
                 throw new Error('授权来源、PR 状态或提交不匹配');
               }
-              const { data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: actor });
-              if (!['admin', 'maintain', 'write'].includes(perm.permission)) throw new Error('缺少写权限');
+              if (!await canApprove(actor)) throw new Error('缺少写权限');
               const { data: diff } = await github.rest.repos.compareCommitsWithBasehead({
                 owner, repo, basehead: `${pr.base.sha}...${sha}`, per_page: 1
               });
@@ -90,27 +152,67 @@ jobs:
               const url = `${process.env.GITHUB_SERVER_URL}/${owner}/${repo}/actions/runs/${context.runId}`;
               const record = { source, actor, pr: number, sha, time: new Date().toISOString(), url };
               await core.summary.addHeading('Agent 全流程授权').addCodeBlock(JSON.stringify(record), 'json').write();
-              await github.rest.repos.createCommitStatus({ owner, repo, sha, state: 'success', context: 'risk-gate',
-                description: `agent PR#${number} ${sha} by ${actor}`, target_url: url });
-              return;
-            }
-            if (labels.includes('hold')) {
-              await set('pending', 'hold');
-              return;
-            }
-            if (!labels.includes('risk:high')) {
-              await set('success', 'not risk:high');
+              await stable();
+              await set('success', `agent PR#${number} ${sha} by ${actor}`, url);
               return;
             }
 
+            identify();
+            await set('pending', 'checking risk paths');
+            // 规则使用 YAML 的 JSON 子集，只接受现有的精确路径和目录/**。固定到本次 main 提交。
+            const { data: config } = await github.rest.repos.getContent({
+              owner, repo, path: '.github/labeler.yml', ref: context.sha
+            });
+            const rules = JSON.parse(Buffer.from(config.content, 'base64').toString('utf8'));
+            const only = (obj, key) => {
+              if (Object.keys(obj).length !== 1 || !Array.isArray(obj[key]) || !obj[key].length) {
+                throw new Error('风险配置缺失或格式未知');
+              }
+              return obj[key];
+            };
+            const labels = only(rules, 'risk:high');
+            const groups = only(labels[0], 'changed-files');
+            const patterns = only(groups[0], 'any-glob-to-any-file');
+            if (labels.length !== 1 || groups.length !== 1 ||
+                patterns.some(p => typeof p !== 'string' || !/^[\w.-]+(?:\/[\w.-]+)*(?:\/\*\*)?$/.test(p))) {
+              throw new Error('风险路径存在不支持的匹配规则');
+            }
+
+            // listFiles 最多返回 3000 项。截断、分页重复或改名前路径缺失均不能按低风险放行。
+            const files = await github.paginate(github.rest.pulls.listFiles, { ...pull, per_page: 100 });
+            if (!files.length || files.length !== pr.changed_files || new Set(files.map(f => f.filename)).size !== files.length ||
+                files.some(f => !f.filename || (f.status === 'renamed' && !f.previous_filename))) {
+              throw new Error('PR 文件列表不完整');
+            }
+            const risky = file => file && patterns.some(p => p.endsWith('/**') ? file.startsWith(p.slice(0, -2)) : file === p);
+            if (!has(pr, 'risk:high') && files.some(f => risky(f.filename) || risky(f.previous_filename))) {
+              await stable();
+              await github.rest.issues.addLabels({ owner, repo, issue_number: number, labels: ['risk:high'] });
+              pr.labels.push({ name: 'risk:high' });
+            }
+            await stable();
+            if (has(pr, 'hold')) {
+              await set('pending', 'hold');
+              return;
+            }
+            if (!has(pr, 'risk:high')) {
+              // 先保留 pending，避免其它检查均已通过时 GitHub 拒绝开启自动合并。
+              if (run && pr.draft === false) core.setOutput('eligible', 'true');
+              else await set('success', 'not risk:high');
+              return;
+            }
+            if (pr.auto_merge) {
+              await set('pending', 'risk:high: disable auto-merge before approval');
+              return;
+            }
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
             const re = /^\/approve\s+([0-9a-f]{7,40})\s*$/;
             for (const c of comments.reverse()) {
               if (c.user?.type !== 'User') continue;
               const m = re.exec((c.body || '').trim());
               if (!m || !sha.startsWith(m[1])) continue;
-              const { data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username: c.user.login });
-              if (['admin', 'maintain', 'write'].includes(perm.permission)) {
+              if (await canApprove(c.user.login)) {
+                await stable();
                 await set('success', `risk:high approved by ${c.user.login} at ${sha.slice(0, 7)}`);
                 return;
               }
@@ -118,30 +220,65 @@ jobs:
             await set('pending', `risk:high: delegated approval or /approve ${sha.slice(0, 7)}`);
 
   automerge:
-    needs: label
-    if: always() && contains(fromJSON('["success","skipped"]'), needs.label.result) && github.event_name == 'pull_request_target'
+    needs: gate
+    if: "!cancelled() && github.event_name == 'workflow_run' && needs.gate.outputs.number != ''"
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          info=$(gh pr view "$PR" -R "$REPO" --json state,isDraft,baseRefName,isCrossRepository,labels,autoMergeRequest)
-          eligible=$(jq -r '
-            .state == "OPEN" and (.isDraft | not) and .baseRefName == "develop" and (.isCrossRepository | not)
-            and ([.labels[].name] | index("risk:high") | not) and ([.labels[].name] | index("hold") | not)' <<< "$info")
-          enabled=$(jq -r '.autoMergeRequest != null' <<< "$info")
-          if [ "$eligible" = true ] && [ "$enabled" = false ]; then
-            gh pr merge "$PR" -R "$REPO" --auto --merge
-            echo "auto-merge enabled"
-          elif [ "$eligible" = false ] && [ "$enabled" = true ]; then
-            gh pr merge "$PR" -R "$REPO" --disable-auto
-            echo "auto-merge disabled"
-          else
-            echo "no change (eligible=$eligible enabled=$enabled)"
-          fi
+      - uses: actions/github-script@v9
+        env:
+          PR: ${{ needs.gate.outputs.number }}
+          HEAD_SHA: ${{ needs.gate.outputs.sha }}
+          BASE_SHA: ${{ needs.gate.outputs.base }}
+          ENABLE: ${{ needs.gate.result == 'success' && needs.gate.outputs.eligible == 'true' }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const { PR, HEAD_SHA, BASE_SHA, ENABLE } = process.env;
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: Number(PR) });
+            if (pr.number !== Number(PR) || pr.state !== 'open' || pr.head.sha !== HEAD_SHA ||
+                pr.head.repo?.id !== context.payload.repository.id || pr.base.repo?.id !== context.payload.repository.id) return;
+            const eligible = ENABLE === 'true' && pr.base.ref === 'develop' && pr.base.sha === BASE_SHA &&
+              pr.draft === false && !pr.labels.some(l => ['risk:high', 'hold'].includes(l.name));
+            // 只切换 auto-merge。用 expectedHeadOid 防止最后一次复读后又推送，不直接合并。
+            if (eligible && !pr.auto_merge) {
+              await github.graphql(`mutation($id: ID!, $sha: GitObjectID!) {
+                enablePullRequestAutoMerge(input: {pullRequestId: $id, expectedHeadOid: $sha, mergeMethod: MERGE}) {
+                  pullRequest { number }
+                }
+              }`, { id: pr.node_id, sha: HEAD_SHA });
+            } else if (!eligible && pr.auto_merge) {
+              await github.graphql(`mutation($id: ID!) {
+                disablePullRequestAutoMerge(input: {pullRequestId: $id}) { pullRequest { number } }
+              }`, { id: pr.node_id });
+            }
+
+  confirm:
+    needs: [gate, automerge]
+    if: github.event_name == 'workflow_run' && needs.gate.outputs.eligible == 'true'
+    permissions:
+      pull-requests: read
+      statuses: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v9
+        env:
+          PR: ${{ needs.gate.outputs.number }}
+          HEAD_SHA: ${{ needs.gate.outputs.sha }}
+          BASE_SHA: ${{ needs.gate.outputs.base }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const { PR, HEAD_SHA, BASE_SHA } = process.env;
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: Number(PR) });
+            if (pr.number !== Number(PR) || pr.state !== 'open' || pr.draft !== false || !pr.auto_merge ||
+                pr.head.repo?.id !== context.payload.repository.id || pr.base.repo?.id !== context.payload.repository.id ||
+                pr.head.sha !== HEAD_SHA || pr.base.sha !== BASE_SHA || pr.base.ref !== 'develop' ||
+                pr.labels.some(l => ['risk:high', 'hold'].includes(l.name))) {
+              throw new Error('自动合并未就绪或 PR 状态变化，保留等待');
+            }
+            await github.rest.repos.createCommitStatus({
+              owner, repo, sha: HEAD_SHA, state: 'success', context: 'risk-gate', description: 'not risk:high'
+            });
