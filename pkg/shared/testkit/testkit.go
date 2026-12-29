@@ -242,6 +242,10 @@ func loadConfig() (err error) {
 		return err
 	}
 
+	// Redis 覆盖层和消费者共用测试刷写周期。在并行初始化依赖前一次性设置，避免读写配置竞态。
+	conf.Config.Redpanda.LikeEventFlushInterval = 1
+	conf.Config.Redpanda.CollectEventFlushInterval = 1
+
 	// 只输出 Warn 以上，避免基础设施层的 Info 日志淹没测试输出
 	encCfg := zap.NewDevelopmentEncoderConfig()
 	logger.Log = zap.New(zapcore.NewCore(zapcore.NewConsoleEncoder(encCfg), zapcore.AddSync(os.Stderr), zapcore.WarnLevel))
@@ -407,10 +411,6 @@ func openRedpanda() error {
 		*p += suffix
 		rpGroups = append(rpGroups, *p)
 	}
-	// 秒级的点赞 / 收藏刷写间隔调到 1s，测试不必等配置里的窗口（默认 60s）
-	rp.LikeEventFlushInterval = 1
-	rp.CollectEventFlushInterval = 1
-
 	// 预建 topic：consumer 订阅不存在的 topic 会退避重试，拖慢测试
 	topics := make([]kafka.TopicConfig, 0, len(rpTopics))
 	for _, name := range rpTopics {

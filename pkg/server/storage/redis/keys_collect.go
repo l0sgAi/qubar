@@ -24,3 +24,11 @@ const UserPostCollectLoadedPrefix = "user:collect:posts:loaded:"
 func GetUserPostCollectLoadedKey(userID uuid.UUID) string {
 	return UserPostCollectLoadedPrefix + userID.String()
 }
+
+// UserPostCollectPendingPrefix 收藏操作 Hash，按目标独立过期，保留至少两个收藏刷写窗口。
+// 收藏流水同步写入，但并发查询可能带着旧快照回填，值含期望状态、操作版本与时间。
+const UserPostCollectPendingPrefix = "user:collect:posts:pending:"
+
+func GetUserPostCollectPendingKey(userID uuid.UUID) string {
+	return UserPostCollectPendingPrefix + userID.String()
+}

@@ -11,6 +11,7 @@ import (
 
 	redispkg "interestBar/pkg/server/storage/redis"
 	sharedomain "interestBar/pkg/shared/domain"
+	"interestBar/pkg/shared/interaction"
 	"interestBar/pkg/shared/testkit"
 
 	"github.com/google/uuid"
@@ -23,6 +24,7 @@ func newUser(t *testing.T) uuid.UUID {
 	t.Helper()
 	u := sharedomain.NewID()
 	testkit.CleanupKeys(t,
+		redispkg.GetUserPostLikePendingKey(u), redispkg.GetUserPostCollectPendingKey(u), redispkg.GetUserCommentLikePendingKey(u),
 		redispkg.GetUserPostLikeListKey(u), redispkg.GetUserPostLikeLoadedKey(u),
 		redispkg.GetUserPostCollectListKey(u), redispkg.GetUserPostCollectLoadedKey(u),
 		redispkg.GetUserCommentLikeListKey(u), redispkg.GetUserCommentLikeLoadedKey(u),
@@ -38,17 +40,17 @@ func TestBatchCheck_UnloadedCompleteOverflow(t *testing.T) {
 	liked, notLiked := sharedomain.NewID(), sharedomain.NewID()
 	ids := []uuid.UUID{liked, notLiked}
 
-	chk, err := redispkg.BatchCheckPostLiked(ctx, user, ids)
-	if err != nil || chk.State != redispkg.InteractionUnloaded || len(chk.Missed) != 2 {
+	chk, err := redispkg.PostLike.BatchCheck(ctx, user, ids)
+	if err != nil || chk.State != interaction.Unloaded || len(chk.Missed) != 2 {
 		t.Fatalf("cold check = %+v, %v; want unloaded with 2 misses", chk, err)
 	}
 
 	at := time.Now().Add(-time.Hour)
-	if err := redispkg.LoadPostLikes(ctx, user, []redispkg.InteractionEntry{{ID: liked, At: at}}, true); err != nil {
+	if _, err := redispkg.PostLike.Merge(ctx, user, interaction.Snapshot{Entries: []interaction.Entry{{ID: liked, At: at}}, State: interaction.Complete}, nil); err != nil {
 		t.Fatalf("LoadPostLikes: %v", err)
 	}
-	chk, err = redispkg.BatchCheckPostLiked(ctx, user, ids)
-	if err != nil || chk.State != redispkg.InteractionComplete || len(chk.Missed) != 0 || !chk.Hits[liked] || chk.Hits[notLiked] {
+	chk, err = redispkg.PostLike.BatchCheck(ctx, user, ids)
+	if err != nil || chk.State != interaction.Complete || len(chk.Missed) != 0 || !chk.Hits[liked] || chk.Hits[notLiked] {
 		t.Fatalf("loaded check = %+v, %v", chk, err)
 	}
 	// score 取交互时间（推荐种子按 score 取最近点赞）
@@ -63,22 +65,22 @@ func TestBatchCheck_UnloadedCompleteOverflow(t *testing.T) {
 
 	// 0 条记录也是完整加载：仅标记存在，缺失即 false
 	empty := newUser(t)
-	if err := redispkg.LoadPostCollects(ctx, empty, nil, true); err != nil {
+	if _, err := redispkg.PostCollect.Merge(ctx, empty, interaction.Snapshot{Entries: nil, State: interaction.Complete}, nil); err != nil {
 		t.Fatalf("LoadPostCollects(empty): %v", err)
 	}
-	if chk, err = redispkg.BatchCheckPostCollected(ctx, empty, ids); err != nil || chk.State != redispkg.InteractionComplete || len(chk.Missed) != 0 {
+	if chk, err = redispkg.PostCollect.BatchCheck(ctx, empty, ids); err != nil || chk.State != interaction.Complete || len(chk.Missed) != 0 {
 		t.Fatalf("empty complete check = %+v, %v", chk, err)
 	}
 
 	// 超限：只写 "0"，不动 ZSET，miss 仍需回源且不再全量装载
 	big := newUser(t)
-	if err := redispkg.LoadCommentLikes(ctx, big, []redispkg.InteractionEntry{{ID: liked, At: at}}, false); err != nil {
+	if _, err := redispkg.CommentLike.Merge(ctx, big, interaction.Snapshot{Entries: []interaction.Entry{{ID: liked, At: at}}, State: interaction.Overflow}, nil); err != nil {
 		t.Fatalf("LoadCommentLikes(overflow): %v", err)
 	}
 	if n := redispkg.Client.Exists(ctx, redispkg.GetUserCommentLikeListKey(big)).Val(); n != 0 {
 		t.Fatal("overflow load must not touch the ZSET")
 	}
-	if chk, err = redispkg.BatchCheckCommentLiked(ctx, big, ids); err != nil || chk.State != redispkg.InteractionOverflow || len(chk.Missed) != 2 {
+	if chk, err = redispkg.CommentLike.BatchCheck(ctx, big, ids); err != nil || chk.State != interaction.Overflow || len(chk.Missed) != 2 {
 		t.Fatalf("overflow check = %+v, %v", chk, err)
 	}
 }
@@ -92,12 +94,12 @@ func TestLoad_KeepsExistingMembersAndMarker(t *testing.T) {
 	postID := sharedomain.NewID()
 	zsetKey, loadedKey := redispkg.GetUserPostLikeListKey(user), redispkg.GetUserPostLikeLoadedKey(user)
 
-	if _, err := redispkg.SetPostLike(ctx, user, postID, true); err != nil {
+	if _, err := redispkg.PostLike.Set(ctx, user, postID, interaction.NewChange(false, true)); err != nil {
 		t.Fatalf("SetPostLike: %v", err)
 	}
 	testkit.CleanupKeys(t, redispkg.GetPostStatsKey(postID))
 	before := redispkg.Client.ZScore(ctx, zsetKey, postID.String()).Val()
-	if err := redispkg.LoadPostLikes(ctx, user, []redispkg.InteractionEntry{{ID: postID, At: time.Unix(1, 0)}}, true); err != nil {
+	if _, err := redispkg.PostLike.Merge(ctx, user, interaction.Snapshot{Entries: []interaction.Entry{{ID: postID, At: time.Unix(1, 0)}}, State: interaction.Complete}, nil); err != nil {
 		t.Fatalf("LoadPostLikes: %v", err)
 	}
 	if after := redispkg.Client.ZScore(ctx, zsetKey, postID.String()).Val(); after != before {
@@ -105,7 +107,7 @@ func TestLoad_KeepsExistingMembersAndMarker(t *testing.T) {
 	}
 
 	redispkg.Client.Set(ctx, loadedKey, "0", time.Minute)
-	if err := redispkg.LoadPostLikes(ctx, user, nil, true); err != nil {
+	if _, err := redispkg.PostLike.Merge(ctx, user, interaction.Snapshot{Entries: nil, State: interaction.Complete}, nil); err != nil {
 		t.Fatalf("LoadPostLikes: %v", err)
 	}
 	if v := redispkg.Client.Get(ctx, loadedKey).Val(); v != "0" {
@@ -123,21 +125,21 @@ func TestSetScripts_RenewMarkerWithZset(t *testing.T) {
 	testkit.CleanupKeys(t, redispkg.GetPostStatsKey(postID))
 	zsetKey, loadedKey := redispkg.GetUserPostCollectListKey(user), redispkg.GetUserPostCollectLoadedKey(user)
 
-	if err := redispkg.LoadPostCollects(ctx, user, nil, true); err != nil {
+	if _, err := redispkg.PostCollect.Merge(ctx, user, interaction.Snapshot{Entries: nil, State: interaction.Complete}, nil); err != nil {
 		t.Fatalf("LoadPostCollects: %v", err)
 	}
 	redispkg.Client.Expire(ctx, loadedKey, time.Minute) // 模拟标记即将过期
-	if _, err := redispkg.SetPostCollect(ctx, user, postID, true); err != nil {
+	if _, err := redispkg.PostCollect.Set(ctx, user, postID, interaction.NewChange(false, true)); err != nil {
 		t.Fatalf("SetPostCollect(true): %v", err)
 	}
 	if zt, lt := redispkg.Client.TTL(ctx, zsetKey).Val(), redispkg.Client.TTL(ctx, loadedKey).Val(); lt <= time.Minute || lt > zt {
 		t.Fatalf("TTL zset=%v marker=%v, want marker renewed and <= zset", zt, lt)
 	}
-	if _, err := redispkg.SetPostCollect(ctx, user, postID, false); err != nil {
+	if _, err := redispkg.PostCollect.Set(ctx, user, postID, interaction.NewChange(false, false)); err != nil {
 		t.Fatalf("SetPostCollect(false): %v", err)
 	}
-	chk, err := redispkg.BatchCheckPostCollected(ctx, user, []uuid.UUID{postID})
-	if err != nil || chk.State != redispkg.InteractionComplete || chk.Hits[postID] || len(chk.Missed) != 0 {
+	chk, err := redispkg.PostCollect.BatchCheck(ctx, user, []uuid.UUID{postID})
+	if err != nil || chk.State != interaction.Complete || chk.Hits[postID] || len(chk.Missed) != 0 {
 		t.Fatalf("after uncollect = %+v, %v", chk, err)
 	}
 }
@@ -157,13 +159,13 @@ func TestSetScripts_EvictionDowngradesMarker(t *testing.T) {
 		members = append(members, redis.Z{Score: float64(1000 + i), Member: "seed-" + strconv.Itoa(i)})
 	}
 	redispkg.Client.ZAdd(ctx, zsetKey, members...)
-	if err := redispkg.LoadPostLikes(ctx, user, nil, true); err != nil {
+	if _, err := redispkg.PostLike.Merge(ctx, user, interaction.Snapshot{Entries: nil, State: interaction.Complete}, nil); err != nil {
 		t.Fatalf("LoadPostLikes: %v", err)
 	}
 
 	postID := sharedomain.NewID()
 	testkit.CleanupKeys(t, redispkg.GetPostStatsKey(postID))
-	if _, err := redispkg.SetPostLike(ctx, user, postID, true); err != nil {
+	if _, err := redispkg.PostLike.Set(ctx, user, postID, interaction.NewChange(false, true)); err != nil {
 		t.Fatalf("SetPostLike: %v", err)
 	}
 	if v := redispkg.Client.Get(ctx, loadedKey).Val(); v != "0" {
@@ -172,8 +174,8 @@ func TestSetScripts_EvictionDowngradesMarker(t *testing.T) {
 	if ttl := redispkg.Client.TTL(ctx, loadedKey).Val(); ttl <= 0 {
 		t.Fatalf("marker TTL = %v, want kept", ttl)
 	}
-	chk, err := redispkg.BatchCheckPostLiked(ctx, user, []uuid.UUID{oldest, postID})
-	if err != nil || chk.State != redispkg.InteractionOverflow || chk.Hits[oldest] || len(chk.Missed) != 1 || chk.Missed[0] != oldest {
+	chk, err := redispkg.PostLike.BatchCheck(ctx, user, []uuid.UUID{oldest, postID})
+	if err != nil || chk.State != interaction.Overflow || chk.Hits[oldest] || len(chk.Missed) != 1 || chk.Missed[0] != oldest {
 		t.Fatalf("after eviction = %+v, %v; evicted member must be a miss", chk, err)
 	}
 }

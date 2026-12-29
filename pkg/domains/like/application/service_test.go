@@ -8,6 +8,7 @@ import (
 
 	"interestBar/pkg/domains/like/domain"
 	"interestBar/pkg/logger"
+	"interestBar/pkg/shared/interaction"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -44,15 +45,15 @@ func (c *fakeLikeCache) set(id uuid.UUID, liked bool) (domain.ToggleResult, erro
 
 type fakePostCache struct{ *fakeLikeCache }
 
-func (c fakePostCache) Set(_ context.Context, _, postID uuid.UUID, liked bool) (domain.ToggleResult, error) {
-	return c.set(postID, liked)
+func (c fakePostCache) Set(_ context.Context, _, postID uuid.UUID, change interaction.Change) (domain.ToggleResult, error) {
+	return c.set(postID, change.Want)
 }
 func (c fakePostCache) StatsExists(context.Context, uuid.UUID) (bool, error) { return true, nil }
 
 type fakeCommentCache struct{ *fakeLikeCache }
 
-func (c fakeCommentCache) Set(_ context.Context, _, commentID uuid.UUID, liked bool) (domain.ToggleResult, error) {
-	return c.set(commentID, liked)
+func (c fakeCommentCache) Set(_ context.Context, _, commentID uuid.UUID, change interaction.Change) (domain.ToggleResult, error) {
+	return c.set(commentID, change.Want)
 }
 
 type publishedEvent struct {

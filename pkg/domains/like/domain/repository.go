@@ -3,6 +3,8 @@ package domain
 import (
 	"context"
 
+	"interestBar/pkg/shared/interaction"
+
 	"github.com/google/uuid"
 )
 
@@ -12,7 +14,7 @@ import (
 type PostLikeCache interface {
 	// Set 原子设置帖子点赞状态（liked=true 赞 / false 取消）。
 	// 已处于期望状态时返回 ToggleResultUnchanged，不修改计数。
-	Set(ctx context.Context, userID, postID uuid.UUID, liked bool) (ToggleResult, error)
+	Set(ctx context.Context, userID, postID uuid.UUID, change interaction.Change) (ToggleResult, error)
 	// StatsExists 检查帖子统计 Hash 是否存在（用于恢复缓存）。
 	StatsExists(ctx context.Context, postID uuid.UUID) (bool, error)
 }
@@ -23,7 +25,7 @@ type PostLikeCache interface {
 type CommentLikeCache interface {
 	// Set 原子设置评论点赞状态（liked=true 赞 / false 取消）。
 	// 已处于期望状态时返回 ToggleResultUnchanged。
-	Set(ctx context.Context, userID, commentID uuid.UUID, liked bool) (ToggleResult, error)
+	Set(ctx context.Context, userID, commentID uuid.UUID, change interaction.Change) (ToggleResult, error)
 }
 
 // LikeEventPublisher 点赞事件发布（异步持久化到 DB）。

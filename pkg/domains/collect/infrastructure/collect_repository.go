@@ -33,37 +33,40 @@ func (r *postCollectRepoGORM) IsCollected(ctx context.Context, userID, postID uu
 	return count > 0, err
 }
 
-// setCollectedSQL 收藏：新建 或 从 deleted=1 复活（已是有效收藏则 0 行受影响）。
+// 直接复用已有的 update_time 作为单行版本。PG 时间戳精度为微秒，在持有行锁时
+// 至少前进一微秒，避免事务开始时间、时钟回退或同一微秒内的两次切换导致版本倒退。
+const nextCollectVersion = "GREATEST(clock_timestamp(), update_time + INTERVAL '1 microsecond')"
+
 const setCollectedSQL = `
 INSERT INTO domains.post_collect AS pc (id, user_id, post_id, deleted)
 VALUES (?, ?, ?, 0)
 ON CONFLICT (user_id, post_id) DO UPDATE
-	SET deleted = 0, update_time = CURRENT_TIMESTAMP
-	WHERE pc.deleted = 1`
+	SET deleted = 0, update_time = GREATEST(clock_timestamp(), pc.update_time + INTERVAL '1 microsecond')
+	WHERE pc.deleted = 1
+RETURNING update_time`
 
-// SetCollected 同步 upsert 收藏流水行（供 Toggle 即时入库）。
-//
-// 单条语句完成、依赖 uk_post_collect_user_post，并发安全：
-//   - active=true：新建（PK 调 sharedomain.NewID()）或复活已取消行；已有效则 no-op；
-//   - active=false：仅当前为有效收藏时标记取消；无行或已取消则 no-op。
-//
-// changed 以受影响行数判定，是计数（collect_count）与热度事件是否发布的唯一依据。
-func (r *postCollectRepoGORM) SetCollected(ctx context.Context, userID, postID uuid.UUID, active bool) (bool, error) {
+// SetCollected 只在行迁移时返回新版本。原有幂等语义、唯一索引和单语句写入保持不变。
+func (r *postCollectRepoGORM) SetCollected(ctx context.Context, userID, postID uuid.UUID, active bool) (time.Time, error) {
 	db := r.db.WithContext(ctx)
 	if active {
-		res := db.Exec(setCollectedSQL, sharedomain.NewID(), userID, postID)
-		if res.Error != nil {
-			return false, fmt.Errorf("failed to set post collected: %w", res.Error)
-		}
-		return res.RowsAffected > 0, nil
+		return collectVersion(db.Raw(setCollectedSQL, sharedomain.NewID(), userID, postID))
 	}
-	res := db.Model(&domain.PostCollect{}).
-		Where("user_id = ? AND post_id = ? AND deleted = ?", userID, postID, domain.PostCollectActive).
-		Update("deleted", domain.PostCollectCanceled)
-	if res.Error != nil {
-		return false, fmt.Errorf("failed to cancel post collect: %w", res.Error)
+	return collectVersion(db.Raw(`UPDATE domains.post_collect SET deleted = 1, update_time = `+nextCollectVersion+`
+		WHERE user_id = ? AND post_id = ? AND deleted = 0 RETURNING update_time`, userID, postID))
+}
+
+// RollbackCollected 不能把新操作回滚掉，即使其状态与失败请求相同（取消后又收藏）。
+func (r *postCollectRepoGORM) RollbackCollected(ctx context.Context, userID, postID uuid.UUID, version time.Time) (time.Time, error) {
+	return collectVersion(r.db.WithContext(ctx).Raw(`UPDATE domains.post_collect SET deleted = 1 - deleted, update_time = `+nextCollectVersion+`
+		WHERE user_id = ? AND post_id = ? AND update_time = ? RETURNING update_time`, userID, postID, version))
+}
+
+func collectVersion(query *gorm.DB) (time.Time, error) {
+	var row struct{ UpdateTime time.Time }
+	if err := query.Scan(&row).Error; err != nil {
+		return time.Time{}, fmt.Errorf("failed to update post collect: %w", err)
 	}
-	return res.RowsAffected > 0, nil
+	return row.UpdateTime, nil
 }
 
 // collectCursor keyset 游标（base64 编码的 JSON， opaque to client）。

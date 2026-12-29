@@ -14,6 +14,7 @@ import (
 
 	"interestBar/pkg/domains/like/domain"
 	"interestBar/pkg/logger"
+	"interestBar/pkg/shared/interaction"
 
 	"github.com/google/uuid"
 )
@@ -157,14 +158,17 @@ func (s *likeServiceImpl) togglePostLike(ctx context.Context, userID, postID uui
 		return nil, err
 	}
 
-	result, err := s.postCache.Set(ctx, userID, postID, want)
+	change := interaction.NewChange(current, want)
+	result, err := s.postCache.Set(ctx, userID, postID, change)
 	if err != nil {
 		return nil, fmt.Errorf("failed to set post like: %w", err)
 	}
 
 	if result != domain.ToggleResultUnchanged {
 		if err := s.publisher.PublishPostLike(ctx, userID, postID, result.Int64()); err != nil {
-			if _, rbErr := s.postCache.Set(ctx, userID, postID, !want); rbErr != nil {
+			rbCtx, cancel := interaction.RollbackContext(ctx)
+			defer cancel()
+			if _, rbErr := s.postCache.Set(rbCtx, userID, postID, change.Reverse()); rbErr != nil {
 				logger.Log.Error("Failed to roll back post like cache: " + rbErr.Error())
 			}
 			return nil, fmt.Errorf("%w: %v", domain.ErrEventPublishFailed, err)
@@ -211,7 +215,8 @@ func (s *likeServiceImpl) toggleCommentLike(ctx context.Context, userID, comment
 		return nil, err
 	}
 
-	result, err := s.commentCache.Set(ctx, userID, commentID, want)
+	change := interaction.NewChange(current, want)
+	result, err := s.commentCache.Set(ctx, userID, commentID, change)
 	if err != nil {
 		return nil, fmt.Errorf("failed to set comment like: %w", err)
 	}
@@ -222,7 +227,9 @@ func (s *likeServiceImpl) toggleCommentLike(ctx context.Context, userID, comment
 			postID = *postIDPtr
 		}
 		if err := s.publisher.PublishCommentLike(ctx, userID, commentID, postID, result.Int64()); err != nil {
-			if _, rbErr := s.commentCache.Set(ctx, userID, commentID, !want); rbErr != nil {
+			rbCtx, cancel := interaction.RollbackContext(ctx)
+			defer cancel()
+			if _, rbErr := s.commentCache.Set(rbCtx, userID, commentID, change.Reverse()); rbErr != nil {
 				logger.Log.Error("Failed to roll back comment like cache: " + rbErr.Error())
 			}
 			return nil, fmt.Errorf("%w: %v", domain.ErrEventPublishFailed, err)

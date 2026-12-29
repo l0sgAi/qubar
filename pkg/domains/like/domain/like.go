@@ -42,7 +42,7 @@ func ResolveWant(current bool, action string) (bool, error) {
 	}
 }
 
-// ToggleResult 点赞设值结果（与 redispkg.LikeSetResult 值一致）。
+// ToggleResult 点赞设值结果。
 type ToggleResult int
 
 const (
