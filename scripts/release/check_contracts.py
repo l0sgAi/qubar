@@ -175,6 +175,30 @@ class Agent(unittest.TestCase):
         self.assertIn("各 job 执行秒数之和除以 60", guide)
 
 
+class GoToolchain(unittest.TestCase):
+    def test_build_and_net_versions(self):
+        # 离线核对候选清单。远端镜像清单和 govulncheck 在本次依赖升级时另行核验。
+        manifest = json.loads(subprocess.check_output(["go", "mod", "edit", "-json"]))
+        version = manifest["Go"]
+        self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+        self.assertGreaterEqual(tuple(map(int, version.split("."))), (1, 26, 12))
+        builds = re.findall(r"(?m)^FROM --platform=\$BUILDPLATFORM golang:([\d.]+)@sha256:([0-9a-f]{64}) AS build$",
+                            read("Dockerfile"))
+        self.assertEqual(len(builds), 1)
+        self.assertEqual(builds[0][0], version)
+        if version == "1.26.12":
+            self.assertEqual(builds[0][1], "32e4116251cf38ec753a68834050bf4c973d3fd6678ffc02a0d932d1bcd4b0f3")
+
+        module = "golang.org/x/net"
+        net, = (r["Version"] for r in manifest["Require"] if r["Path"] == module)
+        self.assertFalse(any(r["Old"]["Path"] == module for r in manifest.get("Replace") or []))
+        self.assertRegex(net, r"^v\d+\.\d+\.\d+$")
+        self.assertGreaterEqual(tuple(map(int, net[1:].split("."))), (0, 64, 0))
+        sums = read("go.sum").splitlines()
+        for suffix in ("", "/go.mod"):
+            self.assertTrue(any(line.startswith(f"{module} {net}{suffix} h1:") for line in sums))
+
+
 class MarkdownModule(unittest.TestCase):
     def test_fixed_dependency(self):
         # 只读候选清单，不访问外部漏洞库。完整 govulncheck 在依赖升级时单独核对。

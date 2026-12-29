@@ -831,6 +831,10 @@
     "回复工具权限、契约、灰度、监控与停用边界",
     "suite"
   ],
+  "go_toolchain": [
+    "核对 Go 工具链、构建镜像版本与摘要、x/net 的版本下限和校验和条目",
+    "suite"
+  ],
   "markdown_module": [
     "候选依赖清单使用已修复的 Markdown 模块且校验和齐全",
     "suite"
