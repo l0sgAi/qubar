@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// postsRepo 只实现 GetCirclePosts 用到的 GetByID / GetJoinType（无私密圈）。
+// postsRepo 只实现 GetCirclePosts 用到的 GetByID / GetVisibilityState（无私密圈）。
 type postsRepo struct {
 	domain.CircleRepository
 	circle domain.Circle
@@ -24,8 +24,8 @@ func (r *postsRepo) GetByID(_ context.Context, id uuid.UUID) (*domain.Circle, er
 	return &c, nil
 }
 
-func (r *postsRepo) GetJoinType(context.Context, uuid.UUID) (int16, error) {
-	return r.circle.JoinType, nil
+func (r *postsRepo) GetVisibilityState(context.Context, uuid.UUID) (int16, bool, error) {
+	return r.circle.JoinType, r.circle.Deleted != 0, nil
 }
 
 // fakePostsSearcher 固定返回一页 ES 帖子快照。

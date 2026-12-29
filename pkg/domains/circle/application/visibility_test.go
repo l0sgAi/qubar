@@ -23,11 +23,11 @@ func (r *visRepo) ListPrivateIDs(context.Context) ([]uuid.UUID, error) {
 	return r.ids, r.err
 }
 
-func (r *visRepo) GetJoinType(_ context.Context, id uuid.UUID) (int16, error) {
+func (r *visRepo) GetVisibilityState(_ context.Context, id uuid.UUID) (int16, bool, error) {
 	if slices.Contains(r.ids, id) {
-		return domain.CircleJoinTypePrivate, r.err
+		return domain.CircleJoinTypePrivate, false, r.err
 	}
-	return domain.CircleJoinTypeDirect, r.err
+	return domain.CircleJoinTypeDirect, false, r.err
 }
 
 // visMembers 只实现 ListJoinedMemberships：joined 为查看者以正常 / 禁言身份加入的圈子。

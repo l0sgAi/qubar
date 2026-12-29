@@ -41,8 +41,9 @@ type CircleRepository interface {
 	// Update 更新圈子资料的可编辑字段（CircleUpdateFields 中 nil 字段跳过）。
 	// 圈子不存在返回 ErrCircleNotFound；唯一索引冲突返回 ErrCircleNameExists/ErrCircleSlugExists。
 	Update(ctx context.Context, circleID uuid.UUID, fields CircleUpdateFields) error
-	// GetJoinType 按主键读取有效圈子的当前加入方式，未找到返回 ErrCircleNotFound。
-	GetJoinType(ctx context.Context, circleID uuid.UUID) (int16, error)
+	// GetVisibilityState 按主键读取圈子的加入方式与软删除状态，行不存在返回 ErrCircleNotFound。
+	// 帖子私密性过滤和 ListPrivateIDs 一样保留软删除行，圈子详情则要求未删除。
+	GetVisibilityState(ctx context.Context, circleID uuid.UUID) (joinType int16, deleted bool, err error)
 	// ListPrivateIDs 列出全部私密圈（join_type=2）ID，含已删除圈子（其帖子仍可能留在 ES，
 	// 可见性过滤宁多勿漏）。直接读取数据库，不缓存授权依据。
 	ListPrivateIDs(ctx context.Context) ([]uuid.UUID, error)

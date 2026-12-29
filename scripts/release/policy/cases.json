@@ -939,8 +939,14 @@
     "composition",
     "TestPrivateCircle_SearchExcludesHiddenCircles"
   ],
+  "circle_soft_deleted_posts": [
+    "软删除圈子后帖子和评论的私密性过滤与列表一致，缓存不能恢复圈子资料",
+    "pg",
+    "composition",
+    "TestPrivateCircle_SoftDeletedPostVisibility"
+  ],
   "circle_scope": [
-    "单圈权限按有效圈子查询，私密圈 ID 列表包含软删除行",
+    "单圈权限和私密圈 ID 列表均包含软删除行，单圈可判断删除状态",
     "pg",
     "domains/circle/infrastructure",
     "TestCircleRepo_VisibilityScope"

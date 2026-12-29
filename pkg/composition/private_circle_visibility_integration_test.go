@@ -406,3 +406,36 @@ func assertRowCount(t *testing.T, db *gorm.DB, query string, want int64, args ..
 		t.Fatalf("query %q = %d, want %d", query, got, want)
 	}
 }
+
+// #414 软删除不改变既有帖子的私密圈过滤规则。圈子资料本身即使有缓存也不再返回。
+func TestPrivateCircle_SoftDeletedPostVisibility(t *testing.T) {
+	t.Parallel()
+	ctx, env := t.Context(), setupVisibility(t)
+	for _, joinType := range []int16{circledomain.CircleJoinTypeDirect, circledomain.CircleJoinTypePrivate} {
+		c := newVisCircle(t, env, joinType)
+		if _, err := env.circleSvc.GetCircleDetail(ctx, c.owner, c.id); err != nil {
+			t.Fatal(err)
+		}
+		if err := env.db.Model(&circledomain.Circle{}).Where("id = ?", c.id).Update("deleted", 1).Error; err != nil {
+			t.Fatal(err)
+		}
+		if _, err := env.circleSvc.GetCircleDetail(ctx, c.owner, c.id); !errors.Is(err, circledomain.ErrCircleNotFound) {
+			t.Errorf("已删除的圈子资料仍可访问：%v", err)
+		}
+		for _, v := range c.viewers() {
+			want := joinType != circledomain.CircleJoinTypePrivate || v.visible
+			hidden, err := env.visibility.HiddenCircleIDs(ctx, v.id)
+			if err != nil || containsID(hidden, c.id) == want {
+				t.Errorf("join_type=%d %s 列表过滤错误：%v", joinType, v.name, err)
+			}
+			_, err = env.postSvc.GetPostDetail(ctx, v.id, c.postID)
+			if want && err != nil || !want && !errors.Is(err, postdomain.ErrPostNotFound) {
+				t.Errorf("join_type=%d %s 帖子详情错误：%v", joinType, v.name, err)
+			}
+			_, err = env.commentSvc.GetRootComments(ctx, v.id, c.postID, 0, "")
+			if want && err != nil || !want && !errors.Is(err, commentdomain.ErrPostNotFound) {
+				t.Errorf("join_type=%d %s 评论列表错误：%v", joinType, v.name, err)
+			}
+		}
+	}
+}

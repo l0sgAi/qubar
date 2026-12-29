@@ -1390,6 +1390,7 @@
         "invite_rejected",
         "circle_join_type",
         "circle_scope",
+        "circle_soft_deleted_posts",
         "circle_read",
         "circle_search"
       ]

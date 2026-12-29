@@ -86,7 +86,7 @@ func TestCircleRepo_Create_UniqueConflicts(t *testing.T) {
 	}
 }
 
-// 可见性判断仅针对有效圈子，隐藏列表仍应包括可能残留在搜索索引里的已删除私密圈。
+// 单圈与列表都保留软删除行，圈子详情可区分软删除与行不存在。
 func TestCircleRepo_VisibilityScope(t *testing.T) {
 	t.Parallel()
 	ctx, db := t.Context(), testkit.PG(t)
@@ -101,16 +101,14 @@ func TestCircleRepo_VisibilityScope(t *testing.T) {
 	if err := db.Model(gone).Update("deleted", 1).Error; err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []*domain.Circle{public, private} {
-		got, err := repo.GetJoinType(ctx, c.ID)
-		if err != nil || got != c.JoinType {
-			t.Fatalf("GetJoinType=%d, want %d, err=%v", got, c.JoinType, err)
+	for _, c := range []*domain.Circle{public, private, gone} {
+		got, deleted, err := repo.GetVisibilityState(ctx, c.ID)
+		if err != nil || got != c.JoinType || deleted != (c == gone) {
+			t.Fatalf("圈子权限读取不符：join_type=%d deleted=%v err=%v", got, deleted, err)
 		}
 	}
-	for _, id := range []uuid.UUID{gone.ID, sharedomain.NewID()} {
-		if _, err := repo.GetJoinType(ctx, id); !errors.Is(err, domain.ErrCircleNotFound) {
-			t.Fatalf("GetJoinType: %v", err)
-		}
+	if _, _, err := repo.GetVisibilityState(ctx, sharedomain.NewID()); !errors.Is(err, domain.ErrCircleNotFound) {
+		t.Fatalf("缺失圈子：%v", err)
 	}
 	ids, err := repo.ListPrivateIDs(ctx)
 	if err != nil || slices.Contains(ids, public.ID) || !slices.Contains(ids, private.ID) || !slices.Contains(ids, gone.ID) {

@@ -12,7 +12,7 @@ import (
 // CircleVisibility 私密圈内容可见性 Facade（跨域只读，composition 桥接给 post / comment / like /
 // collect / history / recommend / trending / discover）。
 //
-// 可见性定义：有效圈子不是私密圈（join_type≠2），或查看者是该圈成员且 status ∈ JoinedMemberStatuses
+// 可见性定义：圈子不是私密圈（join_type≠2），或查看者是该圈成员且 status ∈ JoinedMemberStatuses
 // （正常 / 禁言）。访客（viewerID==uuid.Nil）一律视为非成员；成员身份直查 PG，退出 / 移出立即生效。
 type CircleVisibility interface {
 	// CanView 查看者能否看到该圈内容。circleID 为 uuid.Nil（如草稿未绑定圈子）视为可见。
@@ -38,7 +38,8 @@ func (v *circleVisibility) CanView(ctx context.Context, viewerID, circleID uuid.
 	if circleID == uuid.Nil {
 		return true, nil
 	}
-	joinType, err := v.repo.GetJoinType(ctx, circleID)
+	// 与列表相同，软删除不改变原帖的私密性。圈子详情独立检查删除状态。
+	joinType, _, err := v.repo.GetVisibilityState(ctx, circleID)
 	if errors.Is(err, domain.ErrCircleNotFound) {
 		return false, nil
 	}

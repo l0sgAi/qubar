@@ -577,11 +577,14 @@ func (s *circleServiceImpl) GetCircleDetail(ctx context.Context, userID, circleI
 		}
 	} else {
 		// 基础资料也可能迟到回填。缓存中的公开标记不能用于决定是否返回完整详情。
-		var err error
-		joinType, err = s.repo.GetJoinType(ctx, circleID)
+		current, deleted, err := s.repo.GetVisibilityState(ctx, circleID)
 		if err != nil {
 			return nil, err
 		}
+		if deleted {
+			return nil, domain.ErrCircleNotFound
+		}
+		joinType = current
 	}
 
 	// 2. 统计信息（缓存 + DB 恢复）
