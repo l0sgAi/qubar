@@ -1,11 +1,15 @@
 package application
 
-import "errors"
+import (
+	"errors"
+
+	"interestBar/pkg/domains/auth/domain"
+)
 
 // 领域层可识别错误。handler 层据此映射 HTTP 响应。
 var (
 	errInvalidCredentials            = errors.New("invalid credentials")
-	errAccountDisabled               = errors.New("account has been disabled")
+	errAccountDisabled               = domain.ErrAccountDisabled
 	errAccountNotFound               = errors.New("account not found")
 	errInvalidEmail                  = errors.New("invalid email format")
 	errEmailAlreadyExists            = errors.New("email already registered")

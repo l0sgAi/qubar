@@ -25,6 +25,10 @@ const e2ePassword = "secret-password"
 // e2eUserStore 只认一个用户的 UserSessionStore。
 type e2eUserStore struct{ user *domain.LoginUser }
 
+func (*e2eUserStore) WhileActive(_ context.Context, _ string, issue func() error) error {
+	return issue()
+}
+
 func (s *e2eUserStore) GetByEmail(email string) (*domain.LoginUser, error) {
 	if email == s.user.Email {
 		return s.user, nil
