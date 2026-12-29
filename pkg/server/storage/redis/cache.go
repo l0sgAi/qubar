@@ -175,29 +175,34 @@ func decompressZstd(data []byte) ([]byte, error) {
 	return zstdDecoder.DecodeAll(data, nil)
 }
 
+// EncodeJSONCompressed 供需要在 Redis 中原子判断后回填的缓存复用。
+func EncodeJSONCompressed(value any) ([]byte, int, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil, 0, err
+	}
+	return compressZstd(data), len(data), nil
+}
+
 // SetJSONCompressed 将对象序列化为JSON并压缩后存储到Redis
 func SetJSONCompressed(key string, value interface{}, expiration time.Duration) error {
-	// 1. 序列化为 JSON
-	jsonData, err := json.Marshal(value)
+	compressed, original, err := EncodeJSONCompressed(value)
 	if err != nil {
 		return fmt.Errorf("failed to marshal JSON: %w", err)
 	}
 
-	// 2. Zstd 压缩
-	compressed := compressZstd(jsonData)
-
-	// 3. 存储到 Redis
+	// 存储到 Redis
 	err = Client.Set(ctx, key, compressed, expiration).Err()
 	if err != nil {
 		return fmt.Errorf("failed to set compressed data: %w", err)
 	}
 
 	// 记录压缩效果
-	if len(jsonData) > 1024 { // 只对大于 1KB 的数据记录日志
+	if original > 1024 { // 只对大于 1KB 的数据记录日志
 		logger.Log.Debug(
 			fmt.Sprintf("Zstd compressed: key=%s, original=%d, compressed=%d, ratio=%.2f%%",
-				key, len(jsonData), len(compressed),
-				float64(len(compressed))/float64(len(jsonData))*100,
+				key, original, len(compressed),
+				float64(len(compressed))/float64(original)*100,
 			),
 		)
 	}
@@ -216,13 +221,17 @@ func GetJSONCompressed(key string, value interface{}) error {
 		return fmt.Errorf("failed to get compressed data: %w", err)
 	}
 
-	// 2. Zstd 解压
+	return DecodeJSONCompressed(compressed, value)
+}
+
+// DecodeJSONCompressed 供批量读取后复用同一解码格式。
+func DecodeJSONCompressed(compressed []byte, value any) error {
 	jsonData, err := decompressZstd(compressed)
 	if err != nil {
 		return fmt.Errorf("failed to decompress data: %w", err)
 	}
 
-	// 3. 反序列化 JSON
+	// 反序列化 JSON
 	if err := json.Unmarshal(jsonData, value); err != nil {
 		return fmt.Errorf("failed to unmarshal JSON: %w", err)
 	}
