@@ -92,6 +92,26 @@ func truncateUserAgent(ua string) string {
 //  2. 登录 + 写会话用户信息；
 //  3. 登记会话索引并执行终端上限（best-effort，失败只记日志，不阻断登录）。
 func (s *authServiceImpl) issueToken(ctx context.Context, user *domain.LoginUser, in TerminalInput) (token, deviceID string, err error) {
+	if user.Status != domain.UserStatusActive {
+		return "", "", errAccountDisabled
+	}
+	err = s.userStore.WhileActive(ctx, user.ID, func() error {
+		var issueErr error
+		token, deviceID, issueErr = s.loginTerminal(ctx, user, in)
+		return issueErr
+	})
+	if err != nil {
+		// 事务提交失败时，Redis 会话可能已经写入，不能返回该 token。
+		if token != "" {
+			_ = s.session.LogoutByToken(token)
+			_ = s.index.Remove(ctx, user.ID, token)
+		}
+		return "", "", err
+	}
+	return token, deviceID, nil
+}
+
+func (s *authServiceImpl) loginTerminal(ctx context.Context, user *domain.LoginUser, in TerminalInput) (token, deviceID string, err error) {
 	deviceType, deviceID := resolveTerminal(in)
 	device := domain.TerminalDevice(deviceType, deviceID)
 
@@ -102,7 +122,7 @@ func (s *authServiceImpl) issueToken(ctx context.Context, user *domain.LoginUser
 		return "", "", err
 	}
 	if err := s.session.SetSessionUser(user.ID, user.ToSessionUser()); err != nil {
-		return "", "", err
+		return token, "", err
 	}
 
 	s.trackSession(ctx, user.ID, token, domain.TerminalMeta{

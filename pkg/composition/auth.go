@@ -1,10 +1,14 @@
 package composition
 
 import (
+	"context"
+
 	"interestBar/pkg/conf"
+	userinfra "interestBar/pkg/domains/user/infrastructure"
 	"interestBar/pkg/shared/appctx"
 	"interestBar/pkg/shared/httputil"
 
+	"github.com/google/uuid"
 	sahertz "github.com/sa-tokens/sa-token-go/integrations/hertz"
 	"github.com/sa-tokens/sa-token-go/stputil"
 )
@@ -13,19 +17,27 @@ import (
 //
 // 旧实现先 stputil.IsLogin 再 stputil.GetLoginID：GetLoginID 内部又调一次 IsLogin，
 // 每次 IsLogin 还会异步续期（GET + SET KEEPTTL + 3 次 EXPIRE + session GET），
-// 一个登录态请求约 19 条 Redis 命令。现在稳态只有 2 条：
+// 一个登录态请求约 19 条 Redis 命令。现在 sa-token 稳态 2 条，另加 1 条账号检查：
 //
 //   - GetTokenInfo：1 次 GET 完成校验并取 loginID。与 GetLoginID 用同一个检查，
 //     不存在（过期 / 登出）返回 key not found，被踢（KICK_OUT）/ 被顶（BE_REPLACED）返回状态错误；
+//   - IsBlocked：1 次 EXISTS 确认账号未被阻断，读取出错时拒绝授权（#254）；
 //   - renewIfDue：1 次 TTL 判断是否到续期阈值，到了才续期。
 //
 // 每个终端的 token 各自独立校验 / 续期，登出、踢人、多端在线语义不变（#106 / #109）。
-func authenticate(mgr *sahertz.Manager, token string) (string, bool) {
+func authenticate(ctx context.Context, mgr *sahertz.Manager, token string) (string, bool) {
 	if mgr == nil || token == "" {
 		return "", false
 	}
 	info, err := mgr.GetTokenInfo(token)
 	if err != nil || info == nil || info.LoginID == "" {
+		return "", false
+	}
+	id, err := uuid.Parse(info.LoginID)
+	if err != nil || id == uuid.Nil {
+		return "", false
+	}
+	if blocked, err := userinfra.NewUserCache().IsBlocked(ctx, id); err != nil || blocked {
 		return "", false
 	}
 	renewIfDue(mgr, token)
@@ -82,7 +94,7 @@ func RequireLogin(c appctx.AppContext) {
 	}
 
 	// 校验 token 并取 loginID（一次读取，见 authenticate）
-	loginID, ok := authenticate(stputil.GetManager(), token)
+	loginID, ok := authenticate(c, stputil.GetManager(), token)
 	if !ok {
 		httputil.Unauthorized(c, "Invalid or expired token")
 		return
@@ -90,8 +102,6 @@ func RequireLogin(c appctx.AppContext) {
 
 	// 写入 AppContext，供后续 handler 使用
 	c.SetLoginID(loginID)
-	// 注意：不在这里 parse userID，由 handler 按需调用 appctx 或工具函数解析。
-	// 这样保持中间件的轻量，也避免引入 uuid.Parse 失败的分支。
 }
 
 // RequireLoginWith sagin.CheckLogin 的框架无关等价物（别名，语义更清晰）。
@@ -117,7 +127,7 @@ func OptionalLogin(c appctx.AppContext) {
 	}
 
 	// 有 token 但无效（过期/伪造/被踢）→ 也按匿名处理，不 401（发现页容忍匿名）。
-	loginID, ok := authenticate(stputil.GetManager(), token)
+	loginID, ok := authenticate(c, stputil.GetManager(), token)
 	if !ok {
 		return
 	}

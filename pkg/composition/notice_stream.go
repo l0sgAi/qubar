@@ -56,12 +56,8 @@ func ServeNoticeStream(hub noticeapp.StreamHub) app.HandlerFunc {
 			httputil.Unauthorized(ac, "Token not found")
 			return
 		}
-		if !stputil.IsLogin(token) {
-			httputil.Unauthorized(ac, httputil.MsgInvalidToken)
-			return
-		}
-		loginID, err := stputil.GetLoginID(token)
-		if err != nil {
+		loginID, valid := authenticate(ctx, stputil.GetManager(), token)
+		if !valid {
 			httputil.Unauthorized(ac, httputil.MsgInvalidToken)
 			return
 		}
@@ -94,6 +90,19 @@ func ServeNoticeStream(hub noticeapp.StreamHub) app.HandlerFunc {
 		c.Response.Header.Set("X-Accel-Buffering", "no")
 		w := sse.NewWriter(c)
 
+		// 复用中间件的同步续期和账号阻断检查，避免异步续期覆盖注销。
+		// 推送前也检查，防止下一次心跳之前继续下发私信摘要。
+		stillActive := func() bool {
+			if id, ok := authenticate(ctx, stputil.GetManager(), token); !ok || id != loginID {
+				_ = w.WriteEvent("", "auth-expired", nil)
+				return false
+			}
+			return true
+		}
+		if !stillActive() {
+			return
+		}
+
 		// 连接建立即推各计数通道全量（unread-count，接着 dm-unread）；retry 重连建议仅首事件携带。
 		// 每个通道各自记录已推值，与 Snapshot/首事件竞态的重复值兜底去重（hub 内 lastSent 已挡大部分）。
 		var sent countSent
@@ -122,7 +131,7 @@ func ServeNoticeStream(hub noticeapp.StreamHub) app.HandlerFunc {
 				if !sent.changed(ev) {
 					continue
 				}
-				if err := writeCountEvent(w, ev, 0); err != nil {
+				if !stillActive() || writeCountEvent(w, ev, 0) != nil {
 					return // 客户端断开/假死：defer Remove 释放连接
 				}
 				sent.mark(ev)
@@ -130,19 +139,18 @@ func ServeNoticeStream(hub noticeapp.StreamHub) app.HandlerFunc {
 				if !sent.changed(ev) {
 					continue
 				}
-				if err := writeCountEvent(w, ev, 0); err != nil {
+				if !stillActive() || writeCountEvent(w, ev, 0) != nil {
 					return
 				}
 				sent.mark(ev)
 			case p := <-conn.Pushes:
 				// 即时事件（dm-message 新私信摘要）：不去重，原样下发。
-				if err := w.WriteEvent(p.ID, p.Type, p.Data); err != nil {
+				if !stillActive() || w.WriteEvent(p.ID, p.Type, p.Data) != nil {
 					return
 				}
 			case <-ticker.C:
 				// 心跳 + token 复检（D2a：覆盖登出/过期/Kickout，≤heartbeat 延迟）。
-				if !stputil.IsLogin(token) {
-					_ = w.WriteEvent("", "auth-expired", nil)
+				if !stillActive() {
 					return
 				}
 				if err := w.WriteComment("ping"); err != nil {

@@ -113,6 +113,54 @@
     "本轮资源已全部回收",
     "cleanup"
   ],
+  "account_cache": [
+    "处置与签发按行锁串行，回填不能让禁用或软删除的账号恢复",
+    "pg",
+    "domains/user/infrastructure",
+    "TestAccountLockingAndCache"
+  ],
+  "account_target": [
+    "拒绝不存在的账号及机器人身份",
+    "pg",
+    "domains/user/infrastructure",
+    "TestAccountRejectsBotAndMissingUser"
+  ],
+  "account_sessions": [
+    "清除目标终端和会话映射，不影响其他账号",
+    "pg",
+    "domains/auth/infrastructure",
+    "TestRevokeAccountSessions"
+  ],
+  "account_refill": [
+    "拒绝返回已阻断账号的旧快照",
+    "unit",
+    "domains/user/application",
+    "TestGetByID_BlockedDuringRefill"
+  ],
+  "account_issue": [
+    "禁用或签发事务失败时不向客户端返回令牌",
+    "unit",
+    "domains/auth/application",
+    "TestIssueToken_AccountStatusAndCommitFailure"
+  ],
+  "account_invalidate": [
+    "禁用和删除账号时清除多端会话及用户缓存，旧令牌和双向私信均被拒绝",
+    "pg",
+    "composition",
+    "TestAccountInvalidation"
+  ],
+  "account_retry": [
+    "清理异常不得放行，重复处置可完成失效",
+    "pg",
+    "composition",
+    "TestAccountInvalidationFailure"
+  ],
+  "account_oauth": [
+    "第三方登录和绑定不能恢复已失效账号",
+    "pg",
+    "composition",
+    "TestAccountOAuthStatus"
+  ],
   "accounts": [
     "OAuth、关注、私信与 SSE、分享、邀请均由审核人验收",
     "manual"

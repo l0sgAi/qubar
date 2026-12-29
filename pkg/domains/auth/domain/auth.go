@@ -13,6 +13,9 @@ import (
 	"errors"
 )
 
+// ErrAccountDisabled 登录、OAuth 及签发复核统一拒绝禁用或已删除的账号。
+var ErrAccountDisabled = errors.New("account has been disabled")
+
 // ErrOAuthInvalidGrant 表示 OAuth 授权码无效/已过期/已被使用
 // （provider 返回 invalid_grant）。由 infrastructure 适配器在 Exchange
 // 失败时包装返回，application 层据此映射为可识别的应用错误（HTTP 400）。
@@ -85,6 +88,8 @@ type SaTokenSession interface {
 // 由 composition 注入实现：实现内部调用 user 领域的 UserService。
 // 定义在 auth domain 层是为了让 auth service 不依赖 user 领域包。
 type UserSessionStore interface {
+	// WhileActive 仅在账号仍有效时执行 issue，与停用互斥。
+	WhileActive(ctx context.Context, loginID string, issue func() error) error
 	// GetByEmail 按邮箱查询（登录/注册时检查账号是否存在）。
 	GetByEmail(email string) (*LoginUser, error)
 	// Create 创建一个新用户（注册完成时），返回带 ID 的 LoginUser。

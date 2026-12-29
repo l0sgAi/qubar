@@ -11,6 +11,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -266,14 +267,18 @@ func (f *userFacadeAdapter) GetEmail(ctx context.Context, userID uuid.UUID) (str
 
 // GetByID 获取用户详情，先查缓存再回源 DB。
 //
-// 行为与旧 controller.GetUserDetail 一致：
+// 缓存优先，但只要账号处于阻断状态就拒绝返回：
 //  1. 先查缓存（命中且 status=1, deleted=0 直接返回）；
 //  2. 缓存未命中查 DB；
 //  3. 校验 status/deleted；
-//  4. 回写缓存（失败不影响主流程）。
+//  4. 回写缓存（失败时只在成功复核阻断状态后放行）。
 func (s *userServiceImpl) GetByID(ctx context.Context, userID uuid.UUID) (*domain.SysUser, error) {
 	// 1. 缓存
-	if cached, _ := s.cache.GetUser(ctx, userID); cached != nil {
+	cached, err := s.cache.GetUser(ctx, userID)
+	if errors.Is(err, domain.ErrAccountBlocked) {
+		return nil, nil
+	}
+	if cached != nil {
 		if cached.Status != domain.UserStatusActive || cached.Deleted != domain.UserNotDeleted {
 			return nil, nil
 		}
@@ -294,8 +299,15 @@ func (s *userServiceImpl) GetByID(ctx context.Context, userID uuid.UUID) (*domai
 		return nil, nil
 	}
 
-	// 4. 回写缓存
-	_ = s.cache.SetUser(ctx, userID, user)
+	// 4. 回源期间可能已发生处置。仅回填失败时补查标记，不能确认就不返回旧快照。
+	if err := s.cache.SetUser(ctx, userID, user); err != nil {
+		if errors.Is(err, domain.ErrAccountBlocked) {
+			return nil, nil
+		}
+		if blocked, checkErr := s.cache.IsBlocked(ctx, userID); checkErr != nil || blocked {
+			return nil, checkErr
+		}
+	}
 
 	return user, nil
 }

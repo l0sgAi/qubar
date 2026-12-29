@@ -1,4 +1,33 @@
 {
+  "254": {
+    "97d245473ad8f4026e6bff31ec3de1b39a57a77da4f38b2ecdaa9841415782cc": {
+      "expected": "受控入口处理禁用和删除，用户缓存和终端会话失效，不能用旧状态登录或收发私信。",
+      "cases": [
+        "account_invalidate",
+        "account_retry",
+        "account_oauth",
+        "account_cache",
+        "account_target",
+        "account_sessions",
+        "account_refill",
+        "account_issue"
+      ]
+    },
+    "3ae7a0eae2c8a566e631c58edbca51daaf68f811d8466059c63b0798c075c2c3": {
+      "expected": "运维手册记录同一入口及部分失败后的补偿步骤，重试不恢复权限。",
+      "cases": [
+        "account_retry",
+        "account_invalidate"
+      ]
+    },
+    "4f3455473302ab49b5e349e47a23260efac4ce3375282c40c10f38bea4a01585": {
+      "expected": "全仓格式、静态检查、单测和数据库空库回放通过。",
+      "cases": [
+        "verify",
+        "integration"
+      ]
+    }
+  },
   "327": {
     "384e50d65f57d5b6afaea1b9120e00de861ef773fcdaaad593e330cac6316add": {
       "expected": "服务端只在指定的绝对时间窗、圈子 UUID、已认证测试账号 UUID 和原压测脚本的固定文案模板全部匹配时，让新帖直接发布。批次未配置、配置有误、时窗外及不匹配的请求走既有审核流程。",

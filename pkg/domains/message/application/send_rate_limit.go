@@ -108,8 +108,8 @@ func (s *messageServiceImpl) releaseSendRate(ctx context.Context, senderID uuid.
 	}
 }
 
-// checkSender 发送方账号状态实时校验（#242）：登录态只校验 token，账号被禁用 / 删除后 token 在过期前仍有效，
-// 这里复用 RecipientChecker（与接收方同一判定）拒绝这类账号发送。AI 机器人账号不在此拦截（行为与之前一致）。
+// checkSender 发送方账号状态实时校验（#242）：鉴权层已检查账号阻断标记（#254），
+// 此处仍复用 RecipientChecker（与接收方同一判定）拒绝这类账号发送。AI 机器人账号不在此拦截（行为与之前一致）。
 func (s *messageServiceImpl) checkSender(ctx context.Context, senderID uuid.UUID) error {
 	status, err := s.recipients.CheckRecipient(ctx, senderID)
 	if err != nil {
