@@ -104,6 +104,31 @@
       ]
     }
   },
+  "284": {
+    "ddd6d9eacbc8508b2f02dd7511cac04d25fe347a84f4797dcbfb45a27c7f80d0": {
+      "expected": "复现先回种后发布的顺序，计数、去重和事件一致，覆盖失败补偿和并发回种。",
+      "cases": [
+        "share_race",
+        "share_late",
+        "share_distinct",
+        "share_parallel_users",
+        "share_canceled",
+        "share_cache",
+        "share_parallel",
+        "share",
+        "rollback"
+      ]
+    },
+    "83b183e232775b302e78cacb1e0b8a892b8f12e7b5e4b44313aa5f66cea28fe0": {
+      "expected": "本地并发分享重复千次及全仓验证通过，发布时复核对应回归和真实栈。",
+      "cases": [
+        "share_parallel",
+        "share_race",
+        "verify",
+        "integration"
+      ]
+    }
+  },
   "331": {
     "e8c46cb0d5e42a5a8120313a8e4a99a746228ea94f4d46a494807452ddffade1": {
       "expected": "记录部署硬件和同机组件、压测入口、场景配比、时窗及数据规模。",

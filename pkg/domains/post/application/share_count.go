@@ -13,7 +13,7 @@ import (
 // 分享数 / 分享状态回填（#233）。
 //
 // 口径：详情与所有帖子卡片列表都走 resolveShareCounts，读同一个 Redis post:sharecnt:{post_id}
-// （share 领域分享时自增，读路径真值），miss 回源 PG post.share_count 并 SET NX 回种。
+// （share 领域按明细行数刷新，读路径真值），miss 回源 PG post.share_count 并 SET NX 回种。
 // share_count 不进 ES（es_sinks 不含该列），所以列表不能用 ES 文档里的计数。
 //
 // 回种用的 post.share_count 由帖子统计消费者批量落库，可能落后于 Redis；SET NX 不覆盖已有 key，

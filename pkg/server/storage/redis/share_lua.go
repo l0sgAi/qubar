@@ -5,26 +5,28 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
 
-// incrShareCountIfCachedScript 分享数 key 存在时 +1 并续期；不存在返回 -1、不写
-// （冷 key 直接 INCR 会从 0 起算，漏掉 DB 里已有的分享）。
-//
-// KEYS[1] = post:sharecnt:{postID}
-// ARGV[1] = TTL（秒）
-const incrShareCountIfCachedScript = `
-if redis.call('EXISTS', KEYS[1]) == 0 then
-    return -1
+// 分享请求可能交错完成。新查询先替换标记，旧查询就不能再把较小的旧计数或已回滚的行写回来。
+// KEYS[1] 为回源标记，KEYS[2] 为分享数。ARGV 依次为标记值、明细行数、分享数 TTL（秒）。
+const finishShareCountRefreshScript = `
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then
+    return 0
 end
-local v = redis.call('INCR', KEYS[1])
-redis.call('EXPIRE', KEYS[1], ARGV[1])
-return v
+if ARGV[2] == '0' then
+    redis.call('DEL', KEYS[2])
+else
+    redis.call('SET', KEYS[2], ARGV[2], 'EX', ARGV[3])
+end
+redis.call('DEL', KEYS[1])
+return 1
 `
 
-// seedShareCountScript 冷 key 回种：SET NX（先到的回种生效，后到的不覆盖并发 INCR 过的值），返回当前值。
+// seedShareCountScript 冷 key 回种：SET NX（先到的回种生效，后到的不覆盖并发刷新过的值），返回当前值。
 //
 // KEYS[1] = post:sharecnt:{postID}
 // ARGV[1] = DB 行数
@@ -35,7 +37,7 @@ return tonumber(redis.call('GET', KEYS[1]))
 `
 
 // raiseShareCountScript 落库后校准：key 存在且低于 PG 值时抬高到 PG 值（只升不降，保留 TTL）。
-// 回种与并发首次分享交错时，SET NX 可能让较小的行数先生效而少记，这里在每次落库后补回。
+// 详情或列表回种的 PG 快照可能偏旧，这里在每次落库后补回。
 //
 // KEYS[1] = post:sharecnt:{postID}
 // ARGV[1] = PG share_count
@@ -53,22 +55,20 @@ return 0
 `
 
 var (
-	incrShareCountIfCached = redis.NewScript(incrShareCountIfCachedScript)
-	seedShareCount         = redis.NewScript(seedShareCountScript)
-	raiseShareCount        = redis.NewScript(raiseShareCountScript)
+	finishShareCountRefresh = redis.NewScript(finishShareCountRefreshScript)
+	seedShareCount          = redis.NewScript(seedShareCountScript)
+	raiseShareCount         = redis.NewScript(raiseShareCountScript)
 )
 
-// IncrPostShareCountIfCached 分享数 key 已存在时原子 +1，返回新值与 true；key 不存在返回 (0, false)，调用方回种。
-func IncrPostShareCountIfCached(ctx context.Context, postID uuid.UUID) (int64, bool, error) {
-	ttl := int64(postStatsTTL.Seconds())
-	v, err := incrShareCountIfCached.Run(ctx, Client, []string{GetPostShareCountKey(postID)}, ttl).Int64()
-	if err != nil {
-		return 0, false, fmt.Errorf("failed to incr post share count: %w", err)
-	}
-	if v < 0 {
-		return 0, false, nil
-	}
-	return v, true, nil
+// BeginPostShareCountRefresh 以唯一请求 ID 登记新一轮查询；进程异常退出时由 TTL 清理。
+func BeginPostShareCountRefresh(ctx context.Context, postID, token uuid.UUID) error {
+	return Client.Set(ctx, GetPostShareRefreshKey(postID), token.String(), 10*time.Second).Err()
+}
+
+// FinishPostShareCountRefresh 按最新一次查询的绝对人数写回。标记被替换、删除或过期时跳过写入。
+func FinishPostShareCountRefresh(ctx context.Context, postID, token uuid.UUID, count int64) (bool, error) {
+	keys := []string{GetPostShareRefreshKey(postID), GetPostShareCountKey(postID)}
+	return finishShareCountRefresh.Run(ctx, Client, keys, token.String(), count, int64(postStatsTTL.Seconds())).Bool()
 }
 
 // GetPostShareCount 读分享数；key 不存在返回 (0, false)。
@@ -141,7 +141,7 @@ func GetPostShareCounts(ctx context.Context, postIDs []uuid.UUID) (map[uuid.UUID
 }
 
 // SeedPostShareCounts 批量冷 key 回种（pipeline SET NX EX，1 RTT，#233 读路径）。
-// 已存在的 key 不覆盖：分享自增或落库校准写入的值比回种用的 PG 快照新，不能被冲掉。
+// 已存在的 key 不覆盖：分享刷新或落库校准写入的值比回种用的 PG 快照新，不能被冲掉。
 func SeedPostShareCounts(ctx context.Context, counts map[uuid.UUID]int64) error {
 	if len(counts) == 0 {
 		return nil

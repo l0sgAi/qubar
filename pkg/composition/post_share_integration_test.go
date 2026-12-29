@@ -35,7 +35,7 @@ import (
 func cleanupShares(t *testing.T, postID uuid.UUID) {
 	t.Helper()
 	testkit.CleanupRows(t, "domains.post_share", "post_id", postID)
-	testkit.CleanupKeys(t, redispkg.GetPostShareCountKey(postID))
+	testkit.CleanupKeys(t, redispkg.GetPostShareCountKey(postID), redispkg.GetPostShareRefreshKey(postID))
 }
 
 // readKeyed 从本进程专用 topic（单分区）开头读取 key == postID 的消息：读满 want 条后再等 settle，

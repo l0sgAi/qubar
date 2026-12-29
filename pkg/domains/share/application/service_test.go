@@ -38,10 +38,11 @@ func (f *fakeTarget) GetShareable(_ context.Context, userID, postID uuid.UUID) (
 
 // fakeRepo 模拟 post_share：(user, post) 唯一，并发安全。
 type fakeRepo struct {
-	mu      sync.Mutex
-	rows    map[[2]uuid.UUID]uuid.UUID // (user, post) -> share id
-	deleted []uuid.UUID
-	err     error
+	mu         sync.Mutex
+	rows       map[[2]uuid.UUID]uuid.UUID // (user, post) -> share id
+	deleted    []uuid.UUID
+	afterCount func(int64)
+	err        error
 }
 
 func newFakeRepo() *fakeRepo { return &fakeRepo{rows: map[[2]uuid.UUID]uuid.UUID{}} }
@@ -60,7 +61,10 @@ func (r *fakeRepo) Create(_ context.Context, s *domain.PostShare) (bool, error) 
 	return true, nil
 }
 
-func (r *fakeRepo) Delete(_ context.Context, id uuid.UUID) error {
+func (r *fakeRepo) Delete(ctx context.Context, id uuid.UUID) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for k, v := range r.rows {
@@ -74,37 +78,39 @@ func (r *fakeRepo) Delete(_ context.Context, id uuid.UUID) error {
 
 func (r *fakeRepo) CountByPost(_ context.Context, postID uuid.UUID) (int64, error) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	var n int64
 	for k := range r.rows {
 		if k[1] == postID {
 			n++
 		}
 	}
+	r.mu.Unlock()
+	if r.afterCount != nil {
+		r.afterCount(n)
+	}
 	return n, nil
 }
 
-// fakeCache 模拟 post:sharecnt：不存在时 IncrIfCached 不写。
+// fakeCache 模拟按帖子登记刷新标记，只有最后开始的回源可以写回。
 type fakeCache struct {
 	mu     sync.Mutex
 	counts map[uuid.UUID]int64
+	tokens map[uuid.UUID]uuid.UUID
 	err    error
 }
 
-func newFakeCache() *fakeCache { return &fakeCache{counts: map[uuid.UUID]int64{}} }
+func newFakeCache() *fakeCache {
+	return &fakeCache{counts: map[uuid.UUID]int64{}, tokens: map[uuid.UUID]uuid.UUID{}}
+}
 
-func (c *fakeCache) IncrIfCached(_ context.Context, postID uuid.UUID) (int64, bool, error) {
+func (c *fakeCache) BeginRefresh(_ context.Context, postID, token uuid.UUID) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.err != nil {
-		return 0, false, c.err
+		return c.err
 	}
-	v, ok := c.counts[postID]
-	if !ok {
-		return 0, false, nil
-	}
-	c.counts[postID] = v + 1
-	return v + 1, true, nil
+	c.tokens[postID] = token
+	return nil
 }
 
 func (c *fakeCache) Get(_ context.Context, postID uuid.UUID) (int64, bool, error) {
@@ -117,28 +123,39 @@ func (c *fakeCache) Get(_ context.Context, postID uuid.UUID) (int64, bool, error
 	return v, ok, nil
 }
 
-func (c *fakeCache) Seed(_ context.Context, postID uuid.UUID, n int64) (int64, error) {
+func (c *fakeCache) FinishRefresh(_ context.Context, postID, token uuid.UUID, n int64) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.err != nil {
-		return 0, c.err
+		return false, c.err
 	}
-	if v, ok := c.counts[postID]; ok {
-		return v, nil
+	if c.tokens[postID] != token {
+		return false, nil
 	}
-	c.counts[postID] = n
-	return n, nil
+	delete(c.tokens, postID)
+	if n == 0 {
+		delete(c.counts, postID)
+	} else {
+		c.counts[postID] = n
+	}
+	return true, nil
 }
 
 // fakePublisher 记录发布的首次分享事件。
 type fakePublisher struct {
 	mu     sync.Mutex
+	before func(*domain.PostShare) error
 	events []domain.SharedPost
 	shares []domain.PostShare
 	err    error
 }
 
 func (p *fakePublisher) PublishPostShare(_ context.Context, s *domain.PostShare, post *domain.SharedPost) error {
+	if p.before != nil {
+		if err := p.before(s); err != nil {
+			return err
+		}
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.err != nil {
@@ -231,9 +248,12 @@ func TestSharePost_ColdCacheSeedsFromDB(t *testing.T) {
 func TestSharePost_CacheDownFallsBackToDB(t *testing.T) {
 	f := newFixture()
 	f.cache.err = errors.New("redis down")
-	got, err := f.svc.SharePost(context.Background(), uuid.New(), f.post.ID)
-	if err != nil || !got.FirstShare || got.ShareCount != 1 {
-		t.Fatalf("share with cache down = %+v, %v", got, err)
+	user := uuid.New()
+	for _, first := range []bool{true, false} {
+		got, err := f.svc.SharePost(t.Context(), user, f.post.ID)
+		if err != nil || got.FirstShare != first || got.ShareCount != 1 {
+			t.Fatalf("share with cache down = %+v, %v; want first=%v, count 1", got, err, first)
+		}
 	}
 }
 
@@ -313,6 +333,9 @@ func TestSharePost_ConcurrentSameUser(t *testing.T) {
 				t.Errorf("share: %v", err)
 				return
 			}
+			if got.ShareCount != 1 {
+				t.Errorf("response count = %d, want 1", got.ShareCount)
+			}
 			if got.FirstShare {
 				mu.Lock()
 				firsts++
@@ -321,10 +344,134 @@ func TestSharePost_ConcurrentSameUser(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if firsts != 1 || f.pub.count() != 1 {
-		t.Fatalf("first_share=%d events=%d, want 1 and 1", firsts, f.pub.count())
+	if firsts != 1 || f.pub.count() != 1 || len(f.repo.rows) != 1 {
+		t.Fatalf("first_share=%d events=%d rows=%d, want 1 each", firsts, f.pub.count(), len(f.repo.rows))
 	}
 	if c, _, _ := f.cache.Get(ctx, f.post.ID); c != 1 {
 		t.Fatalf("share count = %d, want 1", c)
+	}
+}
+
+// 固定 #284 的交错顺序：首次分享已插入，等同一用户的重复请求按明细回种后才完成事件投递。
+func TestSharePost_RepeatSeedsBeforePublish(t *testing.T) {
+	f := newFixture()
+	ctx, user := t.Context(), uuid.New()
+	f.pub.before = func(*domain.PostShare) error {
+		got, err := f.svc.SharePost(ctx, user, f.post.ID)
+		if err != nil || got.FirstShare || got.ShareCount != 1 {
+			t.Fatalf("repeat during publish = %+v, %v; want repeat, count 1", got, err)
+		}
+		if n, ok, err := f.cache.Get(ctx, f.post.ID); err != nil || !ok || n != 1 {
+			t.Fatalf("seeded cache = %d, %v, %v; want 1", n, ok, err)
+		}
+		return nil
+	}
+
+	got, err := f.svc.SharePost(ctx, user, f.post.ID)
+	if err != nil || !got.FirstShare || got.ShareCount != 1 {
+		t.Errorf("first share = %+v, %v; want first, count 1", got, err)
+	}
+	if n, _, _ := f.cache.Get(ctx, f.post.ID); n != 1 || len(f.repo.rows) != 1 || f.pub.count() != 1 {
+		t.Fatalf("cache=%d rows=%d events=%d, want 1 each", n, len(f.repo.rows), f.pub.count())
+	}
+}
+
+// 两个用户并发首次分享，较早的查询拿到 1，写回前另一个用户已完成回种。
+func TestSharePost_LateCountAfterAnotherUser(t *testing.T) {
+	f := newFixture()
+	ctx := t.Context()
+	f.repo.afterCount = func(n int64) {
+		if n == 1 {
+			got, err := f.svc.SharePost(ctx, uuid.New(), f.post.ID)
+			if err != nil || !got.FirstShare || got.ShareCount != 2 {
+				t.Fatalf("second user = %+v, %v; want first, count 2", got, err)
+			}
+		}
+	}
+	if _, err := f.svc.SharePost(ctx, uuid.New(), f.post.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n, _, _ := f.cache.Get(ctx, f.post.ID); n != 2 || len(f.repo.rows) != 2 || f.pub.count() != 2 {
+		t.Fatalf("cache=%d rows=%d events=%d, want 2 each", n, len(f.repo.rows), f.pub.count())
+	}
+}
+
+// 另一个用户已查到包括待投递行在内的两条记录。投递失败删除该行后，旧快照才写回。
+func TestSharePost_LateCountAfterRollback(t *testing.T) {
+	f := newFixture()
+	ctx := t.Context()
+	early, late := uuid.New(), uuid.New()
+	started, fail, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	f.pub.before = func(s *domain.PostShare) error {
+		if s.UserID == early {
+			close(started)
+			<-fail
+			return errors.New("broker down")
+		}
+		return nil
+	}
+	go func() {
+		_, err := f.svc.SharePost(ctx, early, f.post.ID)
+		done <- err
+	}()
+	<-started
+	f.repo.afterCount = func(n int64) {
+		if n == 2 {
+			close(fail)
+			if err := <-done; !errors.Is(err, domain.ErrEventPublishFailed) {
+				t.Fatalf("first user error = %v, want ErrEventPublishFailed", err)
+			}
+		}
+	}
+	if got, err := f.svc.SharePost(ctx, late, f.post.ID); err != nil || !got.FirstShare || got.ShareCount != 1 {
+		t.Fatalf("second user = %+v, %v; want first, count 1", got, err)
+	}
+	if n, _, _ := f.cache.Get(ctx, f.post.ID); n != 1 || len(f.repo.rows) != 1 || f.pub.count() != 1 {
+		t.Fatalf("cache=%d rows=%d events=%d after rollback, want 1 each", n, len(f.repo.rows), f.pub.count())
+	}
+}
+
+// 事件投递期间客户端离开，仍要撤销行并修复重复请求已回种的分享数。
+func TestSharePost_CanceledPublishRollsBackSeed(t *testing.T) {
+	f := newFixture()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	user := uuid.New()
+	f.pub.before = func(*domain.PostShare) error {
+		got, err := f.svc.SharePost(t.Context(), user, f.post.ID)
+		if err != nil || got.FirstShare || got.ShareCount != 1 {
+			t.Fatalf("repeat during publish = %+v, %v; want repeat, count 1", got, err)
+		}
+		cancel()
+		return ctx.Err()
+	}
+	if _, err := f.svc.SharePost(ctx, user, f.post.ID); !errors.Is(err, domain.ErrEventPublishFailed) {
+		t.Fatalf("publish error = %v, want ErrEventPublishFailed", err)
+	}
+	if len(f.repo.rows) != 0 || len(f.cache.counts) != 0 || f.pub.count() != 0 {
+		t.Fatalf("rows=%d cache=%v events=%d after rollback", len(f.repo.rows), f.cache.counts, f.pub.count())
+	}
+	f.pub.before = nil
+	if got, err := f.svc.SharePost(t.Context(), user, f.post.ID); err != nil || !got.FirstShare || got.ShareCount != 1 {
+		t.Fatalf("retry = %+v, %v; want first, count 1", got, err)
+	}
+}
+
+// 多个用户同时首次分享同一帖子，最终人数与明细、事件数一致。
+func TestSharePost_ConcurrentDistinctUsers(t *testing.T) {
+	f := newFixture()
+	const users = 20
+	var wg sync.WaitGroup
+	for range users {
+		wg.Go(func() {
+			got, err := f.svc.SharePost(t.Context(), uuid.New(), f.post.ID)
+			if err != nil || !got.FirstShare || got.ShareCount < 1 || got.ShareCount > users {
+				t.Errorf("share = %+v, %v; want first and count between 1 and %d", got, err, users)
+			}
+		})
+	}
+	wg.Wait()
+	if n, _, _ := f.cache.Get(t.Context(), f.post.ID); n != users || len(f.repo.rows) != users || f.pub.count() != users {
+		t.Fatalf("cache=%d rows=%d events=%d, want %d each", n, len(f.repo.rows), f.pub.count(), users)
 	}
 }
