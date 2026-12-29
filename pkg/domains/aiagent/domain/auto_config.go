@@ -12,7 +12,7 @@ const (
 	AutoConfigKeyAutoReply = "auto_reply"
 	// AutoConfigKeyAutoPost 全局机器人在 hot 圈自动发帖（#101）。
 	AutoConfigKeyAutoPost = "auto_post"
-	// AutoConfigKeyReplyTools 发帖 @ 和手动回复可用的只读工具。
+	// AutoConfigKeyReplyTools 公开圈用户触发回复时可用的只读工具。
 	AutoConfigKeyReplyTools = "reply_tools"
 )
 
@@ -134,6 +134,6 @@ func (c AutoPostConfig) ActiveAt(hour int) bool {
 
 // AutoConfigPatch auto_config 的顶层 key 合并补丁（UpdateFields 的 "auto_config" 字段值）。
 //
-// 仓储实现为 `auto_config || patch`（jsonb 顶层合并，原子执行）：只覆盖补丁里出现的 key，
+// 仓储在单条 UPDATE 内合并（reply_tools 细化到字段级）：只覆盖补丁里出现的 key，
 // 不读改写整列，并发修改不同子对象（auto_reply / auto_post）互不覆盖。
 type AutoConfigPatch map[string]json.RawMessage

@@ -8,7 +8,7 @@
 > - **平台全局机器人**（`circle_id IS NULL`）：仅管理员（`users.role = 1`）可增删改（应用层校验），
 >   参与全站回复触发链路；
 > - **圈子级机器人**（`circle_id` 指向 `domains.circle.id`）：由该圈圈主/管理员管理（每圈上限 5），
->   创建后 `circle_id` 不可变，本期不参与任何回复触发（见 docs/circle-agent-manage-design.md）。
+>   创建后 `circle_id` 不可变，仅在本圈参与回复触发（见 docs/agent-reply-tools-design.md）。
 > 机器人以 `linked_user_id` 关联的系统用户身份发表评论--创建 agent 时应用层同步创建一个
 > `users` 行（如 status=1, role=2 保留段），评论外键即可复用现有 `comment.user_id` 链路。
 >
@@ -106,13 +106,14 @@ CREATE INDEX idx_ai_agent_circle ON domains.ai_agent (circle_id) WHERE deleted =
 
 ## AI 回复日志表
 
-> agent 每次回复的审计与频率限制统计事实表。无 `deleted`/`update_time`：被动触发（关键词 / @提及 / 手动）
-> **append-only**（终态写入后不变，纠错靠新行）；自动回复（`trigger_source=4`）先插 `status=4` 占位行再调 LLM，
-> 终态时**原地更新这一行**（部分唯一索引保证每机器人每目标只有一行，见 docs/agent-auto-reply-design.md）。
+> agent 每次回复的审计与频率限制统计事实表。无 `deleted`/`update_time`：手动触发
+> **append-only**（终态写入后不变，纠错靠新行）；所有异步回复（`trigger_source=1/2/4`）先插 `status=4` 占位行再调 LLM，
+> 终态时**原地更新这一行**。定时扫描另有历史部分唯一索引。
 >
 > - 频率限制执行：按 `(agent_id, create_time)` 统计最近 1 小时行数 + 取最新一行 `create_time` 算间隔；
->   统计口径**排除 status=2（分类器跳过）**——skipped 未产出回复，不占配额（应用层查询条件保证）。
-> - 同一帖子可被同一机器人多次回复（关键词触发不设防重），用量仅靠频率限制约束。
+>   统计口径**排除 status=2/3（分类器跳过或超时事件）**——skipped 未产出回复，不占配额（应用层查询条件保证）。
+> - 同一帖子的不同评论可分别触发。单条评论按点名、追问、关键词依次选一名机器人。来源 2 覆盖发帖点名、评论点名及直接追问。
+> - #404 在同一事务内锁定目标并检查跨入口的旧日志，已处理的用户消息从后续扫描候选中排除。新索引仅加速查询，允许历史重复行，未改动历史数据。迁移先行，回退旧应用时可保留索引。
 
 ```sql
 DROP TABLE IF EXISTS domains.ai_agent_reply_log;
@@ -163,6 +164,9 @@ CREATE INDEX idx_ai_reply_agent_time ON domains.ai_agent_reply_log(agent_id, cre
 CREATE UNIQUE INDEX idx_ai_reply_auto_target ON domains.ai_agent_reply_log
     (post_id, (COALESCE(target_comment_id, '00000000-0000-0000-0000-000000000000'::uuid)), agent_id)
     WHERE trigger_source = 4;
+
+-- 3. #404 用户消息的跨入口查重。迁移单独并发建索引，旧应用不受影响。
+CREATE INDEX idx_ai_reply_message_target ON domains.ai_agent_reply_log (post_id, target_comment_id, trigger_source);
 ```
 
 ## 存量表迁移（comment_id 可空）

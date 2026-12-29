@@ -21,6 +21,7 @@ type ReplySession struct {
 	policy                     EffectivePolicy
 	tools                      map[domain.ToolName]Tool
 	ids                        map[string]bool
+	attempted                  map[domain.ToolName]bool
 	calls, webCalls, remaining int
 	sources                    []ToolSource
 }
@@ -36,7 +37,7 @@ func NewReplySession(scope ReplyScope, p EffectivePolicy, tools ...Tool) (*Reply
 		id := *scope.AgentCircleID
 		scope.AgentCircleID = &id
 	}
-	s := &ReplySession{scope: scope, policy: p, tools: make(map[domain.ToolName]Tool), ids: make(map[string]bool), remaining: p.MaxMaterialChars}
+	s := &ReplySession{scope: scope, policy: p, tools: make(map[domain.ToolName]Tool), ids: make(map[string]bool), attempted: make(map[domain.ToolName]bool), remaining: p.MaxMaterialChars}
 	for _, t := range tools {
 		if t == nil || !t.Name().Valid() || s.tools[t.Name()] != nil {
 			return nil, errors.New("unknown or duplicate reply tool")
@@ -103,6 +104,7 @@ func (s *ReplySession) Execute(ctx context.Context, call ToolCall) (ToolResult, 
 		}
 		s.webCalls++
 	}
+	s.attempted[call.Name] = true
 	items, status, err := tool.Execute(ctx, s, input)
 	r.Status = status
 	if ctx.Err() != nil {

@@ -15,12 +15,14 @@ import (
 type ReplyToolAccess interface {
 	RoleReader
 	IsPublicCircle(context.Context, uuid.UUID) bool
+	IsActiveBot(context.Context, uuid.UUID) bool
 }
 
 // ReplyToolDeps 在装配根注入。配置随请求重读，联网适配器仅在本次回复内使用。
 type ReplyToolDeps struct {
 	Config       func() conf.AiAgent
 	Access       ReplyToolAccess
+	Comments     ReplyThreadReader
 	Model        ReplyModel
 	Site, Detail Tool
 	Web          func(ReplySearchConfig, string) (Tool, bool)
@@ -47,7 +49,7 @@ type replyToolRun struct {
 // 未开通或无法确认公开的场景沿用原生成路径，不发送新增字段。
 func (s *replyServiceImpl) prepareTools(ctx context.Context, a *domain.AiAgent, post *PostBrief, run *replyRun, start time.Time) (*replyToolRun, error) {
 	d := s.tools
-	if run.source != domain.TriggerSourceMention && run.source != domain.TriggerSourceManual ||
+	if run.source == domain.TriggerSourceAuto || run.source == domain.TriggerSourceKeyword && run.trigger == nil ||
 		d.Config == nil || d.Access == nil || d.Model == nil || d.Finalizer == nil || d.Reviewer == nil || post.CircleID == uuid.Nil {
 		return nil, nil
 	}
@@ -56,7 +58,7 @@ func (s *replyServiceImpl) prepareTools(ctx context.Context, a *domain.AiAgent, 
 		return nil, nil
 	}
 	saved, err := a.AutoConfig.ReplyTools()
-	limits := resolveReplyToolSettings(cfg.ReplyTools, saved, a.CircleID != nil, true)
+	limits := run.intent.narrow(resolveReplyToolSettings(cfg.ReplyTools, saved, a.CircleID != nil, true))
 	if err != nil || !limits.Enabled() {
 		return nil, nil
 	}
@@ -68,13 +70,19 @@ func (s *replyServiceImpl) prepareTools(ctx context.Context, a *domain.AiAgent, 
 		return nil, check.Err()
 	}
 	scope := ReplyScope{AgentID: a.ID, AgentCircleID: a.CircleID, PostID: post.ID, CircleID: post.CircleID, Trigger: run.source, Public: true}
+	if run.trigger != nil {
+		if !s.threadVisible(check, a, post, run) {
+			return nil, errPostNotReplyable
+		}
+		scope.CommentID = run.trigger.CommentID
+	}
 	var web Tool
 	var ready bool
 	search := ResolveReplySearch(cfg)
 	if d.Web != nil && limits.WebSearch && search.Provider != "" {
-		web, ready = d.Web(search, post.Title)
+		web, ready = d.Web(search, run.intent.question)
 	}
-	p := ResolveReplyPolicy(cfg.ReplyTools, saved, scope, ready && web != nil)
+	p := run.intent.narrow(ResolveReplyPolicy(cfg.ReplyTools, saved, scope, ready && web != nil))
 	if !p.Enabled() {
 		return nil, nil
 	}
@@ -91,40 +99,55 @@ func (s *replyServiceImpl) prepareTools(ctx context.Context, a *domain.AiAgent, 
 	return &replyToolRun{s: s, run: run, agent: a, post: post, session: session, search: search, deadline: deadline}, nil
 }
 
+// 无工具、直接澄清、查询已关闭的入口也要检查机器人、发起人、目标与最新权限。
+func (s *replyServiceImpl) authorizedReply(ctx context.Context, initial *domain.AiAgent, post *PostBrief, run *replyRun, public bool) *domain.AiAgent {
+	access := s.tools.Access
+	a, err := s.agentRepo.GetByID(ctx, initial.ID)
+	if err != nil || a == nil || a.ID != initial.ID || a.Status != domain.AgentStatusEnabled || a.Deleted != 0 ||
+		a.LinkedUserID != initial.LinkedUserID || (a.CircleID == nil) != (initial.CircleID == nil) ||
+		!agentInScope(a, post.CircleID) || !a.UpdateTime.Equal(initial.UpdateTime) ||
+		a.APIProtocol != initial.APIProtocol || a.BaseURL != initial.BaseURL || a.Model != initial.Model || a.APIKeyEnc != initial.APIKeyEnc ||
+		!access.IsActiveBot(ctx, a.LinkedUserID) {
+		return nil
+	}
+	role, ok, err := access.GetUserRole(ctx, run.operatorID)
+	if err != nil || !ok || role != 0 && role != roleAdmin {
+		return nil
+	}
+	switch {
+	case run.source == domain.TriggerSourceManual:
+		if a.TriggerMode != domain.TriggerModeManual || a.CircleID == nil && role != roleAdmin ||
+			a.CircleID != nil && s.requireCircleOwnerForReply(ctx, *a.CircleID, run.operatorID) != nil {
+			return nil
+		}
+	case run.trigger != nil:
+		if run.trigger.thread != nil && !s.threadVisible(ctx, a, post, run) || public && run.trigger.thread == nil {
+			return nil
+		}
+	case post.AuthorID != run.operatorID || a.LinkedUserID == post.AuthorID:
+		return nil
+	}
+	latest, err := s.postReader.GetPostBrief(ctx, post.ID)
+	if err != nil || latest == nil || *latest != *post || latest.Status != 1 || latest.IsLock != 0 ||
+		public && !access.IsPublicCircle(ctx, post.CircleID) {
+		return nil
+	}
+	return a
+}
+
 func (r *replyToolRun) authorized(ctx context.Context) bool {
 	if r.revoked || ctx.Err() != nil {
 		return false
 	}
 	d, scope, p := r.s.tools, r.session.Scope(), r.session.Policy()
-	a, err := r.s.agentRepo.GetByID(ctx, scope.AgentID)
-	if err != nil || a == nil || a.ID != scope.AgentID || a.Status != domain.AgentStatusEnabled || a.Deleted != 0 ||
-		a.LinkedUserID != r.agent.LinkedUserID || (a.CircleID == nil) != (scope.AgentCircleID == nil) ||
-		!agentInScope(a, scope.CircleID) || !a.UpdateTime.Equal(r.agent.UpdateTime) ||
-		a.APIProtocol != r.agent.APIProtocol || a.BaseURL != r.agent.BaseURL || a.Model != r.agent.Model || a.APIKeyEnc != r.agent.APIKeyEnc {
-		return false
-	}
-	if scope.Trigger == domain.TriggerSourceManual {
-		if a.TriggerMode != domain.TriggerModeManual {
-			return false
-		}
-		if a.CircleID != nil {
-			if r.s.requireCircleOwnerForReply(ctx, *a.CircleID, r.run.operatorID) != nil {
-				return false
-			}
-		} else if role, ok, err := d.Access.GetUserRole(ctx, r.run.operatorID); err != nil || !ok || role != roleAdmin {
-			return false
-		}
-	} else if r.post.AuthorID != r.run.operatorID || a.LinkedUserID == r.post.AuthorID {
-		return false
-	}
-	post, err := r.s.postReader.GetPostBrief(ctx, scope.PostID)
-	if err != nil || post == nil || *post != *r.post || post.Status != 1 || post.IsLock != 0 || !d.Access.IsPublicCircle(ctx, scope.CircleID) {
+	a := r.s.authorizedReply(ctx, r.agent, r.post, r.run, true)
+	if a == nil {
 		return false
 	}
 	cfg := d.Config()
 	saved, err := a.AutoConfig.ReplyTools()
 	return err == nil && ctx.Err() == nil && cfg.AllowPrivateBaseURL == r.search.AllowPrivate &&
-		(!p.WebSearch || ResolveReplySearch(cfg) == r.search) && ResolveReplyPolicy(cfg.ReplyTools, saved, scope, p.WebSearch) == p
+		(!p.WebSearch || ResolveReplySearch(cfg) == r.search) && r.run.intent.narrow(ResolveReplyPolicy(cfg.ReplyTools, saved, scope, p.WebSearch)) == p
 }
 
 // 调用前阻止越权读取、扣费或外发，回填前再核验所有已读站内材料，包括模型没有引用的帖子。
@@ -157,6 +180,12 @@ func (r *replyToolRun) generate(ctx context.Context, req LLMRequest) (string, To
 	if !r.authorized(ctx) {
 		return "", ToolDenied
 	}
+	if r.session.Policy().WebSearch && r.run.intent.requireWeb {
+		req.RequiredWebQuery = r.run.intent.question
+	}
+	if r.session.Policy().SiteSearch && r.run.intent.requireSite {
+		req.RequiredSiteQuery = r.run.intent.question
+	}
 	if r.session.Policy().GetPost {
 		req.SystemPrompt += "\n以下是服务端提供的当前帖标识，仅供 get_post 使用。\ntrigger_post_id=" + r.post.ID.String()
 	}
@@ -173,12 +202,29 @@ func (r *replyToolRun) generate(ctx context.Context, req LLMRequest) (string, To
 	if r.session.Policy().WebSearch && !r.authorized(ctx) {
 		return "", ToolDenied
 	}
+	if usage.Fallback == "" && (req.RequiredWebQuery != "" && !r.session.attempted[domain.ToolWebSearch] ||
+		req.RequiredSiteQuery != "" && !r.session.attempted[domain.ToolSiteSearch]) {
+		if len(usage.Calls) >= r.session.Policy().MaxCalls || usage.Rounds >= r.session.Policy().MaxRounds {
+			r.usage.Fallback = ToolLimit
+		} else {
+			r.usage.Fallback = ToolUnavailable
+		}
+	}
+	if len(r.session.Sources()) == 0 && r.usage.Fallback != "" {
+		if !r.authorized(ctx) {
+			return "", ToolDenied
+		}
+		return replyLimitation(r.usage.Fallback), ToolOK
+	}
 	content, err := r.s.tools.Finalizer.Finalize(ctx, r.session, draft)
 	if err != nil {
 		return "", ToolBadResponse
 	}
 	if !r.authorized(ctx) {
 		return "", ToolDenied
+	}
+	if r.usage.Fallback != "" {
+		content = replyLimitation(r.usage.Fallback) + "\n" + content
 	}
 	return content, ToolOK
 }

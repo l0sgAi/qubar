@@ -187,6 +187,7 @@ class ReplyDocs(unittest.TestCase):
             self.assertEqual(result["materials"][0]["number"], 1)
             self.assertNotIn("url", result["materials"][0])
         for term in ("全局机器人，公开圈发帖 @ 或超管手动", "本圈圈主手动 | 固定当前圈",
+                     "公开圈评论 @、直接追问或命中回复规则的评论", "唯一响应者", "跨入口",
                      "权限查询失败 | 禁止 | 禁止 | 禁止", "自动发帖 | 不接入 | 不接入 | 不接入",
                      "发布前重查权限", "共用一次总截止时间", "禁止记录原始查询", "请求结束丢弃会话"):
             self.assertIn(term, design)
@@ -224,23 +225,24 @@ class ReplyDocs(unittest.TestCase):
         self.assertFalse(saved["effective_reply_tools"]["site_search"])
         self.assertTrue(saved["auto_config"]["reply_tools"]["site_search"])
         for term in ("GET /agent/reply-tools", "GET /circle/agent/reply-tools", "返回 400", "整单 403",
-                     "返回 404", "编辑保留原值", "整体替换", "仅全局机器人可选", "禁止回传"):
+                     "返回 404", "编辑保留原值", "按字段原子合并", "显式 false 保留",
+                     "默认每天 3 次", "显式 0 不联网", "no_quota", "仅全局机器人可选", "禁止回传"):
             self.assertIn(term, api)
         self.assertIn("](agent-reply-tools.md)", read("docs/api/ai-agent-admin-api.md"))
         self.assertIn("](api/agent-reply-tools.md)", read("docs/circle-agent-manage-api.md"))
 
-    def test_rollout_and_unverified_external_service(self):
+    def test_rollout_and_external_verification_boundary(self):
         design = read("docs/agent-reply-tools-design.md")
         for term in ("[get_post]", "开启站内搜索前先核对索引同步", "联网单独评审", "status=ok", "duration_ms",
                      "以访客身份打开站内来源", "按各自单价计费", "aiagent.reply_tools.enabled=false", "日账本不增长"):
             self.assertIn(term, design)
         guide = read("docs/agent-reply-web-search.md")
-        for term in ("search_type=fast", "只从已确认公开的触发帖标题", "双日额度", "失败不退、不重试",
+        for term in ("search_type=fast", "只从当前公开问题", "不依赖原帖标题", "维护者已确认 #387", "未变更生产配置", "双日额度", "失败不退、不重试",
                      "不要通过删除配置段回退", "通过验证和审批前保持线上关闭", "新加坡非生产环境验证",
                      "单次超时 4 秒", "P95 ≤ 2 秒", "前五来源命中数 / 命中率", "实际费用与币种"):
             self.assertIn(term, guide)
-        # 这一步只核查待验证边界，真实测量和启用批准须使用单独回执。
-        groups = re.findall(r"(?m)^\| (\S+) \| 0 \| 待测 \| 待测 \| 待测 \| 待核账 \|$", guide)
+        # 校验方法与空白模板，防止把维护者确认冒充本轮测量或启用批准。
+        groups = re.findall(r"(?m)^\| (\S+) \| 未填 \| 未填 \| 未填 \| 未填 \| 未填 \|$", guide)
         self.assertCountEqual(groups, ["本地生活", "亚太资讯", "中文技术", "英文技术"])
 
 

@@ -42,12 +42,12 @@ func newPlaceholder(t *testing.T, agentID, postID uuid.UUID, target *uuid.UUID) 
 
 func mustClaim(t *testing.T, repo domain.ReplyLogRepository, l *domain.ReplyLog, want bool) {
 	t.Helper()
-	ok, err := repo.CreateAutoPlaceholder(t.Context(), l)
+	ok, err := repo.ClaimReplyTarget(t.Context(), l, domain.ReplyClaimLimits{})
 	if err != nil {
-		t.Fatalf("CreateAutoPlaceholder: %v", err)
+		t.Fatalf("ClaimReplyTarget: %v", err)
 	}
 	if ok != want {
-		t.Fatalf("CreateAutoPlaceholder = %v, want %v", ok, want)
+		t.Fatalf("ClaimReplyTarget = %v, want %v", ok, want)
 	}
 }
 
@@ -102,9 +102,9 @@ func TestReplyLog_AutoPlaceholderConcurrent(t *testing.T) {
 		wg.Add(1)
 		go func(l *domain.ReplyLog) {
 			defer wg.Done()
-			ok, err := repo.CreateAutoPlaceholder(t.Context(), l)
+			ok, err := repo.ClaimReplyTarget(t.Context(), l, domain.ReplyClaimLimits{})
 			if err != nil {
-				t.Errorf("CreateAutoPlaceholder: %v", err)
+				t.Errorf("ClaimReplyTarget: %v", err)
 				return
 			}
 			if ok {
@@ -137,12 +137,12 @@ func TestReplyLog_AutoFinishAndCounts(t *testing.T) {
 
 	commentID := sharedomain.NewID()
 	pa.Status, pa.CommentID, pa.LatencyMs, pa.PromptTokens = domain.ReplyStatusOK, &commentID, 123, 7
-	if err := repo.FinishAutoPlaceholder(ctx, pa); err != nil {
-		t.Fatalf("FinishAutoPlaceholder: %v", err)
+	if err := repo.FinishReplyTarget(ctx, pa); err != nil {
+		t.Fatalf("FinishReplyTarget: %v", err)
 	}
 	pb.Status, pb.ErrorMsg = domain.ReplyStatusSkipped, "无关"
-	if err := repo.FinishAutoPlaceholder(ctx, pb); err != nil {
-		t.Fatalf("FinishAutoPlaceholder: %v", err)
+	if err := repo.FinishReplyTarget(ctx, pb); err != nil {
+		t.Fatalf("FinishReplyTarget: %v", err)
 	}
 	var got domain.ReplyLog
 	if err := db.First(&got, "id = ?", pa.ID).Error; err != nil {
@@ -175,7 +175,7 @@ func TestReplyLog_AutoFinishAndCounts(t *testing.T) {
 		t.Fatalf("CountAutoSinceByAgent(B) = %d, %v; want 0 (skipped excluded)", n, err)
 	}
 
-	// 窗口内目标：至少包含本测试的三行（其他并行测试的行也可能在内）。
+	// 窗口内目标：至少包含本测试的四行（其他并行测试的行也可能在内）。
 	recs, err := repo.ListAutoTargetsSince(ctx, time.Now().Add(-time.Minute))
 	if err != nil {
 		t.Fatalf("ListAutoTargetsSince: %v", err)
@@ -189,8 +189,8 @@ func TestReplyLog_AutoFinishAndCounts(t *testing.T) {
 			}
 		}
 	}
-	if mine != 3 {
-		t.Fatalf("ListAutoTargetsSince own records = %d, want 3 (keyword row excluded)", mine)
+	if mine != 4 {
+		t.Fatalf("ListAutoTargetsSince own records = %d, want 4 (keyword row included)", mine)
 	}
 	// 窗口起点之后才写入：未来时间的窗口不应返回本测试的行。
 	recs, err = repo.ListAutoTargetsSince(ctx, time.Now().Add(time.Minute))
@@ -289,4 +289,45 @@ func TestAgentRepo_AutoConfig(t *testing.T) {
 		t.Fatalf("ListAutoReplyEnabled: on=%v plain=%v disabled=%v junk=%v",
 			seen[on.ID], seen[plain.ID], seen[disabled.ID], seen[junk.ID])
 	}
+}
+
+func TestReplyTargetAcrossEntrypoints(t *testing.T) {
+	t.Parallel()
+	repo := infrastructure.NewReplyLogRepository(testkit.PG(t))
+	post, target, agent := sharedomain.NewID(), sharedomain.NewID(), sharedomain.NewID()
+	for _, limited := range []bool{false, true} {
+		var wg sync.WaitGroup
+		var wins atomic.Int32
+		var limits domain.ReplyClaimLimits
+		if limited {
+			limits.MaxRepliesPerHour = 1
+		}
+		for i := 0; i < 8; i++ {
+			candidate, comment := sharedomain.NewID(), target
+			if limited {
+				candidate, comment = agent, sharedomain.NewID()
+			}
+			row := newPlaceholder(t, candidate, post, &comment)
+			row.TriggerSource = []domain.TriggerSource{domain.TriggerSourceMention, domain.TriggerSourceKeyword}[i%2]
+			wg.Go(func() {
+				ok, err := repo.ClaimReplyTarget(t.Context(), row, limits)
+				if err != nil {
+					t.Error(err)
+				}
+				if ok {
+					wins.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if wins.Load() != 1 {
+			t.Fatal("并发消息超额或重复占位", wins.Load())
+		}
+	}
+	mustClaim(t, repo, newPlaceholder(t, sharedomain.NewID(), post, &target), false)
+	other := sharedomain.NewID()
+	mustClaim(t, repo, newPlaceholder(t, agent, post, &other), true)
+	passive := newPlaceholder(t, sharedomain.NewID(), post, &other)
+	passive.TriggerSource = domain.TriggerSourceMention
+	mustClaim(t, repo, passive, false)
 }

@@ -56,6 +56,11 @@ func (a replyToolAccess) GetUserRole(ctx context.Context, id uuid.UUID) (int, bo
 	return u.Role, true, nil
 }
 
+func (a replyToolAccess) IsActiveBot(ctx context.Context, id uuid.UUID) bool {
+	role, ok, err := a.GetUserRole(ctx, id)
+	return err == nil && ok && role == botUserRole
+}
+
 func (a replyToolAccess) IsPublicCircle(ctx context.Context, id uuid.UUID) bool {
 	c, err := a.circles.GetByID(ctx, id)
 	return err == nil && c != nil && c.ID == id && c.Deleted == 0 &&

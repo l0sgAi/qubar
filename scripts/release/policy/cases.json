@@ -449,6 +449,48 @@
     "composition",
     "TestAgentGetPostRechecksPublicCircle"
   ],
+  "reply_concurrent_config": [
+    "工具按字段并发合并，保留未编辑的授权和同级设置",
+    "pg",
+    "domains/aiagent/infrastructure",
+    "TestAgentRepo_ConcurrentReplyTools"
+  ],
+  "reply_intent_limits": [
+    "提问的范围、禁令与澄清策略优先于模型建议",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyIntentPolicy"
+  ],
+  "reply_comment_priority": [
+    "评论触发优先处理明确提及和直接追问，不重复命中关键词",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyCommentPriority"
+  ],
+  "reply_claim": [
+    "不同入口竞争同一消息不重复生成，限频在数据库锁内复核",
+    "pg",
+    "domains/aiagent/infrastructure",
+    "TestReplyTargetAcrossEntrypoints"
+  ],
+  "reply_defaults": [
+    "两种机器人采用搜索默认值，部分更新保留明确关闭和零额度",
+    "unit",
+    "domains/aiagent/application",
+    "TestReplyToolDefaultsAndPartialUpdate"
+  ],
+  "reply_intent": [
+    "在公开评论和追问中核对工具调用、权限范围、计费次数、引用和最终落库文本",
+    "es",
+    "composition",
+    "TestReplyIntentEndToEnd"
+  ],
+  "reply_public_query": [
+    "只允许当前公开问题中的最小检索词，拒绝私密字段与内部指令",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestPublicQuestionBoundary"
+  ],
   "ai_entry": [
     "实库核验全局及圈内权限、最小间隔、公开圈变化、评论数与日志",
     "pg",

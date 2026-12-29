@@ -57,7 +57,7 @@ func autoKey(agentID, postID uuid.UUID, target *uuid.UUID) string {
 	return agentID.String() + "|" + postID.String() + "|" + t.String()
 }
 
-func (f *fakeReplyLogRepo) CreateAutoPlaceholder(ctx context.Context, log *domain.ReplyLog) (bool, error) {
+func (f *fakeReplyLogRepo) ClaimReplyTarget(ctx context.Context, log *domain.ReplyLog, _ domain.ReplyClaimLimits) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.auto == nil {
@@ -72,7 +72,7 @@ func (f *fakeReplyLogRepo) CreateAutoPlaceholder(ctx context.Context, log *domai
 	return true, nil
 }
 
-func (f *fakeReplyLogRepo) FinishAutoPlaceholder(ctx context.Context, log *domain.ReplyLog) error {
+func (f *fakeReplyLogRepo) FinishReplyTarget(ctx context.Context, log *domain.ReplyLog) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, r := range f.auto {

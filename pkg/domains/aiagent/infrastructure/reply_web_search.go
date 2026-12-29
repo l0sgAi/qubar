@@ -14,18 +14,18 @@ import (
 )
 
 type webSearchTool struct {
-	source  domain.ReplyWebSearch
-	apiKey  string
-	title   string
-	consume func(context.Context, uuid.UUID, int, int) error
+	source   domain.ReplyWebSearch
+	apiKey   string
+	question string
+	consume  func(context.Context, uuid.UUID, int, int) error
 }
 
-// NewWebSearchTool 按回复构造，publicTitle 仅取已确认公开的触发帖标题。
+// NewWebSearchTool 按回复构造，publicQuestion 仅取已确认公开的当前问题。
 // 返回的可用性用于 ResolveReplyPolicy，不替代平台授权、机器人开关和会话校验。
-func NewWebSearchTool(search agentapp.ReplySearchConfig, publicTitle string) (agentapp.Tool, bool) {
+func NewWebSearchTool(search agentapp.ReplySearchConfig, publicQuestion string) (agentapp.Tool, bool) {
 	q := replyWebQuota{now: time.Now, key: redispkg.GetAiAgentReplyWebQuotaKey}
-	t := &webSearchTool{apiKey: search.APIKey, title: strings.TrimSpace(publicTitle), consume: q.consume}
-	if t.title == "" || t.apiKey == "" {
+	t := &webSearchTool{apiKey: search.APIKey, question: strings.TrimSpace(publicQuestion), consume: q.consume}
+	if t.question == "" || t.apiKey == "" {
 		return nil, false
 	}
 	t.source = newReplyWebSource(search)
@@ -53,7 +53,7 @@ func (t *webSearchTool) Execute(ctx context.Context, s *agentapp.ReplySession, i
 	default:
 		return nil, agentapp.ToolDenied, nil
 	}
-	query, safe := publicWebQuery(in.Query, t.title, p.MaxQueryChars)
+	query, safe := publicWebQuery(in.Query, t.question, p.MaxQueryChars)
 	if !safe || strings.Contains(query, t.apiKey) {
 		return nil, agentapp.ToolDenied, nil
 	}

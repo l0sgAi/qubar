@@ -41,6 +41,12 @@ func (m *replyPlainModel) Generate(_ context.Context, req agentapp.LLMRequest) (
 		strings.Contains(prompt, "触发帖正文") || strings.Contains(prompt, "web_search") {
 		m.t.Error("普通回复提示词携带了额外材料或工具字段")
 	}
+	if strings.Contains(req.UserPrompt, "缩成一句") {
+		if !strings.Contains(req.UserPrompt, "机器人先前回复：第一条构图，第二条夜景摄影") || !strings.Contains(req.UserPrompt, "有哪些摄影技巧") {
+			m.t.Error("缩写请求未收到同楼上下文")
+		}
+		return &agentapp.LLMResult{Content: "注意构图和夜景摄影。"}, nil
+	}
 	return &agentapp.LLMResult{Content: "直接回复"}, nil
 }
 
@@ -121,7 +127,7 @@ func (e *replyToolEnv) trigger(t *testing.T, source agentdomain.TriggerSource) (
 		(&postAgentTrigger{delegate: e.svc}).OnPostMentioned(e.post, e.circle, e.owner, []uuid.UUID{e.agent.LinkedUserID})
 		testkit.Eventually(t, 8*time.Second, 20*time.Millisecond, "等待异步回复终态", func() bool {
 			var n int64
-			return e.db.Model(&agentdomain.ReplyLog{}).Where("agent_id = ?", e.agent.ID).Count(&n).Error == nil && n > 0
+			return e.db.Model(&agentdomain.ReplyLog{}).Where("agent_id = ? AND status <> ?", e.agent.ID, agentdomain.ReplyStatusPending).Count(&n).Error == nil && n > 0
 		})
 		return uuid.Nil, nil
 	}

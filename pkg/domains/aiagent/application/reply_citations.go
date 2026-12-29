@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"interestBar/pkg/server/utils"
@@ -86,6 +87,9 @@ func (f *replyFinalizer) Finalize(ctx context.Context, session *ReplySession, dr
 			title = "查看原文"
 		}
 		fmt.Fprintf(&b, "- %s：[%s](%s)", kind, escapeReplyText(truncateRunes(title, 120)), target)
+		if published, err := time.Parse(time.RFC3339, src.PublishedAt); err == nil {
+			fmt.Fprintf(&b, "（%s）", published.Format(time.DateOnly))
+		}
 	}
 	comment := utils.SanitizeForPg(b.String())
 	if utf8.RuneCountInString(comment) > maxReplyCommentChars {

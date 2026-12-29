@@ -42,8 +42,8 @@ func TestAgentRepo_ConcurrentReplyTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools, err := got.AutoConfig.ReplyTools()
-	if err != nil || tools != (domain.ReplyToolsConfig{GetPost: true, MaxCalls: 1, Scope: domain.ScopeCurrentCircle}) {
-		t.Fatalf("工具子对象未整体替换: %+v, %v", tools, err)
+	if err != nil || tools != (domain.ReplyToolsConfig{SiteSearch: true, WebSearch: true, WebDailyQuota: 1, GetPost: true, MaxCalls: 1, Scope: domain.ScopeCurrentCircle}) {
+		t.Fatalf("工具未保留原值及缺省字段: %+v, %v", tools, err)
 	}
 	if ar, err := got.AutoConfig.AutoReply(); err != nil || ar.WindowHours != 12 {
 		t.Fatalf("自动回复配置丢失: %+v, %v", ar, err)

@@ -55,13 +55,15 @@ type CommentCreator interface {
 
 // LLMRequest LLM 调用请求（application 层完成 api_key 解密，infra 层只管协议适配）。
 type LLMRequest struct {
-	Protocol     string // openai/anthropic（domain 白名单）
-	BaseURL      string
-	APIKey       string // 明文
-	Model        string
-	Params       map[string]interface{} // agent.LLMParamsJSON 原样
-	SystemPrompt string
-	UserPrompt   string
+	Protocol          string // openai/anthropic（domain 白名单）
+	BaseURL           string
+	APIKey            string // 明文
+	Model             string
+	Params            map[string]interface{} // agent.LLMParamsJSON 原样
+	SystemPrompt      string
+	UserPrompt        string
+	RequiredSiteQuery string
+	RequiredWebQuery  string // 用户明确要求联网时的候选词，仍须通过普通工具执行链的来源与费用检查。
 }
 
 // LLMResult LLM 调用结果。
@@ -78,6 +80,7 @@ type LLMCaller interface {
 
 // CommentEvent 评论创建事件（comment 域触发钩子回调载荷）。
 type CommentEvent struct {
+	thread    *ReplyThread
 	CommentID uuid.UUID
 	PostID    uuid.UUID
 	// PostCircleID 帖子所属圈子（circle-agent-reply 作用域匹配：
@@ -137,7 +140,7 @@ type ReplyService interface {
 	SetPostReader(r PostReader)
 	// SetCommentCreator 注入评论创建端口。
 	SetCommentCreator(c CommentCreator)
-	// SetReplyTools 仅为公开圈发帖 @ 和手动回复装配只读工具。
+	// SetReplyTools 为公开圈用户触发的回复装配只读工具。
 	SetReplyTools(ReplyToolDeps)
 	// SetCandidateReader 注入自动回复候选读取端口（未注入则扫描不执行）。
 	SetCandidateReader(r AutoReplyCandidateReader)
@@ -247,12 +250,12 @@ func maxContentChars() int {
 	return n
 }
 
-// OnCommentCreated 评论关键词触发（异步、静默）。
+// OnCommentCreated 公开圈显式提及、直接追问及评论关键词触发（异步、静默）。
 func (s *replyServiceImpl) OnCommentCreated(evt CommentEvent) {
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
-				logger.Log.Error(fmt.Sprintf("agent reply panic: %v", r))
+				logger.Log.Error("agent reply panic")
 			}
 		}()
 		ctx, cancel := context.WithTimeout(context.Background(), replyTimeout())
@@ -261,7 +264,7 @@ func (s *replyServiceImpl) OnCommentCreated(evt CommentEvent) {
 		// 防回环：机器人评论不再触发（ExistsByLinkedUserID 走 idx_ai_agent_linked_user）。
 		isBot, err := s.agentRepo.ExistsByLinkedUserID(ctx, evt.UserID)
 		if err != nil {
-			logger.Log.Error("agent reply: check linked user failed: " + err.Error())
+			logger.Log.Error("agent reply: check linked user failed")
 			return
 		}
 		if isBot {
@@ -270,58 +273,35 @@ func (s *replyServiceImpl) OnCommentCreated(evt CommentEvent) {
 
 		agents, err := s.agentRepo.ListEnabledForCircle(ctx, evt.PostCircleID)
 		if err != nil {
-			logger.Log.Error("agent reply: list enabled agents failed: " + err.Error())
+			logger.Log.Error("agent reply: list enabled agents failed")
 			return
 		}
-		for i := range agents {
-			agent := &agents[i]
-			// 第二道防线：候选集已按圈收口，这里再挡一次（防候选集语义漂移）。
-			if !agentInScope(agent, evt.PostCircleID) {
-				logger.Log.Info(fmt.Sprintf("agent reply skip: agent=%s post=%s reason=out_of_scope", agent.ID, evt.PostID))
-				continue
+		if len(agents) > 0 && s.tools.Comments != nil && s.tools.Access != nil && s.tools.Access.IsPublicCircle(ctx, evt.PostCircleID) {
+			thread, ok := s.tools.Comments.ReadThread(ctx, evt)
+			if !ok {
+				logger.Log.Info("agent reply skip: reason=comment_not_visible")
+				return
 			}
-			if domain.TriggerMode(agent.TriggerMode) != domain.TriggerModeKeyword {
-				logger.Log.Info(fmt.Sprintf("agent reply skip: agent=%s post=%s reason=mode_not_keyword", agent.ID, evt.PostID))
-				continue
-			}
-			if !matchKeyword(evt.Content, agent.TriggerKeywords) {
-				logger.Log.Info(fmt.Sprintf("agent reply skip: agent=%s post=%s reason=keyword_miss", agent.ID, evt.PostID))
-				continue
-			}
-			// 并发上限满则跳过本轮（尽力而为，不阻塞评论链路）。
-			select {
-			case s.sem <- struct{}{}:
-			default:
-				logger.Log.Warn(fmt.Sprintf("agent reply skip: agent=%s post=%s reason=concurrency_full", agent.ID, evt.PostID))
-				continue
-			}
-			// 每个命中 agent 独立 goroutine + 独立超时：sem 真正限制并发，
-			// 单个慢 LLM 调用不再挤占其它机器人的时间片。
-			// 整体预算 2*replyTimeout：分类器（阶段1）与生成（阶段2）各自持有
-			// replyTimeout 子预算（见 runClassifier 与生成调用处的 WithTimeout），
-			// 分类器耗时不再吃掉生成预算，超时降级后仍有完整额度产出直接回复。
-			// defer 释放信号量：executeReply panic（本 goroutine recover 兜底）
-			// 也必须归还槽位，否则并发上限被永久占用。
-			go func(agent *domain.AiAgent) {
-				defer func() { <-s.sem }()
-				defer func() {
-					if r := recover(); r != nil {
-						logger.Log.Error(fmt.Sprintf("agent reply panic: agent=%s post=%s: %v", agent.ID, evt.PostID, r))
-					}
-				}()
-				ctx, cancel := context.WithTimeout(context.Background(), 2*replyTimeout())
-				defer cancel()
-				_, err := s.executeReply(ctx, agent, evt.PostID, &replyRun{source: domain.TriggerSourceKeyword, trigger: &evt})
-				if err != nil {
-					// 前置跳过（帖子不可回/限频）已在 executeReply 内打 Info，不重复；
-					// 调用链路失败已写日志行，这里补一条 Error 便于告警。
-					if errors.Is(err, errPostNotReplyable) || errors.Is(err, errRateLimited) || errors.Is(err, errSkippedByFilter) {
-						return
-					}
-					logger.Log.Error(fmt.Sprintf("agent reply: agent=%s post=%s: %s",
-						agent.ID, evt.PostID, err.Error()))
-				}
-			}(agent)
+			evt.thread = &thread
+		}
+		agent, source := commentResponder(agents, evt)
+		if agent == nil {
+			logger.Log.Info(fmt.Sprintf("agent reply skip: post=%s reason=not_triggered", evt.PostID))
+			return
+		}
+		select {
+		case s.sem <- struct{}{}:
+			defer func() { <-s.sem }()
+		default:
+			logger.Log.Warn(fmt.Sprintf("agent reply skip: agent=%s post=%s reason=concurrency_full", agent.ID, evt.PostID))
+			return
+		}
+		// 触发钩子已经异步。单个目标只执行一次，分类与生成各有子预算。
+		replyCtx, stop := context.WithTimeout(context.Background(), 2*replyTimeout())
+		defer stop()
+		_, err = s.executeReply(replyCtx, agent, evt.PostID, &replyRun{source: source, trigger: &evt, operatorID: evt.UserID})
+		if err != nil && !errors.Is(err, errPostNotReplyable) && !errors.Is(err, errRateLimited) && !errors.Is(err, errSkippedByFilter) && !errors.Is(err, errAutoTargetTaken) {
+			logger.Log.Error(fmt.Sprintf("agent reply failed: agent=%s post=%s", agent.ID, evt.PostID))
 		}
 	}()
 }
@@ -350,7 +330,7 @@ func (s *replyServiceImpl) OnPostMentioned(evt PostMentionEvent) {
 
 		agents, err := s.agentRepo.ListEnabledForCircle(ctx, evt.PostCircleID)
 		if err != nil {
-			logger.Log.Error("agent reply: list enabled agents failed: " + err.Error())
+			logger.Log.Error("agent reply: list enabled agents failed")
 			return
 		}
 		mentioned := make(map[uuid.UUID]struct{}, len(evt.MentionUserIDs))
@@ -393,11 +373,10 @@ func (s *replyServiceImpl) OnPostMentioned(evt PostMentionEvent) {
 				if err != nil {
 					// 前置跳过（帖子不可回/限频）已在 executeReply 内打 Info，不重复；
 					// 调用链路失败已写日志行，这里补一条 Error 便于告警。
-					if errors.Is(err, errPostNotReplyable) || errors.Is(err, errRateLimited) || errors.Is(err, errSkippedByFilter) {
+					if errors.Is(err, errPostNotReplyable) || errors.Is(err, errRateLimited) || errors.Is(err, errSkippedByFilter) || errors.Is(err, errAutoTargetTaken) {
 						return
 					}
-					logger.Log.Error(fmt.Sprintf("agent reply: agent=%s post=%s: %s",
-						agent.ID, evt.PostID, err.Error()))
+					logger.Log.Error(fmt.Sprintf("agent reply failed: agent=%s post=%s", agent.ID, evt.PostID))
 				}
 			}(agent)
 		}
@@ -508,13 +487,14 @@ func (s *replyServiceImpl) ensureReplyAdmin(ctx context.Context, adminID uuid.UU
 
 // replyRun 一次回复执行的触发上下文（executeReply 入参）。
 type replyRun struct {
+	intent     replyIntent
 	source     domain.TriggerSource
 	operatorID uuid.UUID // 手动操作者或发帖人，工具会话复核权限时使用；不传给模型。
 	// trigger 非 nil 时回复挂在该评论楼层内（关键词触发 / 自动回复评论），并把评论原文拼进 prompt；
 	// nil 为顶层评论（@提及 / 手动 / 自动回复帖子）。
 	trigger *CommentEvent
-	// placeholderID 自动回复占位行 ID（executeReply 内占位成功后回填）：非 Nil 时终态日志
-	// 原地更新这一行，而不是追加新行（部分唯一索引下同一目标只能有一行）。
+	// placeholderID 异步回复占位行 ID（executeReply 内占位成功后回填）：非 Nil 时终态日志
+	// 原地更新这一行，而不是追加新行。
 	placeholderID uuid.UUID
 }
 
@@ -534,12 +514,11 @@ func (r *replyRun) useClassifier(agent *domain.AiAgent) bool {
 		(r.source == domain.TriggerSourceKeyword || r.source == domain.TriggerSourceAuto)
 }
 
-// executeReply 单个机器人对单个帖子的回复执行核心（关键词/@提及/手动/自动回复共用）。
+// executeReply 单个机器人对单个目标的回复执行核心（关键词/@提及/手动/自动回复共用）。
 //
 // 返回 (成功时非nil的评论ID, error)。前置条件不满足（帖子不可回/限频/自动回复目标已占用）
 // 返回对应哨兵错误且不写日志；调用链路失败（解密/LLM/空回复/评论落库）写失败
-// 日志行后返回包装错误。被动触发同一帖子可被同一机器人多次回复（不设防重），
-// 仅靠限频控制用量；自动回复由占位行 + 部分唯一索引保证每机器人每目标最多一次。
+// 日志行后返回包装错误。异步入口在生成前原子占位，避免同一事件触发多次外发或回复。
 func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAgent, postID uuid.UUID, run *replyRun) (*uuid.UUID, error) {
 	if s.postReader == nil || s.commentCreator == nil || s.llm == nil {
 		return nil, errors.New("agent reply dependencies not configured")
@@ -557,7 +536,7 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 		return nil, errPostNotReplyable
 	}
 	// 候选查询、发帖事件或圈主手动入口与这里的读取之间，帖子可能已经换圈。
-	if run.source != domain.TriggerSourceKeyword && !agentInScope(agent, post.CircleID) {
+	if !agentInScope(agent, post.CircleID) {
 		if run.source == domain.TriggerSourceManual {
 			return nil, errPostNotInAgentCircle
 		}
@@ -565,6 +544,10 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 		return nil, errPostNotReplyable
 	}
 
+	if s.tools.Access != nil && run.source != domain.TriggerSourceAuto && run.operatorID != uuid.Nil && s.authorizedReply(ctx, agent, post, run, trigger != nil && trigger.thread != nil) == nil {
+		return nil, errPostNotReplyable
+	}
+	run.intent = understandReply(agent, post, run)
 	// 2. 限频：最近 1h 行数（含失败）+ 距最新一条的间隔。
 	now := time.Now()
 	if agent.MaxRepliesPerHour > 0 {
@@ -595,6 +578,10 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 		if err := s.claimAutoTarget(ctx, agent, post, run); err != nil {
 			return nil, err
 		}
+	} else if run.source != domain.TriggerSourceManual {
+		if err := s.claimTarget(ctx, agent, post, run); err != nil {
+			return nil, err
+		}
 	}
 
 	// 3. 调用链路（失败写日志行）。
@@ -617,7 +604,7 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 	if agent.APIKeyEnc != "" {
 		apiKey, err = crypto.Decrypt(conf.Config.Security.DataKey, agent.APIKeyEnc)
 		if err != nil {
-			return fail("decrypt api_key failed: " + err.Error())
+			return fail("decrypt api_key failed")
 		}
 	}
 
@@ -654,16 +641,40 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 		return fail("reply tools: " + safeToolStatus(replyContextStatus(err)))
 	}
 	status := ToolUnavailable
-	if tools == nil {
+	var policy EffectivePolicy
+	if tools != nil {
+		policy = tools.session.Policy()
+	}
+	var cfg conf.AiAgent
+	if s.tools.Config != nil {
+		cfg = s.tools.Config()
+	}
+	restriction := run.intent.unavailable(agent, cfg, policy)
+	canSearch := run.intent.requireSite && policy.SiteSearch || run.intent.requireWeb && policy.WebSearch
+	direct := restriction != "" && !canSearch
+	if direct {
+		logger.Log.Info(fmt.Sprintf("agent reply skip tools: agent=%s post=%s reason=policy_denied", agent.ID, post.ID))
+		content = restriction
+	} else if tools == nil {
+		if run.intent.noSearch {
+			logger.Log.Info(fmt.Sprintf("agent reply skip tools: agent=%s post=%s reason=user_no_search", agent.ID, post.ID))
+			req.SystemPrompt += "\n用户禁止检索，只根据现有上下文回答，不声称检索过。"
+		}
 		genCtx, genCancel := context.WithTimeout(ctx, replyTimeout())
 		res, err := s.llm.Generate(genCtx, req)
 		genCancel()
 		if err != nil {
-			return fail("llm generate failed: " + err.Error())
+			return fail("llm generate failed")
 		}
 		promptTokens += res.PromptTokens
 		completionTokens += res.CompletionTokens
 		content = res.Content
+		if run.intent.noSearch {
+			content, err = replyBody(content)
+			if err != nil {
+				return fail("reply tools: bad_response")
+			}
+		}
 	} else {
 		// 手动与异步共用一个总截止时间，覆盖各轮、复核和评论写入。日志独立落库。
 		start = entered
@@ -671,7 +682,8 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 		defer tools.cancel()
 		defer func() { tools.logTo(logger.Log, start, status) }()
 		content, status = tools.generate(ctx, req)
-		promptTokens, completionTokens = tools.usage.PromptTokens, tools.usage.CompletionTokens
+		promptTokens += tools.usage.PromptTokens
+		completionTokens += tools.usage.CompletionTokens
 		if ctx.Err() != nil && !tools.revoked {
 			status = replyContextStatus(ctx.Err())
 		}
@@ -681,10 +693,18 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 		status = ToolUnavailable
 	}
 
+	if restriction != "" && restriction != content {
+		content = restriction + "\n" + content
+	}
+	if (tools == nil || direct) && s.tools.Access != nil && run.source != domain.TriggerSourceAuto && run.operatorID != uuid.Nil {
+		if s.authorizedReply(ctx, agent, post, run, trigger != nil && trigger.thread != nil) == nil {
+			return fail("reply tools: denied")
+		}
+	}
 	// 3.4 清洗输出（用户文本入库前必须过 SanitizeForPg）。
 	content = utils.SanitizeForPg(strings.TrimSpace(content))
-	if content == "" {
-		return fail("llm returned empty content")
+	if content == "" || len([]rune(content)) > maxReplyCommentChars {
+		return fail("invalid reply length")
 	}
 
 	// 3.5 评论落库：关键词触发 / 自动回复评论挂进目标评论楼层，其余为顶层评论。
@@ -702,13 +722,10 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 		PostID: postID, Content: content, RootID: rootID, ReplyToID: replyToID,
 	})
 	if err != nil {
-		if tools != nil {
-			if ctx.Err() != nil {
-				status = replyContextStatus(ctx.Err())
-			}
-			return fail("create comment failed")
+		if tools != nil && ctx.Err() != nil {
+			status = replyContextStatus(ctx.Err())
 		}
-		return fail("create comment failed: " + err.Error())
+		return fail("create comment failed")
 	}
 
 	// 3.6 成功日志行。
@@ -768,27 +785,27 @@ func (s *replyServiceImpl) runClassifier(
 			s.writeReplyLog(run, &domain.ReplyLog{
 				AgentID: agent.ID, PostID: post.ID, UserID: post.AuthorID,
 				Status:    domain.ReplyStatusClassifierTimeout,
-				ErrorMsg:  truncateErr("classifier_timeout_fallback: " + err.Error()),
+				ErrorMsg:  "classifier_timeout_fallback",
 				LatencyMs: int(time.Since(start).Milliseconds()),
 			})
 			return nil
 		}
-		return failErr("classifier generate failed: " + err.Error())
+		return failErr("classifier generate failed")
 	}
 	*promptTokens += jres.PromptTokens
 	*completionTokens += jres.CompletionTokens
 	judge, err := parseJudgeResult(jres.Content)
 	if err != nil {
-		// fail-closed：解析失败宁可漏回，不可放进未判定内容。error_msg 带原始输出现场便于诊断。
-		return failErr("classifier parse failed: " + err.Error() + " raw=" + truncateRunes(jres.Content, 100))
+		// 分类失败不生成；分类器原文和原因均不落日志。
+		return failErr("classifier parse failed")
 	}
 	if !judge.Reply {
-		logger.Log.Info(fmt.Sprintf("agent reply skip: agent=%s post=%s reason=classifier_rejected detail=%s",
-			agent.ID, post.ID, judge.Reason))
+		logger.Log.Info(fmt.Sprintf("agent reply skip: agent=%s post=%s reason=classifier_rejected",
+			agent.ID, post.ID))
 		s.writeReplyLog(run, &domain.ReplyLog{
 			AgentID: agent.ID, PostID: post.ID, UserID: post.AuthorID,
 			Status:           domain.ReplyStatusSkipped,
-			ErrorMsg:         truncateErr(judge.Reason),
+			ErrorMsg:         "classifier_rejected",
 			LatencyMs:        int(time.Since(start).Milliseconds()),
 			PromptTokens:     *promptTokens,
 			CompletionTokens: *completionTokens,
@@ -800,7 +817,7 @@ func (s *replyServiceImpl) runClassifier(
 
 // writeReplyLog 落日志行，补齐触发来源与目标评论。写库失败仅告警（调用链路已尽力）。
 //
-// 被动触发 append-only 追加新行；自动回复（占位成功后）把终态原地写回占位行——
+// 手动触发追加新行；异步回复（占位成功后）把终态原地写回占位行——
 // 部分唯一索引下同一目标只能有一行，status=3（分类器超时降级）这类中间事件不单独落行，只记 zap。
 // 用 Background ctx：调用链路 ctx 可能已超时 / 取消，终态仍要落库。
 func (s *replyServiceImpl) writeReplyLog(run *replyRun, log *domain.ReplyLog) {
@@ -811,14 +828,14 @@ func (s *replyServiceImpl) writeReplyLog(run *replyRun, log *domain.ReplyLog) {
 			return
 		}
 		log.ID = run.placeholderID
-		if err := s.replyLogRepo.FinishAutoPlaceholder(context.Background(), log); err != nil {
-			logger.Log.Error("agent reply: finish auto reply placeholder failed: " + err.Error())
+		if err := s.replyLogRepo.FinishReplyTarget(context.Background(), log); err != nil {
+			logger.Log.Error("agent reply: finish reply placeholder failed")
 		}
 		return
 	}
 	log.ID = sharedomain.NewID()
 	if err := s.replyLogRepo.Create(context.Background(), log); err != nil {
-		logger.Log.Error("agent reply: write reply log failed: " + err.Error())
+		logger.Log.Error("agent reply: write reply log failed")
 	}
 }
 
@@ -857,6 +874,9 @@ func buildJudgeUserPrompt(agent *domain.AiAgent, post *PostBrief, trigger *Comme
 	b.WriteString(truncateRunes("帖子摘要："+post.Summary, limit))
 	b.WriteString("\n")
 	if trigger != nil {
+		if trigger.thread != nil {
+			trigger.thread.appendContext(&b, agent.LinkedUserID)
+		}
 		b.WriteString(truncateRunes("用户评论："+trigger.Content, limit))
 		b.WriteString("\n")
 	}
@@ -894,10 +914,13 @@ func buildUserPrompt(agent *domain.AiAgent, post *PostBrief, trigger *CommentEve
 	b.WriteString(truncateRunes("帖子摘要："+post.Summary, limit))
 	b.WriteString("\n")
 	if trigger != nil {
+		if trigger.thread != nil {
+			trigger.thread.appendContext(&b, agent.LinkedUserID)
+		}
 		b.WriteString(truncateRunes("用户评论："+trigger.Content, limit))
 		b.WriteString("\n")
 	}
-	b.WriteString("请以「" + agent.Name + "」的身份对上述帖子写一条回复。")
+	b.WriteString("请以「" + agent.Name + "」的身份直接回答当前用户的问题。有评论时以最后一条用户评论为准，上文和帖子仅供理解指代。")
 	return b.String()
 }
 

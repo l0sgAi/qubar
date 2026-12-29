@@ -1134,5 +1134,75 @@
         "workflow"
       ]
     }
+  },
+  "404": {
+    "9a0a83ad362060dc9e09db1571198936c89830f522f8048c8ea0a29c5b076906": {
+      "expected": "全局和圈内未配置项默认开启站内和联网，保留显式限制并展示平台约束。",
+      "cases": [
+        "reply_defaults",
+        "reply_concurrent_config",
+        "ai_roundtrip",
+        "ai_caps",
+        "ai_roles",
+        "web_check"
+      ]
+    },
+    "cda8c67b87f1753a1359758710b59e8ff621dc681032a80e8fc9ddb184b68dc0": {
+      "expected": "五类用户入口按权限使用工具，重叠触发只处理一次，限频与防循环保持有效。",
+      "cases": [
+        "reply_intent",
+        "ai_entry",
+        "reply_comment_priority",
+        "reply_claim",
+        "ai_revoke"
+      ]
+    },
+    "a762f56bc4f5702be53bb268f0f164717129b6769c56719b6826dc5dabf9d78c": {
+      "expected": "以当前问题和必要的可见上文处理指代，不让无关标题限制查询，缺信息时澄清。",
+      "cases": [
+        "reply_intent",
+        "reply_public_query"
+      ]
+    },
+    "34f110d4a6364feee539ec9620cf6b93056102ae41831ca618a110bb9ef89fb0": {
+      "expected": "按用户指令选择不查、站内、联网、组合或授权详情。禁止搜索不扣费，联网核实实际调用。",
+      "cases": [
+        "reply_intent",
+        "reply_intent_limits",
+        "ai_session",
+        "ai_quota"
+      ]
+    },
+    "4a9dcbb47693d5bdb92f755a0c8b151a46a594d5c20020516129f22ffdf7a7ea": {
+      "expected": "引用仅来自本轮核验材料，标注时效和来源，不足或失败明确告知。",
+      "cases": [
+        "reply_intent",
+        "ai_cite",
+        "ai_cite_empty",
+        "ai_cite_reject"
+      ]
+    },
+    "ef38629cd444490af3d2b5be1e6b80d6f023328d3ec2abd420e236751f010ee5": {
+      "expected": "只读许可范围内公开内容，外发词最小化，撤权后不发布，不重复扣费。",
+      "cases": [
+        "reply_public_query",
+        "reply_intent",
+        "ai_revoke",
+        "ai_quota",
+        "ai_once"
+      ]
+    },
+    "8d8e66a18a1cb756d4924eef39e15b5e7a2beb0afa7d63fba5c50ee6d19bb7e4": {
+      "expected": "可控模型和搜索替身联通真实依赖，覆盖异常、权限、脱敏诊断、契约与管理端。",
+      "cases": [
+        "reply_intent",
+        "ai_logs",
+        "ai_fallback",
+        "reply_docs",
+        "web_check",
+        "verify",
+        "integration"
+      ]
+    }
   }
 }
