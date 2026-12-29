@@ -1300,5 +1300,31 @@
         "verify"
       ]
     }
+  },
+  "344": {
+    "e6bfc7703bfa3f3544d25b688589cb41358b53d700e76eec84c45d0f9ab6496d": {
+      "expected": "Go 指令与锁定摘要的构建镜像一致，达到 1.26.12。现有 CI 读取同一模块文件。",
+      "cases": [
+        "go_toolchain"
+      ]
+    },
+    "66156d6d2b56d94272c4c586198036f6932754e9a9c2b63ded9c5fd1d0a58883": {
+      "expected": "x/net 版本至少为 v0.64.0，不引入替换。",
+      "cases": [
+        "go_toolchain"
+      ]
+    },
+    "eaaf4281743ff8884e8e6b7b3ec21cb6b52b36d702f25dff3e93e113c55a5633": {
+      "expected": "专项扫描不再报告本次五项公告。扫描结果见本次 PR，离线验收复核版本。",
+      "cases": [
+        "go_toolchain"
+      ]
+    },
+    "4f3455473302ab49b5e349e47a23260efac4ce3375282c40c10f38bea4a01585": {
+      "expected": "全仓验证及迁移回放成功。",
+      "cases": [
+        "verify"
+      ]
+    }
   }
 }

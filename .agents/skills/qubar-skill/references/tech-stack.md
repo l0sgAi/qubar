@@ -5,7 +5,7 @@
 
 ## 一、依赖清单（go.mod）
 
-Go module 名是 **`interestBar`**（不是 qubar），Go 版本 **1.26**（go.mod `go 1.26.11`，Dockerfile 构建镜像固定同一补丁版本 + digest，两处同步升级）。
+Go 模块名为 **`interestBar`**。Go 版本以 `go.mod` 的 `go` 指令为准。升级时同步更新 `Dockerfile` 构建镜像的补丁版本和多架构索引摘要。
 
 | 类别 | 包 | 版本 |
 |---|---|---|
