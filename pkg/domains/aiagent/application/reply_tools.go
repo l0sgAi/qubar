@@ -13,6 +13,7 @@ import (
 // ReplyScope 由服务端从实际触发帖、机器人及最新授权构造。Public 仅在确认公开时置真。
 type ReplyScope struct {
 	AgentID, PostID, CircleID uuid.UUID
+	CommentID                 uuid.UUID
 	AgentCircleID             *uuid.UUID
 	Trigger                   domain.TriggerSource
 	Public                    bool

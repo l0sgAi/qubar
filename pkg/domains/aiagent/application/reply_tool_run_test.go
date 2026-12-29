@@ -21,6 +21,8 @@ type runAccess struct {
 	public bool
 }
 
+func (a *runAccess) IsActiveBot(context.Context, uuid.UUID) bool { return true }
+
 func (a *runAccess) IsPublicCircle(context.Context, uuid.UUID) bool { return a.public }
 
 type runModel func(context.Context, LLMRequest, EffectivePolicy, ToolExecutor) (ReplyDraft, Usage, error)
@@ -149,6 +151,8 @@ func TestReplyToolsOriginalPath(t *testing.T) {
 				f.access.public = false
 			case "关键词":
 				run.source = domain.TriggerSourceKeyword
+				run.trigger = &CommentEvent{CommentID: memberID, UserID: ownerID, PostID: f.post.ID, PostCircleID: circleAID, Content: "关键词评论"}
+				f.access.public = false
 			case "定时":
 				run.source = domain.TriggerSourceAuto
 			case "小时上限":

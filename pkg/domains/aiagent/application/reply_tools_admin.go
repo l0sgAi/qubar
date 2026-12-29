@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"interestBar/pkg/conf"
 	"interestBar/pkg/domains/aiagent/domain"
@@ -57,6 +58,10 @@ func replyToolCapabilities(canEdit bool) *ReplyToolCapabilities {
 	limits.Tools = make(map[domain.ToolName]string, 3)
 	for _, name := range []domain.ToolName{domain.ToolSiteSearch, domain.ToolGetPost, domain.ToolWebSearch} {
 		switch {
+		case name == domain.ToolWebSearch && limits.Enabled && c.ReplyTools.WebEnabled &&
+			slices.Contains(c.ReplyTools.AllowedTools, string(name)) &&
+			(c.ReplyTools.WebDailyQuota == 0 || c.ReplyTools.AgentWebDailyQuota == 0):
+			limits.Tools[name] = "no_quota"
 		case !p.Allows(name):
 			limits.Tools[name] = "disabled"
 		case name == domain.ToolWebSearch && ResolveReplySearch(c).Provider == "":
@@ -69,20 +74,25 @@ func replyToolCapabilities(canEdit bool) *ReplyToolCapabilities {
 }
 
 func buildReplyTools(raw json.RawMessage, circle bool) (json.RawMessage, error) {
-	cfg, err := domain.ParseReplyTools(raw)
+	// 只校验显式提交的额度；缺省值按运行时平台上限收窄，不固化在 JSONB。
+	cfg, err := domain.ParseReplyTools(raw, 0)
 	limits := replyToolLimits(conf.ReplyAgentConfig().ReplyTools)
 	if err != nil || !ValidReplyToolsConfig(cfg, circle) ||
 		cfg.MaxCalls > limits.MaxCalls || cfg.MaxResults > limits.MaxResults ||
-		cfg.WebDailyQuota > limits.WebDailyQuota || (cfg.WebSearch && cfg.WebDailyQuota == 0) {
+		cfg.WebDailyQuota > limits.WebDailyQuota {
 		return nil, errInvalidReplyTools
 	}
-	return json.Marshal(cfg)
+	return raw, nil
 }
 
 // 展示时重新计算交集，不改写已保存的配置。实际触发还须通过 ResolveReplyPolicy 的入口与可见性检查。
 func replyToolViews(a *domain.AiAgent) (domain.ReplyToolsConfig, domain.ReplyToolsConfig) {
 	c := conf.ReplyAgentConfig()
-	saved, err := a.AutoConfig.ReplyTools()
+	raw, ok := a.AutoConfig[domain.AutoConfigKeyReplyTools]
+	if !ok {
+		raw = json.RawMessage(`{}`)
+	}
+	saved, err := domain.ParseReplyTools(raw, min(domain.DefaultReplyWebQuota, replyToolLimits(c.ReplyTools).WebDailyQuota))
 	if err != nil || !ValidReplyToolsConfig(saved, a.CircleID != nil) {
 		saved = domain.ReplyToolsConfig{Scope: domain.ScopeCurrentCircle}
 	}

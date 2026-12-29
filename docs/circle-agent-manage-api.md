@@ -11,7 +11,7 @@
 
 ---
 
-详见[回复工具管理接口](api/agent-reply-tools.md)。创建和更新时仅圈主可提交 `auto_config.reply_tools`，只能选当前公开圈。管理员可查看保存值和 `effective_reply_tools`，不得混合提交。
+详见[回复工具管理接口](api/agent-reply-tools.md)。创建和更新时仅圈主可提交 `auto_config.reply_tools`，只能选当前公开圈。新建和存量未配置时，站内与联网搜索默认开启，平台授权与额度仍生效。管理员可查看保存值和 `effective_reply_tools`，不得混合提交。
 
 ## 一、接口概览
 
@@ -196,7 +196,7 @@ curl -X POST -H "satoken: <token>" -H "Content-Type: application/json" \
 
 让圈内机器人立即对指定帖子生成一条回复评论（同步执行，等待 LLM 返回）。仅圈主、仅 `trigger_mode=3`（手动）且启用中的机器人、**帖子必须属于机器人所在圈**（跨圈 404，防拿本圈机器人刷它圈帖）。成功：`{ "code": 200, "message": "回复成功", "data": "<评论 uuid>" }`。
 
-自动触发行为（本版本起生效）：本圈帖的**评论关键词触发**（`trigger_mode=2`）与**发帖 @机器人**（机器人被 @ 即触发，不校验 mode）对圈内机器人按圈生效——机器人只回本圈帖子；全局机器人行为不变（全站触发）。限流配置 `max_replies_per_hour` / `min_interval_sec` 按机器人维度照常生效；**创建时未传这两字段会兜底为 30 次/时 + 60 秒间隔**（防圈主 key 裸奔），需要不限速请创建后经更新接口显式设 0。
+自动触发行为（本版本起生效）：本圈帖的**评论关键词触发**（`trigger_mode=2`）、**发帖 @机器人**以及**公开评论点名和直接追问**（后三种均不校验 mode）对圈内机器人按圈生效——机器人只回本圈帖子；全局机器人行为不变（全站触发）。限流配置 `max_replies_per_hour` / `min_interval_sec` 按机器人维度照常生效；**创建时未传这两字段会兜底为 30 次/时 + 60 秒间隔**（防圈主 key 裸奔），需要不限速请创建后经更新接口显式设 0。
 
 自动回复（`auto_config.auto_reply.enabled=true`，与 `trigger_mode` 无关）：后台定时扫描**本圈**达到门槛的帖子 / 评论自动回复，
 每个机器人对同一目标最多一次；机器人账号发的内容不会被选中；同样计入上面的限流配置。admin+ 即可修改（运营字段）。
@@ -293,7 +293,7 @@ export interface CreateCircleAgentInput {
   trigger_keywords?: string[];
   max_replies_per_hour?: number;
   min_interval_sec?: number;
-  /** 按子对象整体替换；reply_tools 仅圈主可传 */
+  /** auto_reply 整体替换，reply_tools 按字段合并且仅圈主可传 */
   auto_config?: { auto_reply?: AgentAutoReply; reply_tools?: Partial<CircleReplyTools> };
   status?: 0 | 1;
 }
@@ -400,7 +400,7 @@ export class AuthError extends Error {}
 权限每次直查成员记录，下一次请求即 403（无缓存延迟）。
 
 **Q5：机器人创建后会自动回复圈内帖子吗？**
-**会（本版本起）**：本圈帖的评论关键词触发（mode=2）与发帖 @机器人 自动生效，机器人只回**本圈**帖子；圈主还可在管理界面手动触发（`POST /circle/agent/:id/reply/:postId`）。创建时限流兜底 30 次/时 + 60 秒间隔，防止圈主的 API key 被刷爆。
+**会（本版本起）**：本圈帖的评论关键词触发（mode=2）、发帖 @机器人、公开评论点名和直接追问均可生效，机器人只回**本圈**帖子；圈主还可在管理界面手动触发（`POST /circle/agent/:id/reply/:postId`）。创建时限流兜底 30 次/时 + 60 秒间隔，防止圈主的 API key 被刷爆。
 
 **Q6：`agent_count` 在哪里看？**
 `GET /circle/manage/list` 的列表项字段（本期起为真实值，上限 5），本组接口不重复提供计数。

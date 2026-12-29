@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,12 +26,12 @@ var (
 )
 
 type modelConversation struct {
-	policy                     agentapp.EffectivePolicy
-	executor                   agentapp.ToolExecutor
-	history                    []*schema.Message
-	ids                        map[string]bool
-	hasMaterials, webAttempted bool
-	usage                      agentapp.Usage
+	policy                                    agentapp.EffectivePolicy
+	executor                                  agentapp.ToolExecutor
+	history                                   []*schema.Message
+	ids                                       map[string]bool
+	hasMaterials, webAttempted, siteAttempted bool
+	usage                                     agentapp.Usage
 }
 
 func (l *llmEino) GenerateWithTools(ctx context.Context, req agentapp.LLMRequest, p agentapp.EffectivePolicy, executor agentapp.ToolExecutor) (agentapp.ReplyDraft, agentapp.Usage, error) {
@@ -115,6 +116,13 @@ func (c *modelConversation) run(ctx context.Context, l *llmEino, req agentapp.LL
 		if !withinContext(append(c.history, msg)) {
 			return empty, errReplyBudget
 		}
+		if c.usage.Rounds == 1 && req.RequiredWebQuery != "" && c.policy.WebSearch && len(tools) > 0 {
+			msg.ToolCalls = prioritizeWeb(msg.ToolCalls, req.RequiredWebQuery)
+		}
+		if req.RequiredSiteQuery != "" && c.policy.SiteSearch && len(tools) > 0 && !c.siteAttempted && !containsTool(msg.ToolCalls, domain.ToolSiteSearch) &&
+			(len(msg.ToolCalls) == 0 || c.webAttempted || req.RequiredWebQuery == "") {
+			msg.ToolCalls = append(msg.ToolCalls, searchCall(domain.ToolSiteSearch, minimalSiteTerms(req.RequiredSiteQuery)))
+		}
 		if len(msg.ToolCalls) == 0 {
 			if !c.hasMaterials && len(c.usage.Calls) > 0 {
 				// 没有任何依据时，不能原样发表模型声称已检索的回答。
@@ -130,6 +138,38 @@ func (c *modelConversation) run(ctx context.Context, l *llmEino, req agentapp.LL
 		}
 	}
 	return empty, errReplyBudget
+}
+
+// 用户明确要求联网时，优先执行模型选出的联网请求。未选择时补一次服务端
+// 短词请求。统一经 dispatch 和会话校验，不另建重试或额度通道。
+func prioritizeWeb(calls []schema.ToolCall, question string) []schema.ToolCall {
+	web := slices.IndexFunc(calls, func(c schema.ToolCall) bool { return c.Function.Name == string(domain.ToolWebSearch) })
+	if web >= 0 {
+		c := calls[web]
+		copy(calls[1:web+1], calls[:web])
+		calls[0] = c
+		return calls
+	}
+	return append([]schema.ToolCall{searchCall(domain.ToolWebSearch, minimalQuestionTerms(question))}, calls...)
+}
+
+func containsTool(calls []schema.ToolCall, name domain.ToolName) bool {
+	return slices.ContainsFunc(calls, func(call schema.ToolCall) bool { return call.Function.Name == string(name) })
+}
+
+var siteLead = regexp.MustCompile(`^(?:请|只|仅|在|本圈|本站|站内|当前圈|找|搜|查|一下|检索|搜索|帮我| )+`)
+
+func minimalSiteTerms(question string) string {
+	text, _, _ := strings.Cut(question, "，")
+	return strings.Trim(siteLead.ReplaceAllString(text, ""), " 。？?！!")
+}
+
+func searchCall(name domain.ToolName, query string) schema.ToolCall {
+	args, _ := json.Marshal(map[string]string{"query": query})
+	call := schema.ToolCall{ID: "required_" + string(name), Type: "function"}
+	call.Function.Name = string(name)
+	call.Function.Arguments = string(args)
+	return call
 }
 
 // 同轮请求按序交给 ReplySession 验参、核权、计次和登记来源。只重建调用部分，
@@ -160,6 +200,7 @@ func (c *modelConversation) dispatch(ctx context.Context, calls []schema.ToolCal
 			r.Status = agentapp.ToolDenied
 		default:
 			c.webAttempted = c.webAttempted || name == domain.ToolWebSearch
+			c.siteAttempted = c.siteAttempted || name == domain.ToolSiteSearch
 			var err error
 			r, err = c.executor.Execute(ctx, agentapp.ToolCall{ID: tc.ID, Name: name, Args: json.RawMessage(tc.Function.Arguments)})
 			if r.CallID != tc.ID || !safeStatus(r.Status) || err != nil && r.Status == agentapp.ToolOK {

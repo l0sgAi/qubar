@@ -6,20 +6,22 @@ import (
 	"errors"
 )
 
-// ReplyTools 读取保存值。存量未配置默认全关，损坏的对象不允许部分生效。
+const DefaultReplyWebQuota = 3
+
+// ReplyTools 从未配置的字段继承默认值。显式 false 和 0 由解码覆盖默认值。
 func (c AutoConfigJSON) ReplyTools() (ReplyToolsConfig, error) {
 	raw, ok := c[AutoConfigKeyReplyTools]
 	if !ok {
-		return ReplyToolsConfig{Scope: ScopeCurrentCircle}, nil
+		raw = json.RawMessage(`{}`)
 	}
-	return ParseReplyTools(raw)
+	return ParseReplyTools(raw, DefaultReplyWebQuota)
 }
 
 // ParseReplyTools 严格限制对象字段，读写共用。逐键删除已读项，同时拒绝重复键、大小写别名和 null。
 // 错误固定，不在错误或日志中带出用户误填的密钥、端点等原始信息。
-func ParseReplyTools(raw json.RawMessage) (ReplyToolsConfig, error) {
+func ParseReplyTools(raw json.RawMessage, defaultQuota int) (ReplyToolsConfig, error) {
 	off := ReplyToolsConfig{Scope: ScopeCurrentCircle}
-	cfg := off
+	cfg := ReplyToolsConfig{SiteSearch: true, WebSearch: true, WebDailyQuota: defaultQuota, Scope: ScopeCurrentCircle}
 	invalid := errors.New("invalid reply_tools")
 	if !json.Valid(raw) {
 		return off, invalid

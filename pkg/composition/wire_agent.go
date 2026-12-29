@@ -9,6 +9,7 @@ import (
 	agenthttp "interestBar/pkg/domains/aiagent/interfaces/http"
 	circledomain "interestBar/pkg/domains/circle/domain"
 	commentapp "interestBar/pkg/domains/comment/application"
+	commentinfra "interestBar/pkg/domains/comment/infrastructure"
 	postapp "interestBar/pkg/domains/post/application"
 	userinfra "interestBar/pkg/domains/user/infrastructure"
 	"interestBar/pkg/shared/routing"
@@ -42,6 +43,7 @@ func newReplyToolDeps(deps *Deps, circles circledomain.CircleRepository, search 
 	reviewer := agentapp.NewPostSourceReviewer(briefs)
 	return agentapp.ReplyToolDeps{
 		Config:    conf.ReplyAgentConfig,
+		Comments:  agentReplyThread{comments: commentinfra.NewCommentRepository(db)},
 		Access:    replyToolAccess{users: userinfra.NewUserRepository(db), circles: circles},
 		Model:     agentinfra.NewReplyModel(),
 		Site:      agentapp.NewSiteSearchTool(search, briefs),

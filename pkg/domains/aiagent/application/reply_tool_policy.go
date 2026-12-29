@@ -26,7 +26,7 @@ func (p EffectivePolicy) Enabled() bool { return p.SiteSearch || p.GetPost || p.
 func (s ReplyScope) eligible() bool {
 	return s.Public && s.AgentID != uuid.Nil && s.PostID != uuid.Nil && s.CircleID != uuid.Nil &&
 		(s.AgentCircleID == nil || *s.AgentCircleID == s.CircleID) &&
-		(s.Trigger == domain.TriggerSourceMention || s.Trigger == domain.TriggerSourceManual)
+		(s.Trigger == domain.TriggerSourceMention || s.Trigger == domain.TriggerSourceManual || s.Trigger == domain.TriggerSourceKeyword && s.CommentID != uuid.Nil)
 }
 
 // ValidReplyToolsConfig 供管理端校验存储值。平台收紧后保留原值，执行时重新取交集。

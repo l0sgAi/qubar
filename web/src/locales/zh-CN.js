@@ -904,14 +904,14 @@ export default {
     statusUpdateFailed: '状态更新失败',
     replyTools: {
       section: '回复工具',
-      intro: "仅用于公开圈发帖 {'@'} 机器人和手动回复。资料不足时可能不附引用。",
+      intro: "公开圈发帖或评论 {'@'} 机器人、直接追问、命中回复规则和手动回复时，机器人可按需使用工具。资料不足时可能不附引用。",
       loading: '正在查询平台设置…',
       forbidden: '仅平台超管可以配置回复工具。',
       ownerOnly: '仅圈主可以配置回复工具。你仍可修改其他运营设置。',
       unavailable: '无法获取平台设置，回复工具暂时只读。可重新打开弹窗再试。',
       platformOff: '平台已关闭回复工具。保存的设置暂不生效。',
-      disabled: '平台已停用',
-      noService: '未配置联网服务',
+      disabled: '平台已停用或未授权',
+      noService: '未配置联网服务或凭据无效',
       savedOff: '已保存开启，当前不可用',
       site_search: '站内搜索',
       site_searchHint: '只搜索访客可见的公开帖子。',
@@ -926,10 +926,11 @@ export default {
       max_calls: '每条回复最多调用次数',
       web_daily_quota: '联网日限额',
       limit: '平台上限 {max}',
-      limitsHint: '结果数和调用次数填 0 表示使用平台上限。开启联网须设置正数日限额，实际用量还受平台总预算限制。',
+      limitsHint: '结果数和调用次数填 0 表示使用平台上限。联网默认每天最多 3 次，填 0 则禁止联网。实际用量还受平台总预算限制。',
       invalidScope: '请选择有效的站内搜索范围。',
       invalidLimit: '{label}须为 {min} 到 {max} 之间的整数。',
-      noQuota: '平台联网日限额为 0，请关闭联网搜索。'
+      noQuota: '平台或单机器人联网额度为 0',
+      agentZero: '此机器人的日限额为 0，无法联网'
     },
     autoPost: {
       section: '自动发帖',

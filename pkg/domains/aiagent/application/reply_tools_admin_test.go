@@ -116,7 +116,7 @@ func TestReplyTools_RoundTrip(t *testing.T) {
 				t.Fatalf("旧客户端更新后列表/详情不一致: %+v %+v %v", list, detail, err)
 			}
 		}
-		off := update(UpdateAgentInput{AutoConfig: toolsInput("{}")})
+		off := update(UpdateAgentInput{AutoConfig: toolsInput(`{"site_search":false,"web_search":false,"get_post":false,"scope":"current_circle","max_calls":0,"max_results":0,"web_daily_quota":0}`)})
 		if off.AutoConfig.ReplyTools != (domain.ReplyToolsConfig{Scope: domain.ScopeCurrentCircle}) ||
 			off.AutoConfig.AutoReply.WindowHours != 12 || !inCircle && off.AutoConfig.AutoPost.DailyMax != 2 {
 			t.Fatalf("全关或保留兄弟键失败: %+v", off.AutoConfig)
@@ -172,8 +172,8 @@ func TestReplyTools_Permissions(t *testing.T) {
 	}
 	input.AutoConfig = nil
 	vo, err := circle.CreateCircleAgent(ctx, adminID, circleAID, input)
-	if err != nil || vo.AutoConfig.ReplyTools != (domain.ReplyToolsConfig{Scope: domain.ScopeCurrentCircle}) {
-		t.Fatalf("未配置时应可创建且默认关闭: %+v %v", vo, err)
+	if err != nil || !vo.AutoConfig.ReplyTools.SiteSearch || !vo.AutoConfig.ReplyTools.WebSearch || vo.AutoConfig.ReplyTools.GetPost {
+		t.Fatalf("未配置时应可创建且默认开启搜索: %+v %v", vo, err)
 	}
 }
 
@@ -183,7 +183,7 @@ func TestReplyTools_StrictValidation(t *testing.T) {
 	conf.Config.AiAgent.ReplyTools.MaxCalls = 2
 	for _, raw := range []string{
 		"null", "[]", "true", `{"scope":""}`, `{"scope":"private"}`, `{"scope":null}`,
-		`{"site_search":1}`, `{"get_post":null}`, `{"web_search":true}`, `{"web_search":true,"web_daily_quota":0}`,
+		`{"site_search":1}`, `{"get_post":null}`,
 		`{"max_calls":-1}`, `{"max_calls":3}`, `{"max_results":4}`, `{"max_results":-1}`, `{"max_results":2.5}`,
 		`{"web_daily_quota":-1}`, `{"web_daily_quota":11}`, `{"unknown":true}`, `{"SITE_SEARCH":true}`,
 		`{"get_post":true,"get_post":false}`, `{"endpoint":"sensitive"}`, `{"api_key":"sensitive"}`,
@@ -274,5 +274,55 @@ func TestReplyTools_SearchKeyReadiness(t *testing.T) {
 				t.Errorf("保存值应保留，生效值应与联网能力一致，错误 %v", err)
 			}
 		})
+	}
+}
+
+func TestReplyToolDefaultsAndPartialUpdate(t *testing.T) {
+	enableReplyToolAdminTest(t)
+	for _, local := range []bool{true, false} {
+		repo := newFakeAgentRepo()
+		global := newGlobalAgentSvc(repo)
+		global.SetBotUserCreator(&fakeBotUserCreator{})
+		circle := newCircleAgentSvc(repo, newFakeCircleRoles())
+		var vo *AgentVO
+		var err error
+		if local {
+			vo, err = circle.CreateCircleAgent(t.Context(), ownerID, circleAID, createInput())
+		} else {
+			vo, err = global.CreateAgent(t.Context(), adminID, createInput())
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved := vo.AutoConfig.ReplyTools
+		if !saved.WebSearch || !saved.SiteSearch || saved.GetPost || saved.WebDailyQuota != 3 || saved.Scope != domain.ScopeCurrentCircle || !vo.EffectiveReplyTools.WebSearch {
+			t.Fatalf("新建未配置工具的机器人默认值异常 %+v", vo)
+		}
+		a := repo.byID[vo.ID]
+		a.AutoConfig = domain.AutoConfigJSON{domain.AutoConfigKeyReplyTools: json.RawMessage(`{"site_search":false,"web_daily_quota":0}`)}
+		saved, eff := replyToolViews(a)
+		if !saved.WebSearch || saved.SiteSearch || saved.WebDailyQuota != 0 || eff.WebSearch || eff.SiteSearch {
+			t.Fatal("存量显式关闭或零额度未保留")
+		}
+		raw, err := buildReplyTools(json.RawMessage(`{"get_post":true}`), local)
+		if err != nil || string(raw) != `{"get_post":true}` {
+			t.Fatal("局部更新不应回写默认值")
+		}
+		if _, err := buildReplyTools(json.RawMessage(`{"web_search":true,"web_daily_quota":0}`), local); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := &domain.AiAgent{}
+	conf.Config.AiAgent.ReplyTools.AgentWebDailyQuota = 1
+	saved, eff := replyToolViews(a)
+	if saved.WebDailyQuota != 1 || eff.WebDailyQuota != 1 {
+		t.Fatal("默认日额度未受平台限制")
+	}
+	conf.Config.AiAgent.ReplyTools.WebDailyQuota = 0
+	if replyToolCapabilities(true).Tools[domain.ToolWebSearch] != "no_quota" {
+		t.Fatal("无额度未提示")
+	}
+	if _, eff := replyToolViews(a); eff.WebSearch || !eff.SiteSearch {
+		t.Fatal("联网零额度影响了独立的站内授权")
 	}
 }
