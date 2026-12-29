@@ -55,6 +55,48 @@
     "domains/share/application",
     "TestSharePost_PublishFailureRollsBack"
   ],
+  "dm_replay_429": [
+    "满额时同键重放返回原消息，不修改时间、不留会话或成员，换新键返回 429",
+    "pg",
+    "domains/message/infrastructure",
+    "TestSend_ReplayNewConversation429"
+  ],
+  "dm_first_message": [
+    "旧空会话首条消息扣一次名额，双方隐藏的历史会话继续发送不再占额",
+    "pg",
+    "domains/message/infrastructure",
+    "TestSend_EmptyConversationCountsOnFirstMessage"
+  ],
+  "dm_race": [
+    "并发同键跨接收方重放只保留原消息，同一会话并发仅扣一次新会话额度",
+    "pg",
+    "domains/message/infrastructure",
+    "TestSend_ConcurrentReplayRate"
+  ],
+  "dm_refund": [
+    "消息写入后事务失败回滚，条数和新会话预占全部退还",
+    "pg",
+    "domains/message/infrastructure",
+    "TestSend_TransactionFailureRefund"
+  ],
+  "dm_savepoint": [
+    "外层事务提交时也不保留重放的会话写入",
+    "pg",
+    "domains/message/infrastructure",
+    "TestSend_ReplayInOuterTransaction"
+  ],
+  "dm_retry": [
+    "同一接收方合法重试不改变消息、成员、未读和发送计数",
+    "pg",
+    "domains/message/infrastructure",
+    "TestIdempotent_ReplayReturnsOriginalWithoutSideEffects"
+  ],
+  "dm_rate_settle": [
+    "预占名额只按真实首条消息结算，失败退还",
+    "unit",
+    "domains/message/application",
+    "TestSend_RateLimitSettlement"
+  ],
   "message": [
     "私信重放返回原消息，发送上限不破坏幂等",
     "pg",

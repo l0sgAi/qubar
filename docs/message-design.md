@@ -83,16 +83,18 @@ POST /message/send
     ├─ SanitizeForPg → 空 / 只有空白 → 400；> 2000 字符 → 400
     ├─ client_msg_id（可选，#248）：> 64 位或含 [A-Za-z0-9_-] 以外的字符 → 400；空串 = 不提供
     ├─ RecipientChecker（UserService.GetByID）→ 不存在/禁用/删除 404；role=2 → 403
+    ├─ checkSender（#242）→ 禁用 / 删除 403；checkDMPermission（#240）→ 拒绝且未命中重放 403
     ├─ FollowChecker（FollowService.GetRelations）：对方关注了我 → limit=0（不限制），否则 limit=5（#239）
+    ├─ acquireSendRate（#242）：超限且未命中重放 → 429；发送后按事务结果结算，详见 13.4
     └─ Repository.SendDirect(limit, client_msg_id)（一个事务）
          1. INSERT conversation … ON CONFLICT (user_low, user_high) DO UPDATE SET update_time … RETURNING id
             └─ 冲突时也返回已有 ID，并锁住会话行：同一会话的发送串行
-         1''. 带 client_msg_id（#248）：锁后按 (sender_id, client_msg_id) 查原消息 → 命中即返回（Replayed，不写任何数据、不查 5 条限制）
+         1''. 带 client_msg_id（#248）：锁后按 (sender_id, client_msg_id) 查原消息 → 命中即回滚并返回（Replayed，不查 5 条限制）
          1'. limit > 0：锁后读 我的 sent_count、对方成员行 first_sent_time
              └─ 对方发过消息 → 不限制；sent_count ≥ limit → 403 dm limit reached（回滚）；否则剩余 = limit − sent_count − 1
          2. 在锁内生成消息 ID（NewID）→ INSERT message
-            └─ 带 client_msg_id 时 ON CONFLICT (sender_id, client_msg_id) DO NOTHING；冲突 → 查回原消息返回（Replayed，跳过 3、4）
-         3. 发送方成员行 upsert：last_message_id 前移、sent_count+1、first_sent_time 首次写入
+            └─ 带 client_msg_id 时 ON CONFLICT (sender_id, client_msg_id) DO NOTHING；冲突 → 查回原消息，回滚并返回（Replayed，跳过 3、4）
+         3. 发送方成员行 upsert：last_message_id 前移、sent_count+1、first_sent_time 首次写入，按旧 last_message_id 判断是否为首条消息
          4. 接收方成员行 upsert：last_message_id 前移、unread_count+1
          （删除过会话的成员：cleared_message_id 不动，新消息 ID 大于它 → 会话自然重现）
 
@@ -105,7 +107,7 @@ GET /message/conversations
 
 GET /message/conversations/with/:user_id（#246，只读）
   自己？→ 400
-  conversation c（uk_conversation_pair：OrderPair(我, 对方)）JOIN 我的成员行（uk_conversation_member）
+  conversation c（uk_conversation_pair：OrderPair(我, 对方)）JOIN 我的成员行（uk_conversation_member，m.last_message_id IS NOT NULL）
     LEFT JOIN message ON id = m.last_message_id AND m.last_message_id > COALESCE(m.cleared_message_id, -∞)
   ─ 没有行 → conversation: null
   → UserFacade.GetBriefs([对方 ID]) 回填 peer → toConversationItemVO（与会话列表同一个函数）
@@ -287,7 +289,7 @@ DELETE /message/conversations/:id        UPDATE 成员行 SET cleared = last_rea
 | 响应 | 200，**第一次创建的那条消息**，结构与正常发送相同（`id` / `conversation_id` / `content` / `create_time` 都是原值）；响应里不标记是否重放（前端不需要区分） |
 | 正文不同 | 仍返回原消息，**忽略新正文** |
 | 接收方不同（客户端误用同一个键） | 同样按「同一发送人同一键」返回原消息（`conversation_id` 是原会话），不在新会话里落消息。判断只看 `(sender_id, client_msg_id)`，与唯一索引一致 |
-| 写入 | 不新增消息；不累加对方 `unread_count`、我的 `sent_count`；不移动双方 `last_message_id`（会话最后消息） |
+| 写入 | 不插入会话、成员或消息，不改会话的 `update_time`，不累加对方 `unread_count`、我的 `sent_count`；不移动双方 `last_message_id`（会话最后消息） |
 | 推送（#241） | 不推送：`SendResult.Replayed=true` 时应用层不调用发送后的钩子（`afterSend`），对方不会再收到 `dm-message` / `dm-unread` |
 | #239 5 条限制 | **重放判断在限制之前**：已发满 5 条后用同一个键重试（例如第 5 条超时），返回原消息而不是 403；新键仍 403 |
 | `remaining_count` | 按会话**当前**状态重新计算：限制生效时 = `5 − sent_count`（重放的那条已计入 `sent_count`，不再减 1，最小 0）；不受限制（对方关注了我 / 对方回复过）时 `null` |
@@ -299,9 +301,9 @@ DELETE /message/conversations/:id        UPDATE 成员行 SET cleared = last_rea
 
 **判断位置与并发**（`infrastructure/message_repo_pg.go` 的 `SendDirect`）：
 
-1. 会话行 upsert 加锁之后、`checkSendLimit` 之前，`findByClientMsgID` 按 `(sender_id, client_msg_id)` 查（走唯一索引）；命中即返回，事务里除了会话行的 `update_time` 什么都不写（同键发往一个从没聊过的接收方时，会话 upsert 会留下一行没有成员、没有消息的会话行，不出现在任何列表里，之后两人正常发消息时复用它）。
+1. 会话行 upsert 加锁之后、`checkSendLimit` 之前，`findByClientMsgID` 按 `(sender_id, client_msg_id)` 查（走唯一索引）；命中则按请求双方的当前状态计算剩余条数，**回滚本次发送事务**，撤销会话插入或 `update_time` 更新，再返回原消息（#276）。
 2. 未命中：照常检查 5 条限制 → 生成消息 ID → `INSERT … ON CONFLICT (sender_id, client_msg_id) WHERE client_msg_id IS NOT NULL DO NOTHING RETURNING create_time`。
-   没有返回行（并发的同键请求先提交了）→ 再按键查回原消息返回，跳过成员行更新。
+   没有返回行（并发的同键请求先提交了）→ 再按键查回原消息，走同一个重放回滚流程，跳过成员行更新。
 3. 同一会话的同键请求被会话行锁串行：后到者拿到锁时前一个已提交，第 1 步（READ COMMITTED，每条语句新快照）就能查到。
    锁覆盖不到的情况只有「同键发往不同接收方」（锁的是不同会话行），由第 2 步唯一索引兜底：`DO NOTHING` 会等冲突事务提交，不报唯一冲突，不会 500。
 
@@ -310,8 +312,7 @@ DELETE /message/conversations/:id        UPDATE 成员行 SET cleared = last_rea
 原消息发出后对方被禁用 / 删除，重试得到的是 404，而不是原消息。**#240 私信权限设置的拒绝例外**：原消息发出后对方改了设置（关闭 / 取关），
 同一个 `client_msg_id` 重试仍返回原消息（维护者 2026-11-24 确认，**覆盖本节原写法**「关闭了私信后重试得到 403」，见第十四节 14.2）。即重放只绕过权限判定，不绕过接收方状态判定。
 
-**与 #242 频率限制的关系**：频率限制在应用层、`SendDirect` 之前，重放请求会先经过它（本 issue 不改频率口径，是否把重放计入频率由 #242 决定）。
-#242 的口径：重放不消耗频率配额、也不会被频率限制拒绝，见第十三节 13.4 / 13.5。
+**与 #242 频率限制的关系**：应用层在 `SendDirect` 前预占额度，重放退还全部预占。已达频率上限时允许已提交消息的重试，见第十三节 13.4 / 13.5。
 
 **迁移**：`ALTER TABLE domains.message ADD COLUMN client_msg_id varchar(64)`（可空，无默认值，不重写表）+ `CREATE UNIQUE INDEX uk_message_sender_client_msg`。
 旧版本应用插入消息时不写该列（NULL），不受索引约束，兼容先迁移后发版。索引**不用** `CONCURRENTLY`：`message` 表随 v0.9.0 首次上线，
@@ -329,7 +330,7 @@ DELETE /message/conversations/:id        UPDATE 成员行 SET cleared = last_rea
 | 项 | 规则 |
 |---|---|
 | 发送条数 | 每个发送者每分钟最多 `per_minute` 条、每天最多 `per_day` 条；只统计**发送成功**的消息 |
-| 新会话数 | 每个发送者每天最多**主动开启** `new_conversations_per_day` 个新会话：本次发送**新建了会话**才计数；会话已存在（包括对方先发起的、我删除过的）不计。额度用完后仍可在已有会话里发 |
+| 新会话数 | 每个发送者每天最多**主动开启** `new_conversations_per_day` 个新会话：只有**双方之间第一条消息成功写入**才计数。此前已有消息（包括对方先发起、双方已隐藏）不计。用完额度后仍可继续已有对话 |
 | 窗口 | 固定窗口，**从窗口内第一次计数起算** 1 分钟 / 24 小时，到期整体清零；不是自然日（不依赖时区） |
 | 被拒请求 | 不落库、不计入 #239 的 `sent_count`、不触发 #241 的推送、不占频率额度 |
 | 内容校验 | 不变（#238 `normalizeContent`）：`SanitizeForPg` 清洗 → 至少一个非空白字符 → 至多 2000 个字符；正文含外链**放行** |
@@ -375,22 +376,25 @@ Send
  ├─ acquireSendRate                                                                       ← #242
  │    ├─ limiter.Acquire：每分钟 / 每天超限 → 429 ErrSendRateLimited（不占额度）
  │    └─ 新会话名额已用完（未预占）→ repo.GetDirectConversation(sender, receiver)
- │         ├─ 会话不存在（本次会新建）→ 退还条数额度，429 ErrNewConversationLimited
- │         └─ 会话已存在 → 继续
+ │         ├─ 没有首条消息（含只有空会话行或空成员行）→ 退还条数额度，429 ErrNewConversationLimited
+ │         └─ 双方已有过消息 → 继续
  ├─ 被频率限制拒绝（上面两种 429）且带 client_msg_id → repo.HasClientMsgID(sender, key)       ← #242 × #248
  │    ├─ 已发过（幂等重放）→ 放行，不占额度，交给 SendDirect 返回原消息
  │    └─ 没发过 / 查询出错 → 429
  ├─ repo.SendDirect（事务：会话 upsert → #248 重放判断 → #239 检查 → 写消息 → 成员行）
  ├─ settleSendRate
  │    ├─ SendDirect 失败（含 #239 的 403）→ 退还条数额度与预占的新会话名额
- │    ├─ res.Replayed = true（#248 重放，没写任何数据）→ 同上，全部退还
+ │    ├─ res.Replayed = true（#248 重放，事务已回滚）→ 同上，全部退还
  │    └─ 成功但 res.Created = false → 退还预占的新会话名额
  └─ （#241 afterSend：未读缓存 / 推送；重放不触发）
 ```
 
-**「新建了会话」怎么判断（不多一次查询）**：`SendDirect` 的会话 upsert 冲突时 `RETURNING` 已有行的 ID，所以返回的 ID 等于本次生成的 ID 即为新建，
-结果追加到 `domain.SendResult.Created`（仓储签名不变）。新会话名额采用「先预占、没新建再退还」：正常路径不多查询；
-只有当天新会话额度已用完的发送者，每次发送多一次按 `uk_conversation_pair` 的会话查询（判断这次会不会新建会话），被拒时不建会话。
+**首条消息的判断（#276）**：发送方成员行 upsert 使用 PostgreSQL 18 的 `RETURNING OLD.last_message_id IS NULL`。
+第一次插入成员或原先没有消息时返回真，作为 `domain.SendResult.Created`。同一会话的发送由会话行锁串行化，首条消息和双方成员状态在同一个事务内提交。
+任一方成功发出首条消息后，双方的 `last_message_id` 就已有值，隐藏会话也保留该标记。旧版本留下的空行在首次实际发送时复用，无须清理或迁移。
+
+**额度结算**：名额尚有余量时先预占，只在成功发出首条消息时保留，不额外查库。名额用完时按 `uk_conversation_pair` 和当前用户的成员行查询，
+只有成员的 `last_message_id` 非空才视为已有对话。重放、并发和事务失败回归见 `infrastructure/replay_rate_integration_test.go`。
 
 ### 13.5 一致性 / 边界 / 风险
 
@@ -400,7 +404,7 @@ Send
 | **Redis 不可用** | **拒绝发送**（`Acquire` 出错 → 返回错误，handler 500 `Failed to process message request`），与 auth 验证码频控一致（`CheckSendRateLimit` 出错直接返回错误）。登录态本身也在 Redis，Redis 不可用时登录接口已不可用，拒绝不会额外降低可用性 |
 | 退还失败 | 尽力而为，只记 Warn 日志；代价是该发送者当前窗口少几条额度，窗口到期自愈 |
 | 新会话名额边界的并发 | 名额只剩 1 个时，发往已有会话的请求会短暂预占再退还，同时发起的新会话请求可能看到「已用完」而被拒（偏严，不会超发）。只在额度临界、同一发送者并发时出现 |
-| 额度用完后的会话查询与新建之间 | 查到会话存在才放行，会话不会被删除（删除只是成员行隐藏），所以放行后的 `SendDirect` 不会新建会话 |
+| 额度用完后的会话查询与新建之间 | 只有查到历史消息标记才放行。删除会话只隐藏历史，保留该标记 |
 | 固定窗口边界 | 窗口切换的瞬间最多可连发 2 倍每分钟上限（固定窗口的固有特性）；每天上限兜底 |
 | 发送方状态的实时性 | 收发双方共用 `UserService.GetByID`。[账号处置入口](ops/account-invalidation.md) 在提交前设置阻断标记并清除 `user:info`，阻止旧缓存回填，提交后清理所有终端。仅手工改库不能保证即时失效，历史处置需补执行 |
 | 幂等重放（#248 `client_msg_id`） | **不消耗频率配额，也不被频率限制拒绝**（编排会话 2026-11-11 确认口径）：占用配额后 `SendDirect` 返回 `Replayed=true` 时全部退还；已达上限时被拒的请求若带 `client_msg_id`，多一次按 `uk_message_sender_client_msg` 的查询，已发过即放行（不占额度）。只有被拒的请求才多这次查询，正常发送不额外查询。Redis 出错时不放行（仍 500）。边界：同键并发重复且恰好卡在上限时，先到的请求还没提交、后到的被拒请求查不到原消息 → 429（偏严，客户端稍后重试即返回原消息）。集成测试 `TestMessage_ReplayBypassesSendRate` 覆盖 |

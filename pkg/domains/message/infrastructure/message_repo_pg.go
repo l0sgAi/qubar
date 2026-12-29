@@ -41,6 +41,8 @@ INSERT INTO domains.message (id, conversation_id, sender_id, msg_type, content)
 VALUES (?, ?, ?, ?, ?)
 RETURNING create_time`
 
+	// PG 18 的 OLD 取冲突行更新前的值，首次插入时为空。首条消息与双方成员状态同事务写入；
+	// 隐藏会话只改 cleared_message_id，last_message_id 仍在，双方继续对话都不算新会话。
 	sqlUpsertSenderMember = `
 INSERT INTO domains.conversation_member AS m
   (id, conversation_id, user_id, peer_id, last_message_id, sent_count, first_sent_time)
@@ -49,7 +51,8 @@ ON CONFLICT (conversation_id, user_id) DO UPDATE
 SET last_message_id = GREATEST(m.last_message_id, EXCLUDED.last_message_id),
     sent_count = m.sent_count + 1,
     first_sent_time = COALESCE(m.first_sent_time, EXCLUDED.first_sent_time),
-    update_time = CURRENT_TIMESTAMP`
+    update_time = CURRENT_TIMESTAMP
+RETURNING OLD.last_message_id IS NULL`
 
 	sqlUpsertReceiverMember = `
 INSERT INTO domains.conversation_member AS m
@@ -102,6 +105,9 @@ func checkSendLimit(tx *gorm.DB, conversationID, senderID, receiverID uuid.UUID,
 	return &remaining, nil
 }
 
+// errReplay 仅用于通知 GORM 回滚整个发送事务，撤销会话插入或 update_time 更新（#276）。
+var errReplay = errors.New("message: roll back replay")
+
 // SendDirect 见 domain.Repository。
 func (r *messageRepoPG) SendDirect(
 	ctx context.Context, senderID, receiverID uuid.UUID, msgType int16, content string, limit int, clientMsgID *string,
@@ -109,19 +115,27 @@ func (r *messageRepoPG) SendDirect(
 	low, high := domain.OrderPair(senderID, receiverID)
 	msg := &domain.Message{SenderID: senderID, MsgType: msgType, Content: content, ClientMsgID: clientMsgID}
 	var remaining *int
-	// 会话行冲突时返回已有行的 ID：返回的 ID 等于本次生成的 ID 即为新建（#242 新会话频率，不多一次查询）。
-	newConvID := sharedomain.NewID()
+	var firstMessage bool
 	var replayed *domain.Message // 命中发送幂等时的原消息（#248）
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var conv struct{ ID uuid.UUID }
 		if err := tx.Raw(sqlUpsertDirectConversation,
-			newConvID, domain.ConversationTypeDirect, low, high).Scan(&conv).Error; err != nil {
+			sharedomain.NewID(), domain.ConversationTypeDirect, low, high).Scan(&conv).Error; err != nil {
 			return err
 		}
 		if conv.ID == uuid.Nil {
 			return errors.New("message: upsert conversation returned no id")
 		}
 		msg.ConversationID = conv.ID
+		// 锁后查重与跨会话唯一索引冲突共用回滚路径。按本次请求的会话重算剩余数，不扣本条。
+		replay := func(orig *domain.Message) error {
+			n, err := replayRemaining(tx, conv.ID, senderID, receiverID, limit)
+			if err != nil {
+				return err
+			}
+			replayed, remaining = orig, n
+			return errReplay
+		}
 		// 发送幂等（#248）：在会话行锁之后、发送限制之前查重放——已达上限时重试也返回原消息而不是 ErrSendLimitReached。
 		if clientMsgID != nil {
 			orig, err := findByClientMsgID(tx, senderID, *clientMsgID)
@@ -129,9 +143,7 @@ func (r *messageRepoPG) SendDirect(
 				return err
 			}
 			if orig != nil {
-				replayed = orig
-				remaining, err = replayRemaining(tx, conv.ID, senderID, receiverID, limit)
-				return err
+				return replay(orig)
 			}
 		}
 		if limit > 0 {
@@ -144,9 +156,11 @@ func (r *messageRepoPG) SendDirect(
 		msg.ID = sharedomain.NewID()
 		if clientMsgID != nil {
 			orig, err := insertMessageIdempotent(tx, msg, *clientMsgID)
-			if err != nil || orig != nil {
-				replayed = orig
+			if err != nil {
 				return err
+			}
+			if orig != nil {
+				return replay(orig)
 			}
 		} else {
 			var created struct{ CreateTime time.Time }
@@ -156,21 +170,21 @@ func (r *messageRepoPG) SendDirect(
 			}
 			msg.CreateTime = created.CreateTime
 		}
-		if err := tx.Exec(sqlUpsertSenderMember,
-			sharedomain.NewID(), msg.ConversationID, senderID, receiverID, msg.ID).Error; err != nil {
+		if err := tx.Raw(sqlUpsertSenderMember,
+			sharedomain.NewID(), msg.ConversationID, senderID, receiverID, msg.ID).Row().Scan(&firstMessage); err != nil {
 			return err
 		}
 		return tx.Exec(sqlUpsertReceiverMember,
 			sharedomain.NewID(), msg.ConversationID, receiverID, senderID, msg.ID).Error
 	})
+	if errors.Is(err, errReplay) {
+		return &domain.SendResult{Message: replayed, Remaining: remaining, Replayed: true}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	if replayed != nil {
-		return &domain.SendResult{Message: replayed, Remaining: remaining, Replayed: true}, nil
-	}
 	msg.UpdateTime = msg.CreateTime
-	return &domain.SendResult{Message: msg, Remaining: remaining, Created: msg.ConversationID == newConvID}, nil
+	return &domain.SendResult{Message: msg, Remaining: remaining, Created: firstMessage}, nil
 }
 
 // 发送幂等（#248）：唯一部分索引 uk_message_sender_client_msg (sender_id, client_msg_id) WHERE client_msg_id IS NOT NULL。
@@ -329,13 +343,15 @@ func (r *messageRepoPG) ListConversations(
 
 // 按对方查会话：按 (user_low, user_high) 命中 uk_conversation_pair，再按 uk_conversation_member 取我的成员行；
 // 最后一条消息用 LEFT JOIN，且只在它位于隐藏截止位置之后时才连上（与会话列表的可见条件一致），
-// 删除后没有新消息时 msg.* 为 NULL。只读。
+// 成员 last_message_id 为空表示还没有首条消息，不能在新会话额度已满时放行。
+// 隐藏后没有新消息时 m.last_message_id 仍有值，只有 msg.* 为 NULL。只读。
 const sqlGetDirectConversation = `
 SELECT m.conversation_id, c.type, m.peer_id, m.unread_count,
        msg.id AS last_message_id, msg.sender_id AS last_sender_id, msg.msg_type AS last_msg_type,
        left(msg.content, @preview) AS last_content, msg.create_time AS last_message_time
 FROM domains.conversation c
 JOIN domains.conversation_member m ON m.conversation_id = c.id AND m.user_id = @user AND m.deleted = 0
+  AND m.last_message_id IS NOT NULL
 LEFT JOIN domains.message msg ON msg.id = m.last_message_id
   AND (m.cleared_message_id IS NULL OR m.last_message_id > m.cleared_message_id)
 WHERE c.user_low = @low AND c.user_high = @high`

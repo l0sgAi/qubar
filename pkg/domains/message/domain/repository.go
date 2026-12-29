@@ -53,7 +53,7 @@ type SendResult struct {
 	// Remaining 发送限制生效时，本条发出后发送方在该会话还能再发的条数（0 = 已到上限，下一条会被拒绝）；
 	// 不受限制（limit ≤ 0，或对方在会话里发过消息）时为 nil。
 	Remaining *int
-	// Created 本次发送是否新建了会话（#242 新会话频率按它计数；会话已存在为 false）。
+	// Created 本次是否写入了双方之间的首条消息（#242 新会话频率按它计数，旧空会话也计入）。
 	Created bool
 	// Replayed 为 true 表示命中发送幂等（#248）：发送方此前已用同一 client_msg_id 发过，Message 是第一次写入的那条消息，
 	// 本次没有写任何数据（不新增消息、不改计数 / 未读 / 最新消息）；调用方不应再触发发送后的副作用（推送等）。
@@ -95,8 +95,8 @@ type Repository interface {
 	// 判断与 sent_count+1 都在会话行锁内，同一会话的并发发送不会突破上限。limit ≤ 0 表示不限制（调用方已确认对方关注了发送方）。
 	//
 	// clientMsgID 非 nil 时启用发送幂等（#248）：锁住会话行之后、未关注发送限制检查之前，按 (senderID, *clientMsgID)
-	// 查已有消息，命中即返回它（Replayed=true），不写任何数据、不检查发送限制；未命中再走正常发送，
-	// 插入消息时以唯一索引 uk_message_sender_client_msg 兜底（并发重复时 DO NOTHING 并查回原消息，同样返回 Replayed=true）。
+	// 查已有消息，命中即回滚会话写入并返回它（Replayed=true），不检查发送限制；未命中再走正常发送，
+	// 插入消息时以唯一索引 uk_message_sender_client_msg 兜底（并发重复时 DO NOTHING 并查回原消息，同样回滚并返回 Replayed=true）。
 	// 命中按发送人 + client_msg_id 判断，不比较接收方与正文。nil 表示不启用，行为与 #238 / #239 一致。
 	SendDirect(ctx context.Context, senderID, receiverID uuid.UUID, msgType int16, content string, limit int, clientMsgID *string) (*SendResult, error)
 	// HasClientMsgID 发送方是否已用 clientMsgID 发过消息（#248 幂等键，走 uk_message_sender_client_msg）。
@@ -110,7 +110,7 @@ type Repository interface {
 	ListConversations(ctx context.Context, userID uuid.UUID, afterMessageID *uuid.UUID, limit, previewChars int) ([]ConversationEntry, error)
 	// GetDirectConversation 按对方用户 ID 取 userID 与 peerID 的单聊会话（按 OrderPair 命中 uk_conversation_pair），
 	// 返回 userID 视角的会话行：字段同 ListConversations；最后一条消息不在隐藏截止位置之后时 LastMessageID 为 uuid.Nil。
-	// 两人之间没有会话（或 userID 不是成员）返回 ErrConversationNotFound。只读，不改未读数与隐藏状态。
+	// 两人之间还没有消息（或 userID 不是成员）返回 ErrConversationNotFound。只读，不改未读数与隐藏状态。
 	GetDirectConversation(ctx context.Context, userID, peerID uuid.UUID, previewChars int) (*ConversationEntry, error)
 	// ListMessages 按 ID 倒序（新 → 旧）返回会话里的消息，最多 limit 条。
 	// clearedMessageID 非 nil 时只返回 ID 大于它的消息（隐藏截止位置之后）；
