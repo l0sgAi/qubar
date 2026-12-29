@@ -204,7 +204,7 @@ hot:
 | P1 | `post_hot` topic producer + `PostHotAggregator`（13min 或 500 条双触发）；批量 UPDATE `post.hot` + fan-out `circle:hot`；like/collect publisher 发加权 Δ |
 | P2 | 评论创建 +5（`CommentEventPublisher`，clamp cap.comment=5000）；评论点赞 ±1（like publisher，clamp cap.comment_like=25000） |
 | P3 | `CircleHotSyncer` 34min SCAN `circle:hot:*` + GETDEL 读后清零 → 批量 UPDATE `circle.hot` + 条件刷 stats 缓存 |
-| P4 分享（#232） | `POST /post/share`（share 域）：可分享校验（已发布 + `CanViewPost`）→ `post_share` 去重插入 → 首次分享同步发布分享事件（topic `post_share_events`，失败回滚记录、返回 503）→ best-effort 发 `post_share_count` 标记到 `post_statistics` + 热度 `+hot.weight.post_share`（无上限，`HotDimPostShare`）→ Redis `post:sharecnt:{post_id}` +1（冷 key 按 `post_share` 行数 SET NX 回种）。`post.share_count` 由帖子统计消费者按 `post_share` 行数批量重算（#130 批量窗口，值不变不写行），落库后 Redis 只升不降校准。接口见 [post-share-api.md](../api/post-share-api.md) |
+| P4 分享（#232） | `POST /post/share`（share 域）：可分享校验（已发布 + `CanViewPost`）→ `post_share` 去重插入 → 首次分享同步发布分享事件（topic `post_share_events`，失败回滚记录、返回 503）→ best-effort 发 `post_share_count` 标记到 `post_statistics` + 热度 `+hot.weight.post_share`（无上限，`HotDimPostShare`）→ 按 `post_share` 当前行数刷新 Redis `post:sharecnt:{post_id}`（#284，校验回源标记，防止旧查询覆盖新值）。`post.share_count` 由帖子统计消费者按 `post_share` 行数批量重算（#130 批量窗口，值不变不写行），落库后 Redis 只升不降校准。接口见 [post-share-api.md](../api/post-share-api.md) |
 | P5 衰减 | **未实现**（TODO） |
 
 **未做**：评论删除反向 -5（无删评论接口，TODO）；MQ event-id 幂等（at-least-once，容忍小幅多算）。

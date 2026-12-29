@@ -104,11 +104,11 @@ type PostStatsCache interface {
 }
 
 // PostShareCountCache 帖子分享数缓存（Redis String post:sharecnt:{post_id}，#233）。
-// post 领域只读取并在 miss 时回种；分享自增由 share 领域负责，落库后校准由帖子统计消费者负责。
+// post 领域只读取并在 miss 时回种；分享人数由 share 领域按明细刷新，落库后校准由帖子统计消费者负责。
 type PostShareCountCache interface {
 	// BatchGet 批量读分享数（1 RTT）。只返回缓存命中的 postID，未命中的不在结果里。
 	BatchGet(ctx context.Context, postIDs []uuid.UUID) (map[uuid.UUID]int64, error)
-	// SeedIfAbsent 批量回种（仅 key 不存在时写入，不覆盖并发自增 / 校准过的新值）。
+	// SeedIfAbsent 批量回种（仅 key 不存在时写入，不覆盖并发刷新 / 校准过的新值）。
 	SeedIfAbsent(ctx context.Context, counts map[uuid.UUID]int64) error
 }
 

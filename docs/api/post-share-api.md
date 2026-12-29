@@ -63,9 +63,9 @@ POST /post/share
 POST /post/share
   → 可分享校验（post 桥接：GetPostBrief 已发布 + CanViewPost）            不可分享 → 404
   → INSERT domains.post_share ON CONFLICT (user_id, post_id) DO NOTHING   0 行 → 重复分享，返回当前分享数
-  → 同步发布分享事件（topic post_share_events）                          失败 → 删除刚插入的行，返回 503
+  → 同步发布分享事件（topic post_share_events）                          失败 → 删除刚插入的行，刷新分享数，返回 503
   → best-effort：post_statistics 发 post_share_count 标记；热度 ApplyHotDelta(post_share, +1) + post_hot
-  → Redis post:sharecnt:{post_id} +1（冷 key 按 post_share 行数 SET NX 回种）
+  → 按 post_share 当前行数刷新 Redis post:sharecnt:{post_id}
 帖子统计消费者（post_flush_interval 批量窗口）
   → share_count = count(post_share WHERE post_id)（幂等重算，值不变不写行）→ Redis 只升不降校准
 ```
@@ -75,6 +75,20 @@ POST /post/share
 | `domains.post_share` | 去重真值，`(user_id, post_id)` 唯一，只插入不更新；`-- cdc: none` |
 | `domains.post.share_count` | 批量重算落库；在 CDC 链路里但 `es_sinks` 白名单不含它，**不进 ES** |
 | Redis `post:sharecnt:{post_id}` | 读路径真值（String，TTL 与 `post:stats` 相同 43min） |
+
+### 2.1 并发回填和回滚（#284）
+
+首次请求已插入明细、尚未完成事件投递时，重复请求可能先从明细读到 1 并回填缓存。
+旧逻辑在投递成功后对这个值再次加一，导致只有一行明细和一条分享事件，展示人数却变成 2。
+
+首次投递成功、重复请求未命中有效计数或失败删除明细后，服务按帖子索引查询当前分享人数。
+查询前在 `post:sharecnt:refresh:{post_id}` 登记本次请求的唯一 ID，回填时用 Lua 核对。
+只有最新一轮查询可以写入人数并清除标记，人数归零时清除计数。标记超时 10 秒后自动清除。
+若标记已被替换或清除，迟到的请求重新查询人数用于响应，保留较新请求的回填结果。Redis 故障时直接返回明细人数。
+
+事件发布与明细写入分开完成。投递结果未定期间，其他请求可能暂时看到这行明细。
+发布失败后，补偿刷新会纠正已经包含该行的缓存。统计消费者仍按批次更新冗余列并只向上校准缓存。
+若该批次读到了随后回滚的明细，且在补偿完成后才校准，展示值可能短期偏高。下次成功分享会按明细刷新缓存，下一次重算该帖时更新冗余列。
 
 ## 3. 分享事件（供声望 #234 / #235 消费）
 
@@ -143,8 +157,8 @@ POST /post/share
 
 ### 4.4 计数来源（后端）
 
-- 读路径真值是 Redis `post:sharecnt:{post_id}`（分享时自增）。详情和所有列表都读同一个 key，**不走 ES**（ES 文档没有 `share_count`）。
-- 缓存不存在（冷启动 / 过期）时，详情与列表都从 PG `post.share_count` 取值，并用 `SET NX` 回种（不会覆盖分享自增后的新值）。
+- 读路径真值是 Redis `post:sharecnt:{post_id}`（分享服务按明细人数刷新）。详情和所有列表都读同一个 key，**不走 ES**（ES 文档没有 `share_count`）。
+- 缓存不存在（冷启动 / 过期）时，详情与列表都从 PG `post.share_count` 取值，并用 `SET NX` 回种（不会覆盖分享服务刷新后的新值）。
   列表一页只做一次 Redis `MGET` + 最多一次 PG 主键查询。
 - `post.share_count` 由帖子统计消费者批量落库（`post_flush_interval` 窗口），落库后会把 Redis 里偏低的值抬到 PG 值（只升不降）。
   因此在缓存刚丢失、落库还没赶上的极少数情况下，分享数可能短暂偏低，下一次落库后自动恢复。

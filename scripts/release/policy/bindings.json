@@ -104,6 +104,31 @@
       ]
     }
   },
+  "284": {
+    "ddd6d9eacbc8508b2f02dd7511cac04d25fe347a84f4797dcbfb45a27c7f80d0": {
+      "expected": "复现先回种后发布的顺序，计数、去重和事件一致，覆盖失败补偿和并发回种。",
+      "cases": [
+        "share_race",
+        "share_late",
+        "share_distinct",
+        "share_parallel_users",
+        "share_canceled",
+        "share_cache",
+        "share_parallel",
+        "share",
+        "rollback"
+      ]
+    },
+    "83b183e232775b302e78cacb1e0b8a892b8f12e7b5e4b44313aa5f66cea28fe0": {
+      "expected": "本地并发分享重复千次及全仓验证通过，发布时复核对应回归和真实栈。",
+      "cases": [
+        "share_parallel",
+        "share_race",
+        "verify",
+        "integration"
+      ]
+    }
+  },
   "331": {
     "e8c46cb0d5e42a5a8120313a8e4a99a746228ea94f4d46a494807452ddffade1": {
       "expected": "记录部署硬件和同机组件、压测入口、场景配比、时窗及数据规模。",
@@ -1250,6 +1275,29 @@
         "web_check",
         "verify",
         "integration"
+      ]
+    }
+  },
+  "345": {
+    "3594ab3466ebd32c9e8c74ad115f0317bf6b45c1e54bc59636b8b502f7eb9228": {
+      "expected": "Markdown 依赖升级到首个修复版本或更新版本，模块和元数据均有校验和。",
+      "cases": [
+        "markdown_module"
+      ]
+    },
+    "24d83fe9b3f74d7dd4939becd867012a93f2371ce4fd81c419308b65577b3daf": {
+      "expected": "专项扫描不再报告 GO-2026-6803。扫描结果见本次 PR，候选离线复核模块修复版本。",
+      "cases": [
+        "markdown_module",
+        "markdown_article"
+      ]
+    },
+    "b5e83add0868c6c55b3e08b7296139d6440b808ff5e0728cf7e153d9d8372f69": {
+      "expected": "摘要与正文渲染、中文截断保持兼容，全仓验证通过。",
+      "cases": [
+        "markdown_article",
+        "markdown_summary",
+        "verify"
       ]
     }
   }

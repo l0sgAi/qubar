@@ -17,14 +17,14 @@ func NewShareCountCache() domain.ShareCountCache {
 	return &shareCountCacheRedis{}
 }
 
-func (c *shareCountCacheRedis) IncrIfCached(ctx context.Context, postID uuid.UUID) (int64, bool, error) {
-	return redispkg.IncrPostShareCountIfCached(ctx, postID)
-}
-
 func (c *shareCountCacheRedis) Get(ctx context.Context, postID uuid.UUID) (int64, bool, error) {
 	return redispkg.GetPostShareCount(ctx, postID)
 }
 
-func (c *shareCountCacheRedis) Seed(ctx context.Context, postID uuid.UUID, count int64) (int64, error) {
-	return redispkg.SeedPostShareCount(ctx, postID, count)
+func (c *shareCountCacheRedis) BeginRefresh(ctx context.Context, postID, token uuid.UUID) error {
+	return redispkg.BeginPostShareCountRefresh(ctx, postID, token)
+}
+
+func (c *shareCountCacheRedis) FinishRefresh(ctx context.Context, postID, token uuid.UUID, count int64) (bool, error) {
+	return redispkg.FinishPostShareCountRefresh(ctx, postID, token, count)
 }
