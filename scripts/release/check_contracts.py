@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
 import tarfile
 import unittest
 
@@ -172,6 +173,27 @@ class Agent(unittest.TestCase):
         self.assertEqual(after[0] - 180, 34)
         self.assertIn("人工等待及独立审查", guide)
         self.assertIn("各 job 执行秒数之和除以 60", guide)
+
+
+class MarkdownModule(unittest.TestCase):
+    def test_fixed_dependency(self):
+        # 只读候选清单，不访问外部漏洞库。完整 govulncheck 在依赖升级时单独核对。
+        module = "github.com/gomarkdown/markdown"
+        manifest = json.loads(subprocess.check_output(["go", "mod", "edit", "-json"]))
+        versions = [r["Version"] for r in manifest["Require"] if r["Path"] == module]
+        self.assertEqual(len(versions), 1)
+        self.assertFalse(any(r["Old"]["Path"] == module for r in manifest.get("Replace") or []))
+        version = versions[0]
+        self.assertRegex(version, r"^v\d+\.\d+\.\d+")
+        if version.startswith("v0.0.0"):
+            self.assertRegex(version, r"^v0\.0\.0-\d{14}-[a-f0-9]{12}$")
+            _, stamp, revision = version.split("-")
+            self.assertGreaterEqual(stamp, "20260724235538")
+            if stamp == "20260724235538":
+                self.assertEqual(revision, "61af6e1e6971")
+        entries = {line.split()[1] for line in read("go.sum").splitlines()
+                   if line.startswith(module + " ") and " h1:" in line}
+        self.assertTrue({version, version + "/go.mod"} <= entries)
 
 
 class ReplyDocs(unittest.TestCase):

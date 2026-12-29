@@ -1229,5 +1229,28 @@
         "integration"
       ]
     }
+  },
+  "345": {
+    "3594ab3466ebd32c9e8c74ad115f0317bf6b45c1e54bc59636b8b502f7eb9228": {
+      "expected": "Markdown 依赖升级到首个修复版本或更新版本，模块和元数据均有校验和。",
+      "cases": [
+        "markdown_module"
+      ]
+    },
+    "24d83fe9b3f74d7dd4939becd867012a93f2371ce4fd81c419308b65577b3daf": {
+      "expected": "专项扫描不再报告 GO-2026-6803。扫描结果见本次 PR，候选离线复核模块修复版本。",
+      "cases": [
+        "markdown_module",
+        "markdown_article"
+      ]
+    },
+    "b5e83add0868c6c55b3e08b7296139d6440b808ff5e0728cf7e153d9d8372f69": {
+      "expected": "摘要与正文渲染、中文截断保持兼容，全仓验证通过。",
+      "cases": [
+        "markdown_article",
+        "markdown_summary",
+        "verify"
+      ]
+    }
   }
 }
