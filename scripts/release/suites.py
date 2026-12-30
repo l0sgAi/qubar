@@ -18,7 +18,8 @@ SUITES = {
     "reply_docs": [[*PY, "scripts/release/check_contracts.py", "ReplyDocs"]],
     "iac": [[*PY, "deploy/iac/test_toolchain.py"], [*PY, "scripts/release/check_contracts.py", "IaC"]],
     "agent": [[*PY, "scripts/test-agent-workflow.py"], [*PY, "scripts/test-ci-scope.py"],
-              ["node", "--test", "scripts/test-agent-gate.cjs"], [*PY, "scripts/release/check_contracts.py", "Agent"]],
+              ["node", "--test", "--test-reporter=tap", "scripts/test-agent-gate.cjs", "scripts/test-claude-review.cjs"],
+              [*PY, "scripts/release/check_contracts.py", "Agent"]],
 }
 
 
