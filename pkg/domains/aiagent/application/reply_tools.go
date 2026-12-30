@@ -48,8 +48,9 @@ type ToolCall struct {
 }
 
 type ToolInput struct {
-	Query  string
-	PostID uuid.UUID
+	CurrentCircle bool // 只允许站内检索主动收窄到触发圈。
+	Query         string
+	PostID        uuid.UUID
 }
 
 type ToolStatus string
@@ -90,9 +91,10 @@ type Material struct {
 }
 
 type ToolResult struct {
-	CallID    string     `json:"call_id"`
-	Status    ToolStatus `json:"status"`
-	Materials []Material `json:"materials,omitempty"`
+	WebLimitReached bool       `json:"-"` // 本地会话状态，不发送给模型。
+	CallID          string     `json:"call_id"`
+	Status          ToolStatus `json:"status"`
+	Materials       []Material `json:"materials,omitempty"`
 }
 
 // Tool 只返回候选。仅成功时由会话统一裁剪、登记和授权，错误详情不得发给模型。
@@ -111,7 +113,7 @@ type ReplyModel interface {
 
 type ReplyDraft struct {
 	Content     string `json:"content"`
-	UsedSources []int  `json:"used_sources"`
+	UsedSources []int  `json:"used_sources"` // 空数组为明确未引用，nil 为未声明。
 }
 
 type ToolUsage struct {

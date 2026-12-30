@@ -14,18 +14,17 @@ import (
 )
 
 type webSearchTool struct {
-	source   domain.ReplyWebSearch
-	apiKey   string
-	question string
-	consume  func(context.Context, uuid.UUID, int, int) error
+	source  domain.ReplyWebSearch
+	apiKey  string
+	consume func(context.Context, uuid.UUID, int, int) error
 }
 
-// NewWebSearchTool 按回复构造，publicQuestion 仅取已确认公开的当前问题。
+// NewWebSearchTool 按回复构造，不接收帖子或评论原文。
 // 返回的可用性用于 ResolveReplyPolicy，不替代平台授权、机器人开关和会话校验。
-func NewWebSearchTool(search agentapp.ReplySearchConfig, publicQuestion string) (agentapp.Tool, bool) {
+func NewWebSearchTool(search agentapp.ReplySearchConfig) (agentapp.Tool, bool) {
 	q := replyWebQuota{now: time.Now, key: redispkg.GetAiAgentReplyWebQuotaKey}
-	t := &webSearchTool{apiKey: search.APIKey, question: strings.TrimSpace(publicQuestion), consume: q.consume}
-	if t.question == "" || t.apiKey == "" {
+	t := &webSearchTool{apiKey: search.APIKey, consume: q.consume}
+	if t.apiKey == "" {
 		return nil, false
 	}
 	t.source = newReplyWebSource(search)
@@ -42,10 +41,10 @@ func (t *webSearchTool) Execute(ctx context.Context, s *agentapp.ReplySession, i
 		return nil, agentapp.ToolDenied, nil
 	}
 	scope, p := s.Scope(), s.Policy()
-	// 会话已校验触发方式、圈子归属和单次联网次数。只允许在收到任何材料之前外发。
+	// 会话已校验触发方式、圈子归属和本轮剩余次数。
 	if !scope.Public || (scope.Scope != domain.ScopeCurrentCircle && scope.Scope != domain.ScopeAllPublic) ||
-		!p.WebSearch || p.MaxWebCalls != 1 || p.MaxResults <= 0 || p.MaxResults > 5 ||
-		p.PlatformWebDailyQuota <= 0 || p.PlatformWebDailyQuota > 10000 || p.WebDailyQuota <= 0 || len(s.Sources()) != 0 {
+		!p.WebSearch || p.MaxWebCalls <= 0 || p.MaxWebCalls > 3 || p.MaxResults <= 0 || p.MaxResults > 5 ||
+		p.PlatformWebDailyQuota <= 0 || p.PlatformWebDailyQuota > 10000 || p.WebDailyQuota <= 0 || p.WebDailyQuota > 1000 {
 		return nil, agentapp.ToolDenied, nil
 	}
 	switch p.WebFreshnessHours {
@@ -53,9 +52,9 @@ func (t *webSearchTool) Execute(ctx context.Context, s *agentapp.ReplySession, i
 	default:
 		return nil, agentapp.ToolDenied, nil
 	}
-	query, safe := publicWebQuery(in.Query, t.question, p.MaxQueryChars)
+	query, safe := publicWebQuery(in.Query, p.MaxQueryChars)
 	if !safe || strings.Contains(query, t.apiKey) {
-		return nil, agentapp.ToolDenied, nil
+		return nil, agentapp.ToolInvalid, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, webFailure(err), err

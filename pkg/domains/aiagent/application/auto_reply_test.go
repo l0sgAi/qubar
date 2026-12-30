@@ -365,6 +365,7 @@ func TestRunAutoReplyScan_ClassifierRejectConsumesTarget(t *testing.T) {
 	bot.FilterPrompt = "只回复骑行相关"
 	llm := &judgeLLM{reply: false}
 	f.svc = NewReplyService(f.repo, f.logRepo, llm)
+	f.svc.SetReplyTools(publicReplyDeps())
 	f.svc.SetPostReader(&fakePostReader{post: &PostBrief{ID: postInCircleA, Title: "热帖", Status: 1, CircleID: circleAID}})
 	f.svc.SetCommentCreator(f.comments)
 	f.svc.SetCandidateReader(cands)

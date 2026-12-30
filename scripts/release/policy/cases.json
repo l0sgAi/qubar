@@ -510,7 +510,7 @@
     "TestReplySessionBudgetAndURL"
   ],
   "ai_register": [
-    "拒绝未知和重复注册，非法调用计次，联网仅一次",
+    "拒绝未知和重复注册，非法调用计次，默认联网上限一次",
     "unit",
     "domains/aiagent/application",
     "TestReplySessionRegistrationAndLimits"
@@ -660,7 +660,7 @@
     "TestReplyToolsRevocation"
   ],
   "ai_plain": [
-    "私密或未知、关闭、跨圈、定时、关键词、限频时不走工具模型",
+    "私密或未知目标不进入任何模型，公开目标未开工具可普通回复",
     "unit",
     "domains/aiagent/application",
     "TestReplyToolsOriginalPath"
@@ -720,7 +720,7 @@
     "TestAgentRepo_ConcurrentReplyTools"
   ],
   "reply_intent_limits": [
-    "提问的范围、禁令与澄清策略优先于模型建议",
+    "以真实点名、技术符号和追问保留当前问题与上文，不传账号标识",
     "unit",
     "domains/aiagent/application",
     "TestReplyIntentPolicy"
@@ -750,7 +750,7 @@
     "TestReplyIntentEndToEnd"
   ],
   "reply_public_query": [
-    "只允许当前公开问题中的最小检索词，拒绝私密字段与内部指令",
+    "常见隐私主题和技术术语的公开材料可回填，不受普通词语影响",
     "unit",
     "domains/aiagent/infrastructure",
     "TestPublicQuestionBoundary"
@@ -792,7 +792,7 @@
     "TestWebSearchFailedRequestUsesQuota"
   ],
   "ai_once": [
-    "双模型协议遇到重复联网和后续错误时 Redis 仅计一次",
+    "默认一次联网时，双模型协议遇到重复联网和后续错误仍仅扣一次",
     "pg",
     "domains/aiagent/infrastructure",
     "TestReplyModelPaidToolOnce"
@@ -804,7 +804,7 @@
     "TestFastSearchBudgetAndAutoPost"
   ],
   "ai_web_query": [
-    "仅接受标题内公开短词，拒绝凭据、身份信息、指令和超长查询",
+    "允许同义改写及技术符号，拒绝明确凭据、联系方式、非法参数和超长查询",
     "unit",
     "domains/aiagent/infrastructure",
     "TestPublicWebQuery"
@@ -816,7 +816,7 @@
     "TestWebSearchSession"
   ],
   "ai_web_deny": [
-    "私密或标题不明、已有材料或非法参数时不出站、不扣次",
+    "私密或未授权、非法参数、明确隐私格式不出站、不扣次",
     "unit",
     "domains/aiagent/infrastructure",
     "TestWebSearchDeniedBeforeQuota"
@@ -1112,5 +1112,23 @@
     "unit",
     "domains/circle/application",
     "TestCircleVisibility_ReadFailure"
+  ],
+  "reply_rewrite_budget": [
+    "两种本地模型协议在无效查询后可纠正，有效配置一或两次时外发和 Redis 双账本一致",
+    "pg",
+    "domains/aiagent/infrastructure",
+    "TestReplyWebRewriteBudget"
+  ],
+  "reply_flexible_output": [
+    "围栏与前后文字中的 JSON 可恢复，未用资料可空引用，损坏协议或伪造编号不得发布",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyFlexibleOutput"
+  ],
+  "reply_public_topics": [
+    "站内材料后允许模型选定的合法公开查询，真实 HTTP 替身核对技术符号、日常主题和扣次",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestWebSearchPublicTopics"
   ]
 }

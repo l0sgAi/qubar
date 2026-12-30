@@ -918,7 +918,7 @@ export default {
       get_post: '获取帖子详情',
       get_postHint: '可读取当前帖和本次站内搜索返回的帖子正文。',
       web_search: '联网搜索',
-      web_searchHint: '会向第三方发送搜索词并消耗配额，每条回复最多联网一次。',
+      web_searchHint: '会向第三方发送必要查询并消耗配额，次数受平台限制。',
       scope: '站内搜索范围',
       current_circle: '当前公开圈',
       all_public: '全部公开圈',

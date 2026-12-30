@@ -39,14 +39,10 @@ func (f *replyFinalizer) Finalize(ctx context.Context, session *ReplySession, dr
 		return "", err
 	}
 	sources := session.Sources()
-	if len(sources) == 0 && session.calls > 0 && len(draft.UsedSources) == 0 {
+	if len(sources) == 0 && session.calls > 0 && draft.UsedSources == nil {
 		// 不尝试从自然语言判断模型有没有声称查证成功。
 		return "未找到可用资料，暂时无法核实。", nil
 	}
-	if len(sources) > 0 && len(draft.UsedSources) == 0 {
-		return "", errInvalidReplySource
-	}
-
 	// 即使没有列入 used_sources，已读的帖子也可能影响正文，必须一并复核。
 	byNumber := make(map[int]ToolSource, len(sources))
 	var postIDs []uuid.UUID

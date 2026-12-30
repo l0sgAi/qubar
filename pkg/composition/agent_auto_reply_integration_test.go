@@ -17,6 +17,8 @@ import (
 	agentapp "interestBar/pkg/domains/aiagent/application"
 	agentdomain "interestBar/pkg/domains/aiagent/domain"
 	agentinfra "interestBar/pkg/domains/aiagent/infrastructure"
+	circledomain "interestBar/pkg/domains/circle/domain"
+	circleinfra "interestBar/pkg/domains/circle/infrastructure"
 	commentdomain "interestBar/pkg/domains/comment/domain"
 	commentinfra "interestBar/pkg/domains/comment/infrastructure"
 	postdomain "interestBar/pkg/domains/post/domain"
@@ -68,7 +70,7 @@ func insertTestUser(t *testing.T, db *gorm.DB, role int) uuid.UUID {
 
 func insertHotPost(t *testing.T, db *gorm.DB, circle, author uuid.UUID, hot int) uuid.UUID {
 	t.Helper()
-	p := &postdomain.Post{CircleID: circle, UserID: author, Title: "自动回复集成测试", Status: postdomain.PostStatusPublished, Hot: hot}
+	p := &postdomain.Post{ID: sharedomain.NewID(), CircleID: circle, UserID: author, Title: "自动回复集成测试", Status: postdomain.PostStatusPublished, Hot: hot}
 	if err := postinfra.NewPostRepository(db).Create(t.Context(), p); err != nil {
 		t.Fatalf("create post: %v", err)
 	}
@@ -91,6 +93,10 @@ func TestAgentAutoReply_EndToEnd(t *testing.T) {
 	circle, otherCircle := sharedomain.NewID(), sharedomain.NewID()
 	human := insertTestUser(t, db, 0)
 	botUser := insertTestUser(t, db, 2)
+	if err := db.Create(&circledomain.Circle{ID: circle, Name: uniqueName("auto-reply"), Slug: circle.String(), CreatorID: human, Status: circledomain.CircleStatusNormal}).Error; err != nil {
+		t.Fatal(err)
+	}
+	testkit.CleanupRows(t, "domains.circle", "id", circle)
 
 	// 本圈机器人：帖子 hot>=100、评论点赞>=10，取消限频便于一轮内回复多个目标。
 	agentRepo := agentinfra.NewAgentRepository(db)
@@ -120,7 +126,7 @@ func TestAgentAutoReply_EndToEnd(t *testing.T) {
 	_ = insertHotPost(t, db, otherCircle, human, 900) // 他圈：不选
 
 	commentRepo := commentinfra.NewCommentRepository(db)
-	hotComment := &commentdomain.Comment{PostID: coldPost, UserID: human, Content: "这条评论很热", ExtraData: []byte("{}"), LikeCount: 20, Status: commentdomain.CommentStatusNormal}
+	hotComment := &commentdomain.Comment{ID: sharedomain.NewID(), PostID: coldPost, UserID: human, Content: "这条评论很热", ExtraData: []byte("{}"), LikeCount: 20, Status: commentdomain.CommentStatusNormal}
 	if err := commentRepo.Create(ctx, hotComment); err != nil {
 		t.Fatal(err)
 	}
@@ -134,6 +140,7 @@ func TestAgentAutoReply_EndToEnd(t *testing.T) {
 	llm := &stubLLM{}
 	replySvc := agentapp.NewReplyService(onlyAgentRepo{AgentRepository: agentRepo, id: agent.ID},
 		agentinfra.NewReplyLogRepository(db), llm)
+	replySvc.SetReplyTools(newReplyToolDeps(deps, circleinfra.NewCircleRepository(db), nil))
 	replySvc.SetPostReader(&agentPostReader{delegate: postSvc})
 	replySvc.SetCommentCreator(&agentCommentCreator{delegate: commentSvc})
 	replySvc.SetCandidateReader(&agentCandidateReader{post: postSvc, comment: commentSvc})

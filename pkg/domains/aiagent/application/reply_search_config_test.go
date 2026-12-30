@@ -99,8 +99,8 @@ func TestReplySearchRecheckBeforeOutbound(t *testing.T) {
 			f.cfg.ReplySearch = conf.AiAgentReplySearch{Provider: "perplexity", PerplexityAPIKey: "pplx-local-fixture", Languages: []string{"en"}}
 			f.cfg.Search = conf.AiAgentSearch{Provider: "bocha", APIKey: "old"}
 			f.bot.AutoConfig = domain.AutoConfigJSON{domain.AutoConfigKeyReplyTools: json.RawMessage(`{"web_search":true,"web_daily_quota":1}`)}
-			f.svc.(*replyServiceImpl).tools.Web = func(c ReplySearchConfig, title string) (Tool, bool) {
-				return web, c.Provider == "perplexity" && title == f.post.Title
+			f.svc.(*replyServiceImpl).tools.Web = func(c ReplySearchConfig) (Tool, bool) {
+				return web, c.Provider == "perplexity"
 			}
 			_, err := f.manual(t.Context())
 			if !called || !IsLLMCallErr(err) || web.calls != 0 || f.comments.callCount() != 0 {

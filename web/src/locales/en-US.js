@@ -916,7 +916,7 @@ export default {
       get_post: 'Get post details',
       get_postHint: 'Read the current post and posts returned by site search in this reply.',
       web_search: 'Web search',
-      web_searchHint: 'Sends search terms to a third party and uses quota. Limited to one web search per reply.',
+      web_searchHint: 'Sends search terms to a third party and uses quota. Platform limits apply.',
       scope: 'Site search scope',
       current_circle: 'Current public circle',
       all_public: 'All public circles',

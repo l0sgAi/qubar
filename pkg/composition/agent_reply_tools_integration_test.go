@@ -103,6 +103,7 @@ func newReplyToolEnv(t *testing.T, local bool, config string) *replyToolEnv {
 	comments.SetPostLookup(&commentPostLookup{delegate: posts})
 	e.svc = agentapp.NewReplyService(repo, agentinfra.NewReplyLogRepository(db), e.plain)
 	e.svc.SetRoleReader(e.access)
+	e.svc.SetReplyTools(agentapp.ReplyToolDeps{Access: e.access})
 	e.svc.SetCircleRoleReader(&circleRoleReaderForAgent{delegate: circleapp.NewCircleMemberRoleReader(circleinfra.NewMemberRepository(db))})
 	e.svc.SetPostReader(&agentPostReader{delegate: posts})
 	e.svc.SetCommentCreator(&agentCommentCreator{delegate: comments})
