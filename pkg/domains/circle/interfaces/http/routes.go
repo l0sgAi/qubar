@@ -10,12 +10,12 @@ import (
 // 路由清单：
 //
 //	POST /circle/create       创建圈子（需登录）
-//	GET  /circle/list         搜索圈子列表（访客可读）
+//	GET  /circle/list         搜索圈子列表（需登录）
 //	GET  /circle/active       近期活跃圈子列表（访客可读）
 //	GET  /circle/random       随机圈子列表（访客可读，侧栏推荐）
 //	GET  /circle/detail/:id   获取圈子详情（访客可读；登录时回填 is_joined）
 //	GET  /circle/my           我加入的圈子列表（需登录）
-//	GET  /circle/user         任意用户加入圈子列表（访客可读）
+//	GET  /circle/user         任意用户加入圈子列表（无关键词访客可读）
 //	POST /circle/join         加入圈子（需登录）
 //	POST /circle/leave        退出圈子（需登录）
 //	GET  /circle/posts        圈内帖子列表（访客可读）
@@ -40,7 +40,7 @@ import (
 //	GET  /circle/invite/my            我收到的 email 邀请（需登录）
 //	POST /circle/invite/email/respond 接受 / 拒绝 email 邀请（需登录；仅发给自己 email 的）
 //
-// 访客可读端点（list/active/random/detail/user/posts/invite/preview）挂 optionalCheck；写操作与个人列表挂 authCheck。
+// 访客可读端点（active/random/detail/user/posts/invite/preview）挂 optionalCheck；写操作与个人列表挂 authCheck。
 // 管理端点全部挂 authCheck，角色/层级权限矩阵在 service 层校验（见 application/manage.go）。
 func RegisterRoutes(
 	rg routing.RouterGroup,
@@ -50,10 +50,9 @@ func RegisterRoutes(
 ) {
 	h := NewHandler(svc)
 
-	// 访客可读：搜索/活跃/随机/详情/指定用户圈子/圈内帖。
+	// 访客可读：活跃/随机/详情/指定用户圈子/圈内帖。
 	pub := rg.Group("/circle", optionalCheck)
 	{
-		pub.GET("/list", h.GetCircles)
 		pub.GET("/active", h.GetActiveCircles)
 		pub.GET("/random", h.GetRandomCircles)
 		pub.GET("/detail/:id", h.GetCircleDetail)
@@ -62,9 +61,10 @@ func RegisterRoutes(
 		pub.GET("/invite/preview", h.PreviewInvite)
 	}
 
-	// 需登录：建圈/我的圈子/加圈/退圈 + 圈子管理（成员列表/角色/禁言/拉黑/移出/资料编辑）。
+	// 需登录：搜索/建圈/我的圈子/加圈/退圈 + 圈子管理（成员列表/角色/禁言/拉黑/移出/资料编辑）。
 	priv := rg.Group("/circle", authCheck)
 	{
+		priv.GET("/list", h.GetCircles)
 		priv.POST("/create", h.CreateCircle)
 		priv.GET("/my", h.GetMyCircles)
 		priv.POST("/join", h.JoinCircle)

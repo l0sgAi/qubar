@@ -1453,6 +1453,15 @@ export default {
     }
   },
   search: {
+    inCircle: 'This circle',
+    site: 'Search everywhere',
+    empty: 'No matching results',
+    more: 'Load more',
+    scopeDenied: 'This circle is unavailable. Your search is still limited to it.',
+    expired: 'Results expired. Please search again.',
+    login: 'Sign in to search',
+    signIn: 'Sign in / Register',
+    cancel: 'Not now',
     emptyKeyword: 'Please enter a search keyword',
     unknownCircle: 'Unknown circle',
     untitled: 'Untitled',

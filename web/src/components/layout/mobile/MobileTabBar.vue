@@ -50,7 +50,7 @@ const isLoggedIn = auth.isAuthenticated()
 const { unreadCount, dmUnreadCount } = useUnreadNotice({
   onAuthExpired: () => {
     message.warning(t('common.logout'))
-    router.push('/')
+    if (route.name !== 'search') router.push('/')
   }
 })
 

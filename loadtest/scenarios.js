@@ -47,10 +47,13 @@ const READS = [
   [0.08, 'comment list', () => `/comment/list?post_id=${pick(postIds)}&sort=${pick([0, 1])}`],
   [0.04, 'circle posts', () => `/circle/posts?circle_id=${CIRCLE_ID}&type=${pick([1, 2])}&size=20`],
 ];
+// 匿名只访问公开浏览接口。显式指定受限路径直接报错，避免把 401 计入延迟样本。
+const ANON = __ENV.ANON === '1';
+const needsLogin = (name) => ['home recommend', 'search post', 'search user'].includes(name);
+if (ANON && needsLogin(__ENV.ENDPOINT)) throw new Error('匿名场景不能使用登录接口');
 const ONLY = __ENV.ENDPOINT ? READS.filter((r) => r[1] === __ENV.ENDPOINT) : null;
 if (__ENV.ENDPOINT && ONLY.length === 0) throw new Error(`未知 ENDPOINT: ${__ENV.ENDPOINT}`);
-// ANON=1：不带 token（匿名），用于对比登录态（sa-token 校验 + 续期）的额外开销；推荐流需登录，匿名时跳过
-const ANON = __ENV.ANON === '1';
+
 
 export function read() {
   const u = ANON ? null : vuUser();
@@ -62,7 +65,7 @@ export function read() {
   for (const [w, name, path] of READS) {
     r -= w;
     if (r < 0 || name === 'circle posts') {
-      if (ANON && name === 'home recommend') get('/post/home?tab=hot&size=20', u, 'home hot');
+      if (ANON && needsLogin(name)) get('/post/home?tab=hot&size=20', u, 'home hot');
       else get(path(), u, name);
       return;
     }

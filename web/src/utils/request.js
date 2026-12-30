@@ -1,6 +1,6 @@
 import axios from 'axios'
 import { sanitizePayload } from '@/utils/sanitize'
-import { isFeedTabRestricted } from '@/utils/guest-access'
+import { isFeedTabRestricted, isSearchRequest } from '@/utils/guest-access'
 import { auth } from '@/utils/auth'
 import { API_BASE } from '@/config'
 
@@ -63,6 +63,8 @@ function handleUnauthorized(config, message) {
       || isAuthRequest(config?.url)
       || isFeedTabRestricted(message)) return
   auth.clearToken()
+  // 搜索结果页还有头像、通知等并发请求。无论谁先发现会话过期，都保留查询与登录回跳。
+  if (isSearchRequest(config?.url, config?.params) || window.location.pathname === '/search') return
   window.location.href = '/'
 }
 
@@ -93,8 +95,8 @@ request.interceptors.response.use(
   },
   error => {
     // 优先从响应体中获取结构化的错误信息
-    if (error.response?.data) {
-      const res = error.response.data
+    if (error.response?.data || error.response?.status === 401) {
+      const res = error.response.data || {}
 
       // 处理 401 未授权
       // 登录/注册等认证请求的 401 表示“凭证错误”，应交由调用方展示，不重定向。

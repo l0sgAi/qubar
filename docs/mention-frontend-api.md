@@ -14,7 +14,7 @@
 | 被 @ 的人收通知 | （无需对接） | 自动进消息中心，type=6，见 `notice-frontend-api.md` |
 
 - 统一响应信封：`{code, message, data}`，下文只描述 `data` 部分。
-- `/user/search` 访客可读；发帖/评论接口需登录（原有鉴权不变）。
+- `/user/search` 需登录，空词初始化和翻页同样校验会话，过期返回 401；发帖/评论接口需登录（原有鉴权不变）。
 
 ## 二、@ 弹窗选人：`GET /user/search`
 
