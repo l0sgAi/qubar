@@ -199,17 +199,27 @@ def report(scope, plan, evidence):
                         "observed": indexed.get(case, {}).get("observed", {})}
     phases = {"deploy": [], "publish": [], "enable": []}
     requirements = []
+    missing_sample = False
     for req in scope["requirements"]:
         cases = req["cases"]
         state = min((checks[c]["result"] for c in cases), key=STATES.index, default="UNVERIFIED")
-        requirements.append({**req, "result": state, "reason": "UNMAPPED" if not cases else
-                             next(checks[c]["reason"] for c in cases if checks[c]["result"] == state),
+        reason = next((checks[c]["reason"] for c in cases if checks[c]["result"] == state), "UNMAPPED")
+        # 混合条款的自动回归不能证明真实抽检已完成。保留自动失败原因，
+        # 独立的人工启用条款（#421、#387）仍按原来的 MANUAL_REQUIRED 判定。
+        if req["phase"] == "enable" and len(cases) > 1 and "external" in cases and "external" not in indexed:
+            missing_sample = True
+            if state == "MANUAL_REQUIRED":
+                state, reason = "UNVERIFIED", "MISSING_RECEIPT"
+        requirements.append({**req, "result": state, "reason": reason,
                              "evidence": [checks[c]["evidence"] for c in cases if checks[c]["evidence"]]})
         if state != "PASS":
             phases[req["phase"]].append(req["id"])
+    if missing_sample:
+        checks["external"].update(result="UNVERIFIED", reason="MISSING_RECEIPT")
     phases["deploy"].extend(scope["gaps"])
     if scope["changes"] and not requirements and not scope["gaps"] and any(r.get("issue") for r in scope["changes"].values()):
         phases["deploy"].append("NO_REQUIREMENTS")
+    # 所有自动用例独立阻断部署，即使选中它的条款在发布后复核。
     for case in plan["selected"]:
         phase = "publish" if case in ("accounts", "smoke") else "enable" if case == "external" else "deploy"
         if checks[case]["result"] != "PASS":

@@ -1160,5 +1160,13 @@
     "unit",
     "domains/aiagent/infrastructure",
     "TestWebSearchPublicTopics"
+  ],
+  "review_contracts": [
+    "离线解析开发规范、审查策略、模型配置、模板、工作流结构及维护手册。",
+    "suite"
+  ],
+  "issue_review": [
+    "离线执行需求审查工作流的触发、鉴权、限流、上下文、正文去重及评语逻辑。",
+    "suite"
   ]
 }

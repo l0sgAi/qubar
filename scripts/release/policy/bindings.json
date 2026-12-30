@@ -1825,7 +1825,7 @@
       ]
     },
     "fb7da41f163e1485fe3a74fd0a8167e04c4e74afcde90cebe4b81355214de953": {
-      "expected": "本版通过确定性回归后，发版前用真实模型及搜索服务抽检八条口语并核验日期、来源、自然度、延迟和费用。",
+      "expected": "六项自动回归仍在部署前强制执行。经维护者确认，八条真实口语改为发布后由维护者直接调用机器人复核，当前 unverified。",
       "cases": [
         "reply_docs",
         "verify",
@@ -1835,7 +1835,7 @@
         "reply_intent",
         "external"
       ],
-      "phase": "publish"
+      "phase": "enable"
     }
   },
   "435": {
@@ -1862,6 +1862,129 @@
       "cases": [
         "agent",
         "verify"
+      ]
+    }
+  },
+  "423": {
+    "c623bc404fe3d52f084ceca1fd31d271e65a65914948d9a85bc0c94a0d49a990": {
+      "expected": "区分鉴权、隔离、额度等硬边界与软语义。保留清洗、自愈、降级、澄清及可操作提示。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "9b10a73a9dd26edad784e83f570cb3430bdb11c2c8d4c2d4c58432dbaaf555c4": {
+      "expected": "设计规范要求至少五条真实用户旅程，覆盖口语、技术符号、日常无害问法、追问与前端格式。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "a7a6bc905fd90327ef94f1f24006df24296880d191752a58f5f84517af4ec80c": {
+      "expected": "主仓说明与软链强调低误杀和不越权，同步设计、实现与验收要求。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "ab5bcbff7aebe12083f9e8cbdca79ef42e6441fd79e36fec07b01007a18e4b86": {
+      "expected": "测试规范要求反误杀成对验证、真实输入、用户契约和未验证边界，禁止沿用旧实测。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "8aadb4fe344cea361d582ef27db5969a76bfa8992e3ad431585f2814a126a555": {
+      "expected": "三维审查覆盖失真夹具和过度防御，核对正例、费用边界及任一维度失败的阻断。",
+      "cases": [
+        "review_contracts",
+        "agent"
+      ]
+    },
+    "d55dcdef93c7b5305bb0abcc76a814629d72905bf3c893872fffb22ba10eeb26": {
+      "expected": "复核受审模型配置、固定工具权限及审查策略来源。真实模型调用待默认分支同步后核验。",
+      "cases": [
+        "review_contracts",
+        "agent"
+      ]
+    },
+    "72e22a328231576bcb2a35577e06564ad07e4b8e2e5e11146f1ddeba35e1ac81": {
+      "expected": "维护手册列明审查维度、模型来源、失败排障和重审办法。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "a36492f812e62a638866a326315a9c4513369674e1ef60c2265cbe5aca86a714": {
+      "expected": "提单、PR 模板及开发和修复指令覆盖真实输入、反误杀和语义正则替代方案。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "dcac9b9df813a07552ec591caf79f156e5f8e31398fea66804a18b69eb44fbdd": {
+      "expected": "全仓校验与工作流回归通过，明确维护者在默认分支切换后的核验步骤。",
+      "cases": [
+        "verify",
+        "agent",
+        "review_contracts"
+      ]
+    }
+  },
+  "424": {
+    "481ae3acbc0667f87464618643b26e22a274f22b694114df64d5bb2726c6d9ea": {
+      "expected": "共用只读审查规范涵盖体验、现网事实、范围权衡、验收可测性四个维度。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "5dbc913f2564205781b79c4368cf5340dc929d64674dde69adaed24586426eba": {
+      "expected": "离线执行入口条件和内联脚本，验证权限、工具、模型配置、四维输出、限流与正文去重。",
+      "cases": [
+        "issue_review",
+        "review_contracts"
+      ]
+    },
+    "55b9ee010e2c6a21d8933c8da9a8e83688530787dbd8593a3bb3df37f219b521": {
+      "expected": "核对主仓索引、触发方式、人工分流、排障和首次同步说明。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "ba4a153bc1cf2b5ec36eeffbff1d583fc2cb3d23a0f5b29952477ea0c5dd034c": {
+      "expected": "校验工作流结构与离线行为，核对原实现 PR 对历史需求的本地演练证据。平台触发和真实调用待发布后实测。",
+      "cases": [
+        "issue_review",
+        "review_contracts",
+        "workflow",
+        "verify"
+      ]
+    }
+  },
+  "431": {
+    "e5a2dc7b9579d530d1eec6554faeb4656a9337b40f9f29cdfda0dc7a460e9ead": {
+      "expected": "原十三条和本单四条均有对应片段和受审核验用例，按原文摘要匹配并保留归属。",
+      "cases": [
+        "workflow",
+        "review_contracts"
+      ]
+    },
+    "10ee258eaf4bdd8c1bee4735a341e40948801ea9ab41ae16f3299d93e27942c9": {
+      "expected": "核对审查工作流权限、触发、模型、内容、去重与发布后核验清单。",
+      "cases": [
+        "review_contracts",
+        "agent",
+        "issue_review"
+      ]
+    },
+    "9142d06e7245fb937a6a80f2b92e42e43d7e47ee883f839327ad04f0a36f4b0d": {
+      "expected": "正文变化、用例缺失、无效回执和未完成的自动检查均在相应阶段阻断。",
+      "cases": [
+        "workflow"
+      ]
+    },
+    "1e5665d9f2ec077b1c06929e03807c96c9e0994e63c3758b33f810ce870fdbd0": {
+      "expected": "全仓及发布专项回归通过，预演按实际执行结果判断，人工和平台实测缺口单列。",
+      "cases": [
+        "verify",
+        "workflow",
+        "version",
+        "review_contracts",
+        "issue_review"
       ]
     }
   }
