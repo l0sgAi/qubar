@@ -2,6 +2,20 @@
 
 前端在 `web/`，Go 模块、迁移和部署目录在仓库根。业务提交进 `develop`，发布负责人用 **Create a merge commit** 将 `develop` 合入 `main`。[跨仓交接与验收](https://github.com/l0sgAi/qubar-frontend/issues/62)
 
+## 指定产品版本
+
+发版负责人可将发往 `main` 的 PR 标题写为 `release: v1.1.1 全站综合搜索、智能搜索与机器人检索改进`。版本放在 `release:` 后的第一项，用空白与说明分开。只接受无前导零的三段数字，须大于上一正式版且未被占用。即使包含 `feat`，从 v1.1.0 也可指定 v1.1.1。未填写版本（如 `release: 修复登录`）或没有关联发版 PR 时，沿用原有提交类型推导。只改文档、迁移或基础设施时，沿用原有发布范围选择。
+
+1. 更新完整历史及标签。用下列命令试合并，核对 `prev`、`next`、`source`。实时预演按主仓开放 PR 的两个提交匹配，包括草稿。期望人工定版时，确认来源为 `pr-<发版 PR 号>`。若显示 `auto`，请检查分支是否最新、PR 是否存在以及标题格式。离线的 `preview-title` 只供拟定标题时预览。去掉 `--version-only` 可继续隔离预演。
+2. 维护者选择 **Create a merge commit**，保留默认合并消息正文首行的版本。正式运行只采信与本次合并 SHA、同仓 main 和两个父提交一致的已合并 PR，并对照合并消息冻结的版本。合并后改号或删号、来源不明、版本格式错误或已占用时中止。先核对原因，必要时恢复原 PR 版本后重跑全部作业，禁止预打标签。
+3. 同版本同 SHA 的完整候选重用已存制品，中断暂存仍由原流程核验。重部署要求同 SHA 正式 Release 以及后续恢复点和制品校验。修改发布工作流本身会触发 `infra=true`，合并前核对 Terraform、Ansible 及 IaC 预检影响。
+
+```bash
+git fetch origin develop main --tags
+python3 -B scripts/release/rehearse.py --mode isolated --base origin/main --head origin/develop --live --version-only
+python3 -B scripts/release/rehearse.py --mode isolated --base origin/main --head origin/develop --title 'release: v1.1.1 修复登录' --version-only
+```
+
 ## 生产变更前的 IaC 预检
 
 涉及生产的运行必须先通过 changes 的 IaC 预检，再允许推送镜像、创建候选或执行生产操作。infra、migrate、deploy 逐作业校验同次归档。先查 `iac-preflight-<attempt>/preflight.json` 的版本、摘要、来源与失败阶段。工具链未就绪时停止，恢复后重跑全部作业。首次启用、配置权限、双源故障和版本回退见 [IaC 工具链手册](iac-toolchain.md)。工具链回退和 API rollback 分开处理。若 apply 已开始，先核对 state 和主机实际状态，禁止直接重放写入或回退数据库。
@@ -85,7 +99,7 @@ python3 -B scripts/release/rehearse.py --mode isolated --base origin/main --head
 ### v1.0.0 定版与旧版交接（#400）
 
 - 先核对 v0.10.2 已有的业务验收、受保护环境审批和正式版清单。原运行若仍等待，由审核人在原运行登记已经完成的验收。超时或现行组合不同则依照旧手册处理。禁止提前给新版本打标签，已有产品标签会被解释为同版重部署。
-- 受审定版标记随本次变更进入候选树。只有从 v0.10.2 对应的首父提交 9d16bf5 合并，且第二父与候选均持有一致标记，才输出 v1.0.0。目标冲突时停止，同一提交重试不变。正式升级后继续按提交类型推导版本。
+- 受审定版标记随本次变更进入候选树。只有从 v0.10.2 对应的首父提交 9d16bf5 合并，且第二父与候选均持有一致标记，才输出 v1.0.0。目标冲突时停止，同一提交重试不变。正式升级后优先使用发版 PR 明确指定的版本，未指定时按提交类型推导。
 - 只读预演使用 `python3 -B scripts/release/rehearse.py --mode isolated --base origin/main --head HEAD --live --cdc`。旧版审批尚未归档时可额外指定 `--pending-base v0.10.2`，只在移除远端的临时克隆中按旧候选模拟。它不能收尾旧运行、创建远端标签或提供正式回执。未合并的本地提交须有可归属的片段，演练使用可信工作树。没有 `--live` 时只读有限的历史夹具。
 - 受审历史依赖清单仅覆盖 #297、#300、#334 和对应提交，归属本次复核需求 #400。核对同仓、原作者、目标分支、合并与头提交、净变更成员和路径。未登记的变更仍须有真实来源。#384 的耗时比较以原验证段摘要为准，更新后重新审核。
 - 分类读取场景 category-read-v1 固定每秒 35 次、32 个虚拟用户、15 秒预热、60 秒采样，交替三轮。每轮至少 1000 个样本且无漏发。候选 P95 必须小于 100 毫秒，错误率小于 1%，相对基线 P95 增幅不超过 20%，吞吐下降不超过 10%。只适用于该场景。样本不足或环境不可比仍阻断，不采用注入延迟的演练阈值。
