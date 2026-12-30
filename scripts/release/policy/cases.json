@@ -12,7 +12,7 @@
     "db"
   ],
   "browser": [
-    "原始 Pages 包与隔离 API，OAuth 回调替身、关注、私信、分享和邀请",
+    "原始 Pages 包与隔离 API，OAuth 回调替身、关注、私信、分享、邀请、引用、双语机器人表单默认值与键盘切换、旧版兼容",
     "web"
   ],
   "vitest": [
@@ -256,7 +256,7 @@
     "perf"
   ],
   "workflow": [
-    "在离线夹具中验证工作流、报告与状态",
+    "在离线夹具中验证工作流、报告、状态及全部具名测试的回执兼容性",
     "rules"
   ],
   "cleanup": [
@@ -291,7 +291,7 @@
     "禁用或签发事务失败时不向客户端返回令牌",
     "unit",
     "domains/auth/application",
-    "TestIssueToken_AccountStatusAndCommitFailure"
+    "TestIssueSession_AccountStatusAndCommitFailure"
   ],
   "account_invalidate": [
     "禁用和删除账号时清除多端会话及用户缓存，旧令牌和双向私信均被拒绝",

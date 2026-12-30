@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent / "release"))
-from acceptance import PERF, challenge, compare, markdown, plan, receipt, report, save
+from acceptance import CASES, PERF, challenge, compare, markdown, plan, receipt, report, save, verdict
 from common import ROOT, URL, block, canonical, decode, digest, fingerprint, git, read, safe, write
 from rehearse import history
 from scope import Sources, clauses, collect, linked, notes, validate_fragment, reviewed_dependency
@@ -180,7 +180,6 @@ class Gates(unittest.TestCase):
             self.assertEqual(data["checks"][case]["result"], "UNVERIFIED")
 
     def test_binding_integrity(self):
-        from acceptance import CASES
         bindings = read(ROOT / "scripts/release/policy/bindings.json")
         for issue, rows in bindings.items():
             for key, row in rows.items():
@@ -194,6 +193,27 @@ class Gates(unittest.TestCase):
                 self.assertRegex(case[3], r"^Test\w+$")
                 self.assertTrue(any("func " + case[3] + "(" in f.read_text()
                                     for f in (ROOT / "pkg" / case[2]).glob("*_test.go")), case[3])
+
+    def test_named_test_receipts(self):
+        # 即使本轮未选中，也要保证每个登记的 Go 测试名能原样通过采集与复核。
+        named = {key: spec[3] for key, spec in CASES.items() if len(spec) == 4}
+        self.assertIn("account_issue", named)
+        self.s["requirements"][0]["cases"] = list(named)
+        p = plan(self.s, self.i, self.m)
+        for case, name in named.items():
+            with self.subTest(case=case, name=name):
+                obs = {"test": name, "exit": 0, "pass": True, "events": 2, "events_sha256": "a" * 64}
+                row = receipt(p, case, "OK", obs)
+                self.assertEqual(verdict(p, case, row), ("PASS", "OK"))
+
+    def test_reject_unsafe_or_mismatched_test_name(self):
+        case = "account_issue"
+        self.s["requirements"][0]["cases"] = [case]
+        p = plan(self.s, self.i, self.m)
+        with self.assertRaisesRegex(ValueError, "非法观察值"):
+            receipt(p, case, "OK", {"test": "TestSessionToken"})
+        row = receipt(p, case, "OK", {"test": "TestOther", "exit": 0, "pass": True})
+        self.assertEqual(verdict(p, case, row), ("UNVERIFIED", "MISSING_RECEIPT"))
 
     def test_performance(self):
         policy = dict(PERF, thresholds=dict(p95_ms=200, p95_increase=0.10, throughput_drop=0.1, error_rate=0.01))

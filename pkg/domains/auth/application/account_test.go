@@ -18,7 +18,7 @@ func (accountCommitFailure) WhileActive(_ context.Context, _ string, issue func(
 	return errors.New("failed to commit")
 }
 
-func TestIssueToken_AccountStatusAndCommitFailure(t *testing.T) {
+func TestIssueSession_AccountStatusAndCommitFailure(t *testing.T) {
 	t.Parallel()
 	session, index := newMemSession(), newMemIndex()
 	svc := NewAuthService(session, &accountCommitFailure{}, nil, nil, nil, nil, index).(*authServiceImpl)
