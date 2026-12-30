@@ -166,15 +166,21 @@ async function checkAgentForm(page, base, circle) {
     const r = el.getBoundingClientRect()
     return r.left >= 0 && r.right <= innerWidth && el.scrollWidth <= el.clientWidth + 1
   }), true)
-  const names = circle ? ['Site search', 'Get post details', 'Web search'] : ['站内搜索', '获取帖子详情', '联网搜索']
-  for (const name of names) {
+  const quota = tools.getByLabel(circle ? 'Daily web searches' : '联网日限额', { exact: true })
+  assert.equal(await quota.inputValue(), '3')
+  const switches = [
+    [circle ? 'Site search' : '站内搜索', true],
+    [circle ? 'Get post details' : '获取帖子详情', false],
+    [circle ? 'Web search' : '联网搜索', true]
+  ]
+  for (const [name, expected] of switches) {
     const control = tools.getByRole('switch', { name, exact: true })
     await control.scrollIntoViewIfNeeded()
-    assert.equal(await control.getAttribute('aria-checked'), 'false')
+    assert.equal(await control.getAttribute('aria-checked'), String(expected))
     await control.press('Space')
-    await until(async () => await control.getAttribute('aria-checked') === 'true')
+    await until(async () => await control.getAttribute('aria-checked') === String(!expected))
     await control.press('Space')
-    await until(async () => await control.getAttribute('aria-checked') === 'false')
+    await until(async () => await control.getAttribute('aria-checked') === String(expected))
   }
   await page.context().close()
 }
