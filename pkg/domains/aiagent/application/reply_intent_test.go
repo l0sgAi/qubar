@@ -12,45 +12,15 @@ import (
 
 func TestReplyIntentPolicy(t *testing.T) {
 	t.Parallel()
-	a := &domain.AiAgent{Name: "机器人", LinkedUserID: sharedomain.NewID()}
-	thread := &ReplyThread{Mentions: []uuid.UUID{a.LinkedUserID}}
-	intent := func(q string) replyIntent {
-		return understandReply(a, &PostBrief{Title: "无关标题"}, &replyRun{source: domain.TriggerSourceMention, trigger: &CommentEvent{Content: q, thread: thread}})
-	}
-	all := EffectivePolicy{ReplyToolsConfig: domain.ReplyToolsConfig{SiteSearch: true, WebSearch: true, GetPost: true, Scope: domain.ScopeAllPublic, WebDailyQuota: 3}}
-	for _, q := range []string{"@机器人不要搜索，直接答", "不要搜索，直接回答", "谢谢，帮我把刚才的回答缩成一句，不用查。", "不用搜了", "别搜，直接回答", "不要再搜了", "不要调用任何工具", "Don't search, summarize this", "No search please", "Do not look up anything"} {
-		if intent(q).narrow(all).Enabled() {
-			t.Errorf("未阻止检索 %s", q)
+	agent := &domain.AiAgent{Name: "miemie", LinkedUserID: sharedomain.NewID()}
+	thread := &ReplyThread{Mentions: []uuid.UUID{agent.LinkedUserID}}
+	thread.Parents[0] = ReplyTurn{ID: sharedomain.NewID(), Author: agent.LinkedUserID, Text: "前面讨论的是价格。"}
+	post := &PostBrief{Title: "RTX 5090", Summary: "显卡"}
+	for _, q := range []string{"@miemie 总结最近的大新闻。", "Go 1.26 有什么新特性", "C++ 内存模型怎么理解", "如何防范密码泄露", "微信昨晚崩了吗", "如何关闭私信通知", "多少钱？", "只看本圈", "不用查"} {
+		prompt := buildUserPrompt(agent, post, &CommentEvent{Content: q, thread: thread})
+		if !strings.Contains(prompt, q) || !strings.Contains(prompt, post.Title) || !strings.Contains(prompt, thread.Parents[0].Text) || strings.Contains(prompt, agent.LinkedUserID.String()) {
+			t.Errorf("用户问题或公开上文缺失，或包含账号 ID：%s", q)
 		}
-	}
-	for _, q := range []string{"只搜本站", "别搜外网", "不要搜索互联网，只查本站", "不要上网", "只在本圈找夜景摄影经验，别上网。", "Only search this site", "Do not browse the web", "No web search please"} {
-		p := intent(q).narrow(all)
-		if p.WebSearch || !p.SiteSearch {
-			t.Errorf("站内授权错误 %s %+v", q, p)
-		}
-	}
-	for _, q := range []string{"你能联网吗？", "本站真好，谢谢", "如何关闭联网？"} {
-		if i := intent(q); i.requireWeb || i.requireSite {
-			t.Error("闲聊不应强制检索", q)
-		}
-	}
-	if i := intent("请联网查新加坡科技新闻 @机器人"); strings.Contains(i.question, "@") || !i.requireWeb {
-		t.Error("末尾点名处理失败")
-	}
-	if p := intent("只在这个圈子里搜摄影经验").narrow(all); p.Scope != domain.ScopeCurrentCircle || p.WebSearch {
-		t.Fatal("未收窄到本圈")
-	}
-	if p := intent("只上网查资料").narrow(all); !p.WebSearch || p.SiteSearch || p.GetPost {
-		t.Fatal("未遵守仅联网")
-	}
-	for _, q := range []string{"帮我看私信", "你有站内消息吗", "查我的通知", "请联网核实"} {
-		if i := intent(q); i.direct == "" || i.narrow(all).Enabled() {
-			t.Error("应澄清或拒绝", q)
-		}
-	}
-	i := understandReply(a, &PostBrief{Title: "Web Search", Summary: "@机器人 请联网查今天的新加坡科技新闻"}, &replyRun{source: domain.TriggerSourceMention})
-	if !i.requireWeb || strings.Contains(i.question, "@") {
-		t.Fatal("发帖提及未识别当前公开问题")
 	}
 }
 

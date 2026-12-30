@@ -55,15 +55,14 @@ type CommentCreator interface {
 
 // LLMRequest LLM 调用请求（application 层完成 api_key 解密，infra 层只管协议适配）。
 type LLMRequest struct {
-	Protocol          string // openai/anthropic（domain 白名单）
-	BaseURL           string
-	APIKey            string // 明文
-	Model             string
-	Params            map[string]interface{} // agent.LLMParamsJSON 原样
-	SystemPrompt      string
-	UserPrompt        string
-	RequiredSiteQuery string
-	RequiredWebQuery  string // 用户明确要求联网时的候选词，仍须通过普通工具执行链的来源与费用检查。
+	Protocol     string // openai/anthropic（domain 白名单）
+	BaseURL      string
+	APIKey       string // 明文
+	Model        string
+	Params       map[string]interface{} // agent.LLMParamsJSON 原样
+	SystemPrompt string
+	UserPrompt   string
+	BeforeRound  func(context.Context) bool // 仅回复工具会话使用，发送历史前重新确认公开性。
 }
 
 // LLMResult LLM 调用结果。
@@ -487,7 +486,6 @@ func (s *replyServiceImpl) ensureReplyAdmin(ctx context.Context, adminID uuid.UU
 
 // replyRun 一次回复执行的触发上下文（executeReply 入参）。
 type replyRun struct {
-	intent     replyIntent
 	source     domain.TriggerSource
 	operatorID uuid.UUID // 手动操作者或发帖人，工具会话复核权限时使用；不传给模型。
 	// trigger 非 nil 时回复挂在该评论楼层内（关键词触发 / 自动回复评论），并把评论原文拼进 prompt；
@@ -544,10 +542,9 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 		return nil, errPostNotReplyable
 	}
 
-	if s.tools.Access != nil && run.source != domain.TriggerSourceAuto && run.operatorID != uuid.Nil && s.authorizedReply(ctx, agent, post, run, trigger != nil && trigger.thread != nil) == nil {
+	if s.authorizedReply(ctx, agent, post, run) == nil {
 		return nil, errPostNotReplyable
 	}
-	run.intent = understandReply(agent, post, run)
 	// 2. 限频：最近 1h 行数（含失败）+ 距最新一条的间隔。
 	now := time.Now()
 	if agent.MaxRepliesPerHour > 0 {
@@ -611,6 +608,9 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 	// 3.2 分类器判定（阶段1）：关键词触发 / 自动回复且配置了判定条件时执行。
 	// @提及 / 手动是显式点名，天然绕过；filter_prompt 为空时跳过，行为与旧版一致。
 	if run.useClassifier(agent) {
+		if s.authorizedReply(ctx, agent, post, run) == nil {
+			return fail("reply tools: denied")
+		}
 		failErr := func(msg string) error { _, e := fail(msg); return e }
 		if err := s.runClassifier(ctx, agent, post, run, apiKey, start, failErr, &promptTokens, &completionTokens); err != nil {
 			return nil, err
@@ -641,25 +641,11 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 		return fail("reply tools: " + safeToolStatus(replyContextStatus(err)))
 	}
 	status := ToolUnavailable
-	var policy EffectivePolicy
-	if tools != nil {
-		policy = tools.session.Policy()
-	}
-	var cfg conf.AiAgent
-	if s.tools.Config != nil {
-		cfg = s.tools.Config()
-	}
-	restriction := run.intent.unavailable(agent, cfg, policy)
-	canSearch := run.intent.requireSite && policy.SiteSearch || run.intent.requireWeb && policy.WebSearch
-	direct := restriction != "" && !canSearch
-	if direct {
-		logger.Log.Info(fmt.Sprintf("agent reply skip tools: agent=%s post=%s reason=policy_denied", agent.ID, post.ID))
-		content = restriction
-	} else if tools == nil {
-		if run.intent.noSearch {
-			logger.Log.Info(fmt.Sprintf("agent reply skip tools: agent=%s post=%s reason=user_no_search", agent.ID, post.ID))
-			req.SystemPrompt += "\n用户禁止检索，只根据现有上下文回答，不声称检索过。"
+	if tools == nil {
+		if s.authorizedReply(ctx, agent, post, run) == nil {
+			return fail("reply tools: denied")
 		}
+		req.SystemPrompt += "\n本轮没有检索能力，仅根据已有信息回答。不要声称已经查证，资料不足时明确说明或询问。"
 		genCtx, genCancel := context.WithTimeout(ctx, replyTimeout())
 		res, err := s.llm.Generate(genCtx, req)
 		genCancel()
@@ -669,12 +655,6 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 		promptTokens += res.PromptTokens
 		completionTokens += res.CompletionTokens
 		content = res.Content
-		if run.intent.noSearch {
-			content, err = replyBody(content)
-			if err != nil {
-				return fail("reply tools: bad_response")
-			}
-		}
 	} else {
 		// 手动与异步共用一个总截止时间，覆盖各轮、复核和评论写入。日志独立落库。
 		start = entered
@@ -693,13 +673,8 @@ func (s *replyServiceImpl) executeReply(ctx context.Context, agent *domain.AiAge
 		status = ToolUnavailable
 	}
 
-	if restriction != "" && restriction != content {
-		content = restriction + "\n" + content
-	}
-	if (tools == nil || direct) && s.tools.Access != nil && run.source != domain.TriggerSourceAuto && run.operatorID != uuid.Nil {
-		if s.authorizedReply(ctx, agent, post, run, trigger != nil && trigger.thread != nil) == nil {
-			return fail("reply tools: denied")
-		}
+	if tools == nil && s.authorizedReply(ctx, agent, post, run) == nil {
+		return fail("reply tools: denied")
 	}
 	// 3.4 清洗输出（用户文本入库前必须过 SanitizeForPg）。
 	content = utils.SanitizeForPg(strings.TrimSpace(content))

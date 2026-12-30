@@ -149,10 +149,12 @@ func TestReplyToolsOriginalPath(t *testing.T) {
 				f.cfg.ReplyTools.AllowedTools = nil
 			case "私密或未知":
 				f.access.public = false
+				want = errPostNotReplyable
 			case "关键词":
 				run.source = domain.TriggerSourceKeyword
 				run.trigger = &CommentEvent{CommentID: memberID, UserID: ownerID, PostID: f.post.ID, PostCircleID: circleAID, Content: "关键词评论"}
 				f.access.public = false
+				want = errPostNotReplyable
 			case "定时":
 				run.source = domain.TriggerSourceAuto
 			case "小时上限":

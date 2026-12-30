@@ -21,7 +21,6 @@ type ReplySession struct {
 	policy                     EffectivePolicy
 	tools                      map[domain.ToolName]Tool
 	ids                        map[string]bool
-	attempted                  map[domain.ToolName]bool
 	calls, webCalls, remaining int
 	sources                    []ToolSource
 }
@@ -37,7 +36,7 @@ func NewReplySession(scope ReplyScope, p EffectivePolicy, tools ...Tool) (*Reply
 		id := *scope.AgentCircleID
 		scope.AgentCircleID = &id
 	}
-	s := &ReplySession{scope: scope, policy: p, tools: make(map[domain.ToolName]Tool), ids: make(map[string]bool), attempted: make(map[domain.ToolName]bool), remaining: p.MaxMaterialChars}
+	s := &ReplySession{scope: scope, policy: p, tools: make(map[domain.ToolName]Tool), ids: make(map[string]bool), remaining: p.MaxMaterialChars}
 	for _, t := range tools {
 		if t == nil || !t.Name().Valid() || s.tools[t.Name()] != nil {
 			return nil, errors.New("unknown or duplicate reply tool")
@@ -98,14 +97,16 @@ func (s *ReplySession) Execute(ctx context.Context, call ToolCall) (ToolResult, 
 		r.Status = ToolUnavailable
 		return r, nil
 	}
-	if call.Name == domain.ToolWebSearch {
-		if s.webCalls >= s.policy.MaxWebCalls {
-			return r, nil
-		}
-		s.webCalls++
+	if call.Name == domain.ToolWebSearch && s.webCalls >= s.policy.MaxWebCalls {
+		r.WebLimitReached = true
+		return r, nil
 	}
-	s.attempted[call.Name] = true
 	items, status, err := tool.Execute(ctx, s, input)
+	// 本地校验和配额拒绝未发起请求。其他失败可能已计费，不重放。
+	if call.Name == domain.ToolWebSearch && status != ToolInvalid && status != ToolDenied && status != ToolQuota {
+		s.webCalls++
+		r.WebLimitReached = s.webCalls >= s.policy.MaxWebCalls
+	}
 	r.Status = status
 	if ctx.Err() != nil {
 		r.Status = replyContextStatus(ctx.Err())
@@ -130,20 +131,35 @@ func replyContextStatus(err error) ToolStatus {
 	return ToolCanceled
 }
 
-// 按 token 读取一个键值对，拒绝额外字段、大小写变体、重复键及尾随 JSON。
+// 逐键处理，拒绝额外字段、大小写变体、重复键及尾随 JSON。
 func decodeToolInput(call ToolCall, limit int) (ToolInput, bool) {
 	d := json.NewDecoder(bytes.NewReader(call.Args))
 	start, err := d.Token()
 	if err != nil || start != json.Delim('{') || !utf8.Valid(call.Args) {
 		return ToolInput{}, false
 	}
-	key, err := d.Token()
-	var value string
-	if err != nil || d.Decode(&value) != nil {
-		return ToolInput{}, false
+	field := "query"
+	if call.Name == domain.ToolGetPost {
+		field = "post_id"
 	}
-	end, err := d.Token()
-	if err != nil || end != json.Delim('}') {
+	var input ToolInput
+	var value string
+	for d.More() {
+		key, err := d.Token()
+		var v string
+		if err != nil || d.Decode(&v) != nil || v == "" {
+			return ToolInput{}, false
+		}
+		switch {
+		case key == field && value == "":
+			value = v
+		case call.Name == domain.ToolSiteSearch && key == "scope" && v == string(domain.ScopeCurrentCircle) && !input.CurrentCircle:
+			input.CurrentCircle = true
+		default:
+			return ToolInput{}, false
+		}
+	}
+	if end, err := d.Token(); err != nil || end != json.Delim('}') {
 		return ToolInput{}, false
 	}
 	if _, err = d.Token(); err != io.EOF {
@@ -151,10 +167,10 @@ func decodeToolInput(call ToolCall, limit int) (ToolInput, bool) {
 	}
 	if call.Name == domain.ToolGetPost {
 		id, err := uuid.Parse(value)
-		return ToolInput{PostID: id}, key == "post_id" && len(value) == 36 && err == nil && id != uuid.Nil
+		return ToolInput{PostID: id}, len(value) == 36 && err == nil && id != uuid.Nil
 	}
-	value = strings.TrimSpace(value)
-	return ToolInput{Query: value}, key == "query" && value != "" && utf8.RuneCountInString(value) <= limit
+	input.Query = strings.TrimSpace(value)
+	return input, input.Query != "" && utf8.RuneCountInString(input.Query) <= limit
 }
 
 // record 只登记实际返回的材料。站内同帖共享编号，详情仍按本次文本消耗预算。
@@ -171,7 +187,7 @@ func (s *ReplySession) record(name domain.ToolName, in ToolInput, items []ToolSo
 			}
 		} else {
 			if src.PostID == uuid.Nil || src.CircleID == uuid.Nil ||
-				s.scope.Scope != domain.ScopeAllPublic && src.CircleID != s.scope.CircleID ||
+				(in.CurrentCircle || s.scope.Scope != domain.ScopeAllPublic) && src.CircleID != s.scope.CircleID ||
 				name == domain.ToolSiteSearch && src.PostID == s.scope.PostID ||
 				name == domain.ToolGetPost && src.PostID != in.PostID {
 				continue

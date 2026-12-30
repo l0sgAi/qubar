@@ -50,7 +50,7 @@ func fastWebTool(t *testing.T, c conf.AiAgent, handler http.HandlerFunc) *webSea
 	if err != nil {
 		t.Fatal(err)
 	}
-	tool, ok := NewWebSearchTool(agentapp.ResolveReplySearch(c), "本周摄影展几点开幕")
+	tool, ok := NewWebSearchTool(agentapp.ResolveReplySearch(c))
 	if !ok {
 		t.Fatal("未启用 Fast")
 	}
@@ -205,7 +205,7 @@ func TestWebSearchProviderSubstitution(t *testing.T) {
 	t.Parallel()
 	stub := &stubReplySearch{}
 	scope := webScope()
-	tool := &webSearchTool{source: stub, apiKey: "fixture", question: "周末摄影展", consume: func(context.Context, uuid.UUID, int, int) error { return nil }}
+	tool := &webSearchTool{source: stub, apiKey: "fixture", consume: func(context.Context, uuid.UUID, int, int) error { return nil }}
 	s := webSession(t, scope, webPolicy(scope), tool)
 	got, err := s.Execute(t.Context(), webCall("a"))
 	if err != nil || got.Status != agentapp.ToolOK || stub.calls != 1 || len(got.Materials) != 1 || got.Materials[0].Title != "新供应商" {
