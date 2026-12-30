@@ -12,6 +12,11 @@ func TestPrivacyFormatPairs(t *testing.T) {
 	for _, tc := range []struct {
 		name, private, public string
 	}{
+		{"短授权头", "X-Auth-Token: a1b2C", "API Key：GPT-4o 配置教程"},
+		{"短令牌头", "X-Session-Token: demo", "API Key：GPT-5.1 配置教程"},
+		{"请求头值含连字符", "X-API-Key: abc-1234 请求失败", "API Key: DeepSeek-V3 教程"},
+		{"等号赋值优先", "API Key=abc-1234 连接失败", "API Key: Python 3.12 示例"},
+		{"短值和后续说明", "token: a1b2C 失效", "API Key: OAuth2 认证方式"},
 		{"口令特殊字符", "password: P@ssw0rd!", "password: how to reset a forgotten password"},
 		{"无线网络口令", "WiFi 密码：Test!1234", "WiFi 密码：如何找回路由器的管理员密码"},
 		{"带符号的请求头", "X-API-Key: !abc1234-sample", "API Key：GPT-5 配置教程"},

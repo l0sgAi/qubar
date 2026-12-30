@@ -18,10 +18,13 @@ var privateLiteral = regexp.MustCompile("(?i)" + strings.Join([]string{
 
 // 配置前缀可由环境变量名或 HTTP 头提供，例如 AWS_SECRET_ACCESS_KEY、X-API-Key。
 // 冒号后的裸值按可见 ASCII 整段提取，避免在 !、@ 等口令字符前截断。
-var credentialAssignment = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(` +
+var credentialAssignment = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])((?:[a-z0-9]+[_-])*(?:` +
 	`api[_ -]?key|(?:access|refresh|api|id)[_ -]?token|token|(?:secret[_ -]?)?access[_ -]?key(?:[_ -]?(?:id|secret))?|` +
 	`(?:client[_ -]?)?secret(?:[_ -]?key)?|password|passwd|pwd|cookie|密钥|密码` +
-	`)["']?\s*(?:=\s*["']?[^\s"',;，。！？]+|[:：]\s*(?:["'][^"']+["']|([!-~]+)))`)
+	`))["']?\s*(?:=\s*["']?[^\s"',;，。！？]+|[:：]\s*(?:["'][^"']+["']|([!-~]+)))`)
+
+// 识别标题中形如“产品名-版本号”的单个术语，不依赖具体产品名或问法。
+var productVersion = regexp.MustCompile(`(?i)^[a-z]+[-.]?v?[0-9]+(?:\.[0-9]+)*[a-z]*$`)
 
 var authValue = regexp.MustCompile(`(?i)\b(bearer|basic)\s+([a-z0-9._~+/=-]+)`)
 
@@ -43,14 +46,14 @@ func containsPrivateData(query string) bool {
 		if bareValue == "" || strings.ContainsAny(field, "_-") || len(bareValue) >= 16 {
 			return true
 		}
-		// 口令可含任意标点。自然语言标题中的短型号（如 GPT-5）本身不构成密钥赋值。
-		switch strings.ToLower(field) {
-		case "password", "passwd", "pwd", "密码", "cookie", "secret", "密钥":
-			if strings.IndexFunc(bareValue, func(r rune) bool { return !unicode.IsLetter(r) }) >= 0 {
-				return true
-			}
+		// 带空格的自然语言标签后跟型号和说明，例如“API Key：GPT-5.1 配置教程”。
+		// 上面已经处理结构化字段、显式赋值和带引号的值，不会放行同形的请求头。
+		atEnd := strings.HasSuffix(query, bareValue)
+		if strings.Contains(field, " ") && !atEnd && productVersion.MatchString(bareValue) {
+			continue
 		}
-		if len(bareValue) >= 6 && (strings.ContainsAny(bareValue, "0123456789_~+=/-!@") || strings.HasSuffix(query, bareValue)) {
+		if strings.IndexFunc(bareValue, func(r rune) bool { return !unicode.IsLetter(r) }) >= 0 ||
+			len(bareValue) >= 6 && atEnd {
 			return true
 		}
 	}
