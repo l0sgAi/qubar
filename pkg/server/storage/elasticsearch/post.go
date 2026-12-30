@@ -48,6 +48,12 @@ type PostListResponse struct {
 // excludeCircleIDs: 查看者不可见的私密圈（must_not，见 excludeCircles）
 // 返回：帖子列表响应（包含帖子列表、总数、分页信息）
 func SearchPosts(ctx context.Context, keyword string, circleID uuid.UUID, excludeCircleIDs []uuid.UUID, size int, searchAfter []interface{}) (*PostListResponse, error) {
+	index := CandidateIndex{Client: Client, Index: GetPostIndexName()}
+	return index.SearchPosts(ctx, keyword, circleID, excludeCircleIDs, size, searchAfter)
+}
+
+// SearchPosts 允许按服务端指定索引执行原分类检索，隔离集成测试和线上索引。
+func (idx CandidateIndex) SearchPosts(ctx context.Context, keyword string, circleID uuid.UUID, excludeCircleIDs []uuid.UUID, size int, searchAfter []interface{}) (*PostListResponse, error) {
 	// 默认每页 20 条
 	if size <= 0 || size > 100 {
 		size = 20
@@ -60,13 +66,13 @@ func SearchPosts(ctx context.Context, keyword string, circleID uuid.UUID, exclud
 	}
 
 	// 使用帖子索引名称
-	postIndex := GetPostIndexName()
+	search := idx.Client.Search
 
-	res, err := Client.Search(
-		Client.Search.WithContext(ctx),
-		Client.Search.WithIndex(postIndex),
-		Client.Search.WithBody(bytes.NewReader(queryJSON)),
-		Client.Search.WithTrackTotalHits(true),
+	res, err := search(
+		search.WithContext(ctx),
+		search.WithIndex(idx.Index),
+		search.WithBody(bytes.NewReader(queryJSON)),
+		search.WithTrackTotalHits(true),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to search: %w", err)

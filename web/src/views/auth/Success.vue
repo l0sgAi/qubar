@@ -21,7 +21,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import { NCard, NButton, NScrollbar, useMessage } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -96,6 +96,8 @@ onMounted(async () => {
 })
 
 // 消费 OAuth 跳转前暂存的站内回跳地址（一次性，读后即删），无则回主页
+let redirectTimer
+onBeforeUnmount(() => clearTimeout(redirectTimer))
 const consumeReturnPath = () => {
   const path = sessionStorage.getItem(OAUTH_RETURN_PATH_KEY)
   sessionStorage.removeItem(OAUTH_RETURN_PATH_KEY)
@@ -122,13 +124,11 @@ const handleLoginSuccess = (tokenValue, expire, email) => {
   // })
 
   // 自动跳转到回跳地址或主页
-  setTimeout(() => {
-    router.push(consumeReturnPath())
-  }, 1500)
+  redirectTimer = setTimeout(handleEnterCommunity, 1500)
 }
 
 const handleEnterCommunity = () => {
-  // 跳转到回跳地址或系统主页
+  clearTimeout(redirectTimer)
   router.push(consumeReturnPath())
 }
 </script>

@@ -151,6 +151,8 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { NCard, NAvatar, NIcon, NInput, NButton, NSpin, NTag } from 'naive-ui'
+import { auth } from '@/utils/auth'
+import { useProfileSearch } from '@/composables/useProfileSearch'
 import { useI18n } from 'vue-i18n'
 import { useFormatNumber } from '@/utils/i18n'
 import { getMyCircles, getUserCircles } from '@/api/post'
@@ -205,7 +207,8 @@ const roleOptions = computed(() => [
 ])
 
 // searchKey 是输入框内容；keyword / role 是当前列表实际对应的查询条件
-const searchKey = ref('')
+const { initial, allowed, route } = useProfileSearch(props, 'groups')
+const searchKey = ref(initial)
 const keyword = ref('')
 const role = ref(ROLE_ALL)
 
@@ -240,6 +243,7 @@ const isCursorError = (error) => error?.code === 400 && /search_after/i.test(err
 // 拉取圈子：append=true 表示用游标追加下一页
 const fetchCircles = async (append = false) => {
   if (append && (loading.value || !searchAfter.value)) return
+  if (!allowed(keyword.value, role.value)) return
   const seq = ++requestSeq
   const query = { keyword: keyword.value, role: role.value }
   loading.value = true
@@ -271,6 +275,7 @@ const fetchCircles = async (append = false) => {
     }
   } catch (error) {
     if (seq !== requestSeq) return
+    if (!allowed(query.keyword, query.role)) return
     // 游标失效：丢弃游标，从首页重新加载
     if (append && isCursorError(error)) {
       reload()
@@ -305,6 +310,7 @@ const cancelPendingSearch = () => {
 const applyKeyword = () => {
   cancelPendingSearch()
   const next = searchKey.value.trim()
+  if (!allowed(next, role.value)) return
   // 条件未变时不重复请求；上次失败则允许重试
   if (next === keyword.value && !loadError.value) return
   keyword.value = next
@@ -319,12 +325,13 @@ watch(searchKey, (value) => {
     applyKeyword()
     return
   }
-  searchTimer = setTimeout(applyKeyword, SEARCH_DEBOUNCE)
+  if (isMine.value || auth.isAuthenticated()) searchTimer = setTimeout(applyKeyword, SEARCH_DEBOUNCE)
 })
 
 // === 角色筛选 ===
 const selectRole = (value) => {
   if (role.value === value) return
+  if (!allowed(searchKey.value.trim(), value)) return
   role.value = value
   // 输入框里尚未生效的关键字一并应用，保证列表与输入框一致
   cancelPendingSearch()
@@ -416,6 +423,11 @@ watch(() => props.active, (next, prev) => {
 // 支持 hover URL / 右键新标签页；此处不再监听点击（旧版 emit+push 会双跳转）
 
 onMounted(() => {
+  if (initial && allowed(initial)) {
+    keyword.value = initial
+    const selected = Number(route.query.role)
+    if (Object.hasOwn(ROLE_KEYS, selected)) role.value = selected
+  }
   nextTick(() => fetchCircles(false))
   if (isMine.value) {
     clockTimer = setInterval(() => {
@@ -425,6 +437,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  requestSeq++
   if (observer) observer.disconnect()
   cancelPendingSearch()
   if (clockTimer) clearInterval(clockTimer)

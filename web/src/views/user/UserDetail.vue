@@ -187,7 +187,7 @@ const { setTitleData } = usePageTitle()
 const { t, locale } = useI18n()
 
 // 当前激活的标签页
-const activeTab = ref('posts')
+const activeTab = ref(route.query?.tab === 'groups' ? 'groups' : 'posts')
 
 // 是否机器人（role=2）
 const isBot = computed(() => userInfo.value.role === 2)
@@ -367,6 +367,7 @@ onMounted(() => {
 // 从一个用户主页跳到另一个（如关注列表 → 主页）时路由组件复用，需要重新加载
 watch(() => route.params.id, (id, oldId) => {
   if (!id || id === oldId || route.name !== 'user-detail') return
+  activeTab.value = route.query?.tab === 'groups' ? 'groups' : 'posts'
   followStats.value = null
   followStatsSettled.value = false
   fetchUserInfo()

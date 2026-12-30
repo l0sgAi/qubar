@@ -71,7 +71,7 @@ export const routes = [
     meta: { titleKey: 'title.privacy' }
   },
   {
-    // 搜索页：访客可读（/post/list /circle/list /user/search 已开放 anonymous）
+    // 访客可打开搜索框，提交和带词直达由页面引导登录。
     path: '/search',
     name: 'search',
     component: () => import('@/views/feed/SearchResults.vue'),

@@ -28,6 +28,115 @@
       ]
     }
   },
+  "420": {
+    "e9444eb71378ef6ee809a25d036734a35ce26e203a1ae1f9137ff63020a66fd3": {
+      "expected": "访客输入不请求检索，提交引导登录，取消保留输入且隐藏旧结果。",
+      "cases": [
+        "vitest"
+      ]
+    },
+    "f1fbae77f25ec0b78833f64daf3b49395dce8d364716c0a9d6a002f8a7c82281": {
+      "expected": "登录恢复词、范围和分类，过期或换号清理旧结果。",
+      "cases": [
+        "vitest",
+        "search_visibility"
+      ]
+    },
+    "8a12cb8ad0dbfa83e4ec1e579979326e0408e82eb50f37d368cc28cc35f0e6ab": {
+      "expected": "主动搜索未登录返回未授权且不检索，公开浏览保持开放。",
+      "cases": [
+        "search_auth",
+        "search_visibility",
+        "vitest"
+      ]
+    },
+    "0aff39bbc131229440877d809de1b07ac63234a0803b85d92e2329d35eea36a2": {
+      "expected": "主页仅关键词筛选需登录，保留圈内空词选人。",
+      "cases": [
+        "search_auth",
+        "vitest"
+      ]
+    },
+    "a651f76768142b71d090e8d7c16cd61ed5896f8666b96129d111719aad41d832": {
+      "expected": "回车与图标默认综合，分类链接和空白提交符合原契约。",
+      "cases": [
+        "vitest",
+        "search_queries"
+      ]
+    },
+    "bbdae195cb202b0a3933ffba1a7cf979d861bcafc4c06834b064804be0dc5dc4": {
+      "expected": "结果按相关性穿插，可辨类型并直达详情，用户卡不含邮箱。",
+      "cases": [
+        "vitest",
+        "search_window",
+        "search_visibility"
+      ]
+    },
+    "392dcf9fdc19b86f7beda58daaa2da549a6525f1f6e298e61584d647fddbdc34": {
+      "expected": "换词、切标签保留目标范围，圈内仅当前圈帖子。",
+      "cases": [
+        "vitest",
+        "search_visibility"
+      ]
+    },
+    "799c88446a12e35a3fc8c7bfd4ade3f3df480a115620d1116cbde67e7c0aa1b8": {
+      "expected": "设计记录排序、窗口、游标和日常输入，确定性排序不比较跨索引分数。",
+      "cases": [
+        "search_window",
+        "search_queries"
+      ]
+    },
+    "6376a3dc1438a88233e5a26eefb0892093274d587d6d35346d6a5245a2a6f62e": {
+      "expected": "跨类型键唯一，分页次序与一次读取相同，窗口上限结束。",
+      "cases": [
+        "search_window",
+        "search_queries"
+      ]
+    },
+    "e8163058ad4dfae95aa4a54c5740e092352580e4a7ada2888ae32d0f733c9d5c": {
+      "expected": "游标与查看者、查询和范围绑定，当前权限随退圈下架变化即时重查。",
+      "cases": [
+        "search_cursor",
+        "search_cache",
+        "search_circle",
+        "search_visibility"
+      ]
+    },
+    "6aa0e53323e8f31e89955a624774953d81bc01acc6227bbed8f2c68737c901db": {
+      "expected": "部分失败保留可见结果并重搜，全部失败区别于真实空结果。",
+      "cases": [
+        "search_failure",
+        "vitest"
+      ]
+    },
+    "93fde17dd22023116f651190ad18b00e486aa658bc60ebb333edc3c2600a550e": {
+      "expected": "登录、访客浏览和受限路径与前后端契约一致。",
+      "cases": [
+        "search_auth",
+        "search_visibility",
+        "vitest"
+      ]
+    },
+    "340fc99dc8aa84fc5bd958784c4848581c2840bb303473de8332b522428c62d5": {
+      "expected": "验证十九项双页宽一致性、符号词和两种模式前两页样本，预算另见设计。",
+      "cases": [
+        "search_window",
+        "search_queries",
+        "search_daily_es",
+        "search_latency"
+      ]
+    },
+    "78308c73d14c2e5049b599441c2fadd53f9e591b237203957aa3f677fe6be818": {
+      "expected": "中英文入口、异常恢复及前后端验证，独立索引覆盖搜索。",
+      "cases": [
+        "verify",
+        "web_check",
+        "integration",
+        "vitest",
+        "search_visibility"
+      ]
+    }
+  },
   "327": {
     "384e50d65f57d5b6afaea1b9120e00de861ef773fcdaaad593e330cac6316add": {
       "expected": "服务端只在指定的绝对时间窗、圈子 UUID、已认证测试账号 UUID 和原压测脚本的固定文案模板全部匹配时，让新帖直接发布。批次未配置、配置有误、时窗外及不匹配的请求走既有审核流程。",

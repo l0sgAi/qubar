@@ -562,7 +562,7 @@ async function handleLogin() {
       email: loginData.value.email,
       password: loginData.value.password
     })
-    auth.setToken(res.data.token)
+    auth.setToken(res.data.token, res.data.expire)
     auth.saveDeviceId(res.data.device_id)
     message.success(t('login.messages.loginSuccess'))
     redirectAfterAuth()

@@ -179,6 +179,7 @@
 <script setup>
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { NCard, NAvatar, NIcon, NTag, NInput, NButton, NSpin, useMessage } from 'naive-ui'
+import { useProfileSearch } from '@/composables/useProfileSearch'
 import { useI18n } from 'vue-i18n'
 import { getMyPosts, getUserPosts } from '@/api/post'
 import { useFormatTime, useFormatNumber } from '@/utils/i18n'
@@ -222,7 +223,11 @@ const emit = defineEmits(['edit', 'delete', 'total-change'])
 // 移动端门户不提供帖子编辑 / 删除（见 docs/mobile-adaptation-plan.md 2.3）
 const mobileShell = useMobileShell()
 
-const searchKey = ref('')
+const { initial, allowed } = useProfileSearch(props, 'posts')
+const searchKey = ref(initial)
+// 翻页始终沿用已提交的条件，输入中的草稿不参与浏览请求。
+const keyword = ref('')
+let requestSeq = 0
 const loading = ref(false)
 // 整页刷新态（首次加载 / 关键字搜索 / 清空搜索）：与「追加下一页」区分，
 // 用于在列表已有数据时也展示 loading 覆盖层
@@ -261,14 +266,16 @@ const transformPost = (p) => ({
 // 拉取帖子：append=true 表示追加下一页
 // 数据源由 userId 决定 —— /post/my（我的）或 /post/user/:userId（他人）
 const fetchPosts = async (append = false) => {
-  if (loading.value) return
+  if (append && loading.value) return
+  if (!allowed(keyword.value)) return
+  const seq = ++requestSeq
   loadFailed.value = false
   loading.value = true
   // 非追加（首页 / 新搜索）属于整页刷新，触发 loading 覆盖层
   refreshing.value = !append
   try {
     const params = { size: PAGE_SIZE }
-    if (searchKey.value) params.keyword = searchKey.value
+    if (keyword.value) params.keyword = keyword.value
     if (append && searchAfter.value) {
       // 游标原样透传，不解析/不重新序列化（axios 会自动 URL-encode）
       params.search_after = searchAfter.value
@@ -278,6 +285,7 @@ const fetchPosts = async (append = false) => {
       ? await getUserPosts(props.userId, params)
       : await getMyPosts(params)
 
+    if (seq !== requestSeq) return
     const data = res.data || {}
     const list = (data.posts || []).map(transformPost)
     posts.value = append ? [...posts.value, ...list] : list
@@ -287,27 +295,35 @@ const fetchPosts = async (append = false) => {
     hasMore.value = !!data.search_after
 
     // 仅在「非追加 + 无关键字」时上报真实总数，避免搜索结果数污染 Tab 徽标
-    if (!append && !searchKey.value) {
+    if (!append && !keyword.value) {
       emit('total-change', data.total || 0)
     }
   } catch (error) {
+    if (seq !== requestSeq || !allowed(keyword.value)) return
     loadFailed.value = true
     console.error('获取帖子列表失败:', error)
     message.error(error.message || t('common.operationFailed'))
   } finally {
-    loading.value = false
-    refreshing.value = false
+    if (seq === requestSeq) {
+      loading.value = false
+      refreshing.value = false
+    }
   }
 }
 
 // 关键字搜索（按钮 / 回车主动触发，服务端匹配）
 const handleSearch = () => {
+  const next = searchKey.value.trim()
+  if (!allowed(next)) return
+  keyword.value = next
+  posts.value = []
   searchAfter.value = ''
   hasMore.value = false
   fetchPosts(false)
 }
 
 const handleSearchClear = () => {
+  keyword.value = ''
   searchAfter.value = ''
   hasMore.value = false
   fetchPosts(false)
@@ -315,6 +331,7 @@ const handleSearchClear = () => {
 
 // 重置列表并从首页重新拉取（切换目标用户 / 离开 Tab 清搜索时使用）
 const resetAndFetch = () => {
+  keyword.value = ''
   searchKey.value = ''
   searchAfter.value = ''
   hasMore.value = false
@@ -373,10 +390,12 @@ const handleAction = (key, post) => {
 }
 
 onMounted(() => {
+  if (initial && allowed(initial)) keyword.value = initial
   fetchPosts(false)
 })
 
 onBeforeUnmount(() => {
+  requestSeq++
   if (observer) observer.disconnect()
 })
 </script>

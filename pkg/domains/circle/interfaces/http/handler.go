@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 
 	"interestBar/pkg/domains/circle/application"
 	"interestBar/pkg/domains/circle/domain"
@@ -72,6 +73,9 @@ type GetCirclesRequest struct {
 
 // GetCircles GET /circle/list
 func (h *Handler) GetCircles(c appctx.AppContext) {
+	if _, ok := requireUserID(c); !ok {
+		return
+	}
 	var req GetCirclesRequest
 	if err := c.BindQuery(&req); err != nil {
 		logger.Log.Error("Invalid request parameters: " + err.Error())
@@ -224,6 +228,11 @@ func (h *Handler) GetUserCircles(c appctx.AppContext) {
 	if err := c.BindQuery(&req); err != nil {
 		logger.Log.Error("Invalid request parameters: " + err.Error())
 		httputil.BadRequest(c, "Invalid request parameters")
+		return
+	}
+	req.Keyword = strings.TrimSpace(req.Keyword)
+	if req.Keyword != "" && viewerID == uuid.Nil {
+		httputil.Unauthorized(c, "Search requires login")
 		return
 	}
 

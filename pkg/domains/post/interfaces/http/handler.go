@@ -3,6 +3,7 @@ package http
 
 import (
 	"encoding/json"
+	"strings"
 
 	"interestBar/pkg/domains/post/application"
 	"interestBar/pkg/domains/post/domain"
@@ -119,7 +120,10 @@ type GetPostsRequest struct {
 
 // GetPosts GET /post/list
 func (h *Handler) GetPosts(c appctx.AppContext) {
-	viewerID, _ := requireUserIDAllowAnon(c)
+	viewerID, ok := requireUserID(c)
+	if !ok {
+		return
+	}
 
 	var req GetPostsRequest
 	if err := c.BindQuery(&req); err != nil {
@@ -132,7 +136,7 @@ func (h *Handler) GetPosts(c appctx.AppContext) {
 	if req.CircleID != "" {
 		var err error
 		circleID, err = uuid.Parse(req.CircleID)
-		if err != nil {
+		if err != nil || circleID == uuid.Nil {
 			httputil.BadRequest(c, "Invalid circle_id")
 			return
 		}
@@ -145,6 +149,10 @@ func (h *Handler) GetPosts(c appctx.AppContext) {
 	}
 
 	result, err := h.svc.SearchPosts(c, viewerID, req.Keyword, circleID, size, searchAfter)
+	if application.IsCircleNotAvailableErr(err) {
+		httputil.Forbidden(c, "Circle unavailable")
+		return
+	}
 	if err != nil {
 		logger.Log.Error("Failed to search posts: " + err.Error())
 		httputil.SearchError(c, err, "Failed to search posts")
@@ -216,6 +224,11 @@ func (h *Handler) GetUserPosts(c appctx.AppContext) {
 	if err := c.BindQuery(&req); err != nil {
 		logger.Log.Error("Invalid request parameters: " + err.Error())
 		httputil.BadRequest(c, "Invalid request parameters")
+		return
+	}
+	req.Keyword = strings.TrimSpace(req.Keyword)
+	if req.Keyword != "" && viewerID == uuid.Nil {
+		httputil.Unauthorized(c, "Search requires login")
 		return
 	}
 

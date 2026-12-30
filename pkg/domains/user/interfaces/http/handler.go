@@ -97,6 +97,9 @@ func (h *Handler) UpdateProfile(c appctx.AppContext) {
 
 // SearchUsers GET /user/search —— 搜索用户。
 func (h *Handler) SearchUsers(c appctx.AppContext) {
+	if _, ok := requireUserID(c); !ok {
+		return
+	}
 	var req SearchUsersRequest
 	if err := c.BindQuery(&req); err != nil {
 		logger.Log.Error("Invalid request parameters: " + err.Error())

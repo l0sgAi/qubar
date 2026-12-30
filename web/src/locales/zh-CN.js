@@ -1455,6 +1455,17 @@ export default {
     }
   },
   search: {
+    all: '综合',
+    partial: '部分结果暂时无法加载，请重新搜索。',
+    inCircle: '本圈',
+    site: '切回全站',
+    empty: '没有找到相关结果',
+    more: '加载更多',
+    scopeDenied: '此圈子暂不可访问，已保留搜索范围。',
+    expired: '搜索结果已过期，请重新搜索。',
+    login: '登录后即可搜索',
+    signIn: '登录 / 注册',
+    cancel: '暂时不了',
     emptyKeyword: '请输入搜索关键词',
     unknownCircle: '未知圈子',
     untitled: '无标题',

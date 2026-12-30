@@ -1,13 +1,13 @@
 # 访客模式 API 对接文档（前端迁移指南）
 
-> **背景**：后端已开放 15 个接口给未登录访客（anonymous）。本文档说明前端需要做的对接调整。
+> **背景**：后端区分访客公开浏览和登录后主动搜索（#420）。本文档说明前端需要做的对接调整。
 > **对应实现**：分支 `feature/guest-auth-refactor-20260718`，详见 [guest-access-analysis.md](guest-access-analysis.md)。
 
 ---
 
 ## 0. TL;DR —— 前端三件事
 
-1. **新增「访客可读」接口清单**：以下 15 个接口**未登录也能正常调用**，不再返回 401。
+1. **新增「访客可读」接口清单**：以下公开浏览接口**未登录也能正常调用**，不再返回 401。
 2. **统一鉴权头处理**：所有接口都通过 `satoken: <token>` 请求头传 token；访客请求**不带该头**即可。
 3. **理解「登录态降级字段」**：部分接口在匿名访问时，个性化字段（`is_liked`/`is_collected`/`is_joined`）会返回 `false`，浏览历史不会记录——这是**预期行为**，不是 bug。
 
@@ -53,26 +53,24 @@ satoken: <登录成功后返回的 token 字符串>
 
 ---
 
-## 2. 访客可读接口清单（本次新增 15 个）
+## 2. 访客可读接口清单
 
 > 以下接口在改造前都返回 401，现在访客可正常调用。
 
-### 2.1 纯只读（B 级，handler 不读用户身份）
+### 2.1 公开浏览
 
-这些接口对访客和登录用户**完全无差别**——响应内容不依赖登录态。
+沿用私密圈与帖子可见性校验。
 
 | 接口 | 方法 | 说明 | 访客与登录差异 |
 |---|---|---|---|
 | `/category/get` | GET | 分类列表 | 无差异 |
-| `/user/search` | GET | 搜索用户 | 无差异 |
 | `/user/detail/:id` | GET | 用户公开主页 | 无差异 |
-| `/circle/list` | GET | 搜索圈子 | 无差异 |
 | `/circle/active` | GET | 近期活跃圈子榜 | 无差异 |
-| `/circle/user` | GET | 指定用户加入的圈子 | 无差异 |
+| `/circle/user` | GET | 指定用户加入的圈子 | 仅无关键词可匿名 |
+| `/post/user/:user_id` | GET | 指定用户的帖子 | 仅无关键词可匿名 |
 | `/circle/posts` | GET | 圈内帖子列表 | 无差异 |
-| `/post/list` | GET | 搜索帖子 | 无差异 |
 
-**前端无需特殊处理**——直接去掉这些接口调用前的登录拦截即可。
+主页筛选的 `keyword` 去掉首尾空白后为空时可匿名翻页，否则先引导登录。
 
 ### 2.2 带个性化字段的只读（C 级，登录态降级）
 
@@ -120,12 +118,14 @@ satoken: <登录成功后返回的 token 字符串>
 
 ---
 
-## 3. 仍需登录的接口（保持 401 行为）
+## 3. 需登录的接口
 
-以下接口**未对访客开放**，前端原拦截逻辑保留：
+主动搜索的首页、翻页、空词和旧游标均须提供有效会话。详情见[综合搜索契约](../unified-search-design.md)。
 
 | 接口 | 原因 |
 |---|---|
+| `POST /search/unified`、`GET /post/list`、`GET /circle/list`、`GET /user/search` | 主动搜索（含圈内、@ 选人） |
+| `GET /post/user/:user_id`、`GET /circle/user` | 提供非空白 keyword 时 |
 | `GET /user/get`、`PUT /user/update` | 个人资料读写 |
 | `POST /post/create`、`GET /post/my` | 发帖（状态由服务端决定，暂不支持草稿）、个人帖子列表 |
 | `POST /circle/create`、`/join`、`/leave`、`GET /circle/my` | 圈子写操作、我的圈子 |
@@ -135,7 +135,7 @@ satoken: <登录成功后返回的 token 字符串>
 | `POST /upload/*`（全部） | 文件上传（防滥用） |
 | `POST /auth/logout` | 登出 |
 
-这些接口的 401 响应不变，前端全局 401 拦截器继续生效。
+搜索 401 交给当前页面，保留原词和范围。
 
 ---
 
@@ -143,66 +143,13 @@ satoken: <登录成功后返回的 token 字符串>
 
 ### 4.1 全局请求拦截器调整
 
-**问题**：原有前端通常有「无 token → 拦截请求 + 跳登录页」的逻辑。现在部分接口允许无 token。
-
-**方案**：维护一份「访客可读接口白名单」（或反过来，「需登录接口黑名单」），在请求拦截器里：
-
-```js
-// 伪代码
-const GUEST_ACCESSIBLE = [
-  'GET /category/get',
-  'GET /user/search',
-  'GET /user/detail',  // 注意是 /user/detail/:id，按需匹配
-  'GET /circle/list',
-  'GET /circle/active',
-  'GET /circle/user',
-  'GET /circle/posts',
-  'GET /circle/detail',  // /circle/detail/:id
-  'GET /post/list',
-  'GET /post/user',      // /post/user/:user_id
-  'GET /post/detail',    // /post/detail/:id
-  'GET /post/home',      // 仅 tab=hot|latest 真正可读；recommend/following 会 401
-  'GET /comment/list',
-  'GET /comment/replies',
-  'GET /comment/detail', // /comment/detail/:id
-  'GET /trending',
-  'GET /discover',
-]
-
-function beforeRequest(config) {
-  const key = `${config.method.toUpperCase()} ${config.url}`
-  if (!token && !isGuestAccessible(key)) {
-    // 需登录但未登录 → 跳登录
-    redirectToLogin()
-    return
-  }
-  if (token) config.headers['satoken'] = token
-  // 访客可读接口不带 token 也 OK
-}
-```
+白名单见 `web/src/utils/guest-access.js`，按请求方法、路径与 query 判定。访客输入时不请求候选和结果，提交或直接访问搜索链接时提示「登录后即可搜索」。选择「登录 / 注册」后按 redirect 回到目标页，选择「暂时不了」保留现场。
 
 ### 4.2 全局 401 响应拦截器调整
 
-**关键**：`/post/home?tab=recommend|following` 在访客访问时也会返回 401。需要区分两种 401：
-
-- **登录态过期**（调用需登录接口返回 401）→ 清 token + 跳登录
-- **tab 不支持访客**（调用 `/post/home` 返回 401，message = `"This feed tab requires login"`）→ 不清 token，按业务降级（如切到 hot tab）
-
-```js
-function onResponseError(error) {
-  if (error.response?.status === 401) {
-    const msg = error.response.data?.message
-    if (msg === 'This feed tab requires login') {
-      // /post/home 的 tab 限制，不清 token，交给调用方处理
-      return Promise.reject(error)
-    }
-    // 真正的鉴权失败 → 清 token + 跳登录
-    clearToken()
-    redirectToLogin()
-  }
-  return Promise.reject(error)
-}
-```
+- 主动搜索返回 401 时，只清理对应的当前失效会话与结果，交页面提示登录，保留原词、范围与分类，避免硬跳首页。换号后丢弃旧响应。
+- `/post/home` 返回 `This feed tab requires login` 时保留会话并切换至公开 tab。
+- 其他需登录接口按原有鉴权流程处理。
 
 ### 4.3 个性化字段的访客态 UI
 
@@ -224,7 +171,7 @@ function onResponseError(error) {
 - 首页（`/`）→ 默认 `hot` tab
 - 帖子详情页（`/post/:id`）
 - 圈子详情页（`/circle/:id`）
-- 圈子列表/搜索页
+- 搜索页输入框（结果需登录）
 - 用户公开主页（`/user/:id`）
 - 热点页（`/trending`）
 - 发现页（`/discover`，本来就是）
@@ -295,11 +242,11 @@ GET /post/home?tab=recommend
 ### 5.3 登录用户带 token 访问访客可读接口
 
 ```http
-GET /post/list?size=20
+GET /post/home?tab=hot&size=20
 satoken: eyJhbGciOi...
 ```
 
-响应与访客一致，但如果该用户对某些帖子点过赞，未来扩展字段会带 `is_liked: true`（当前 `/post/list` 不回填该字段，仅 `/post/detail` 回填——这是原有行为，未变更）。
+登录时可回填当前用户的交互状态。
 
 ---
 
@@ -333,7 +280,7 @@ satoken: eyJhbGciOi...
 |---|---|---|---|
 | 200 | 200 | `"Success"` | 访客正常访问可读接口 |
 | 401 | 401 | `"This feed tab requires login"` | **仅** `/post/home?tab=recommend\|following` 访客访问 |
-| 401 | 401 | `"Token not found"` / `"Invalid or expired token"` | 需登录接口未带/带失效 token（原有行为，未变） |
+| 401 | 401 | `"Token not found"` / `"Invalid or expired token"` | 需登录接口未带/带失效 token |
 
 > 其他错误码（400/404/500 等）与登录态无关，未在本轮变更。
 
@@ -341,14 +288,15 @@ satoken: eyJhbGciOi...
 
 ## 8. 测试 checklist（前端自测）
 
-- [ ] 不带 token 访问 `/category/get`、`/user/search`、`/post/list` → 200
+- [ ] 不带 token 访问 `/category/get`、公开圈子的 `/circle/posts` → 200
+- [ ] 不带 token 访问 `/user/search`、`/post/list`、`/circle/list`、`/search/unified` → 401
 - [ ] 不带 token 访问 `/post/detail/:id` → 200，`is_liked=false`、`is_collected=false`
 - [ ] 不带 token 访问 `/post/home?tab=hot` → 200
 - [ ] 不带 token 访问 `/post/home?tab=recommend` → 401 `This feed tab requires login`
 - [ ] 不带 token 访问 `/post/home?tab=following` → 401 `This feed tab requires login`
 - [ ] 不带 token 访问 `/trending` → 200
 - [ ] 不带 token 访问 `/comment/list` → 200，评论的 `is_liked=false`
-- [ ] 带过期 token 访问 `/post/list` → 200（静默当访客，不 401）
+- [ ] 带过期 token 访问 `/post/list` → 401，原地引导登录
 - [ ] 带过期 token 访问 `/post/create` → 401（需登录接口原行为）
 - [ ] 登录后访问 `/post/detail/:id` 两次 → 第二次 `view_count` +1（验证计数未因访客路径回归）
 

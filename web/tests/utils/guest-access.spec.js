@@ -17,7 +17,7 @@ describe('isGuestAccessible', () => {
   })
 
   it('方法大小写不敏感，但方法必须匹配', () => {
-    expect(isGuestAccessible('get', '/post/list')).toBe(true)
+    expect(isGuestAccessible('get', '/circle/posts')).toBe(true)
     expect(isGuestAccessible('POST', '/post/list')).toBe(false)
     expect(isGuestAccessible('DELETE', '/post/detail/1')).toBe(false)
   })
@@ -35,6 +35,16 @@ describe('isGuestAccessible', () => {
   ])('访客 GET %s 可读，对应 POST %s 需要登录', (read, write) => {
     expect(isGuestAccessible('GET', read)).toBe(true)
     expect(isGuestAccessible('POST', write)).toBe(false)
+  })
+
+  it.each(['/post/user/id', '/circle/user'])('主页 %s 只允许匿名无词浏览和续页', path => {
+    expect(isGuestAccessible('GET', path + '?search_after=x&keyword=%20')).toBe(true)
+    expect(isGuestAccessible('GET', path + '?keyword=C%2B%2B')).toBe(false)
+    expect(isGuestAccessible('GET', path, { keyword: 'API Key 配置教程' })).toBe(false)
+  })
+
+  it.each(['/post/list', '/circle/list', '/user/search', '/search/unified'])('主动检索 %s 不能匿名', path => {
+    expect(isGuestAccessible('GET', path)).toBe(false)
   })
 
   it('非白名单接口不可读', () => {
