@@ -1,4 +1,4 @@
-import { beforeEach, afterEach, expect, it, vi } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { RouterView } from 'vue-router'
 import { completeSearchLogin, rememberSearchLogin, SMART_LOGIN_KEY } from '@/utils/search'
@@ -361,6 +361,58 @@ it('OAuth 完成到回跳之间换号，原词与模型动作都不得交给新�
   expect(sessionStorage.getItem(SMART_LOGIN_KEY)).toBeNull()
   await render(path)
   expect(ai.rewrite).not.toHaveBeenCalled()
+})
+
+describe.each([
+  ['智能回跳', true, true], ['普通回跳', true, false],
+  ['智能提交', false, true], ['普通提交', false, false]
+])('%s等待异步结果页时', (_, login, smart) => {
+  const path = '/search?q=Go+1.26&tab=all'
+  let resolve
+  beforeEach(async () => {
+    const page = new Promise(done => { resolve = done })
+    router = createTestRouter([
+      { path: '/success', name: 'success' }, { path: '/discover', component: SearchBox },
+      { path: '/search', name: 'search', component: () => page }, { path: '/home' }
+    ])
+    auth.setToken('A')
+    await render(login ? '/success' : '/discover', RouterView)
+    if (login) {
+      rememberSearchLogin(path, smart)
+      completeSearchLogin(router, path, 'A')
+    } else if (smart) {
+      await chooseSmart('Go 1.26')
+    } else {
+      await wrapper.get('input').setValue('Go 1.26')
+      await wrapper.get('form').trigger('submit')
+    }
+    await flushPromises()
+  })
+
+  it('换号后不交接旧词，新账号仍可主动访问同一地址', async () => {
+    auth.setToken('B')
+    resolve(SearchResults)
+    await flushPromises()
+    expect(ai.rewrite).not.toHaveBeenCalled()
+    for (const fn of Object.values(api)) expect(fn).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.fullPath).toBe('/home')
+    expect(wrapper.text()).not.toContain('Go 1.26')
+    await router.push(path)
+    await flushPromises()
+    expect(ai.rewrite).not.toHaveBeenCalled()
+    expect(api.all).toHaveBeenCalledTimes(1)
+    expect(api.all).toHaveBeenCalledWith({ keyword: 'Go 1.26', size: 20 }, 'B')
+  })
+
+  it('同一账号只执行一次所选搜索', async () => {
+    resolve(SearchResults)
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe(path)
+    expect(ai.rewrite).toHaveBeenCalledTimes(smart ? 1 : 0)
+    expect(api.all).toHaveBeenCalledTimes(1)
+    expect(api.all).toHaveBeenCalledWith(expect.objectContaining({ keyword: 'Go 1.26' }), 'A')
+    expect(api.all.mock.calls[0][0].rewrite_id).toBe(smart ? 'plan' : undefined)
+  })
 })
 
 it('帖子与综合分享改写，用户和圈子用原词，续页不重计，切回普通清游标', async () => {

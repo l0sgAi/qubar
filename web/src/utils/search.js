@@ -21,9 +21,15 @@ export async function openSearch(router, target, mode = 'normal') {
     return
   }
   const token = auth.getToken()
-  const action = { path, navigation: router.push(target) }
+  const action = { path }
   navigating.set(router, action)
+  // 异步加载结果页期间可能换号。必须在地址生效前拦住旧词，否则新账号会发起普通检索。
+  const stop = router.beforeResolve(to => {
+    if (navigating.get(router) !== action || to.fullPath !== path) return
+    if (token !== auth.getToken() || !auth.isAuthenticated()) return '/home'
+  })
   try {
+    action.navigation = router.push(target)
     const failure = await action.navigation
     if (navigating.get(router) !== action || token !== auth.getToken()) return
     const route = router.currentRoute.value
@@ -35,6 +41,7 @@ export async function openSearch(router, target, mode = 'normal') {
     if (mode !== 'tab') submissions.set(route, { token, mode })
     if (duplicate) searchRevision.value++
   } finally {
+    stop()
     if (navigating.get(router) === action) navigating.delete(router)
   }
 }
@@ -54,16 +61,16 @@ export function completeSearchLogin(router, path, loginToken) {
   // OAuth 成功页有短暂的欢迎动画，期间另一标签页可能已经切换账号。
   if (!loginToken || loginToken !== auth.getToken() || !auth.isAuthenticated()
     || typeof path !== 'string' || !path.startsWith('/') || path === '/') return router.push('/home')
-  if (!raw) return router.push(path)
+  if (router.resolve(path).name !== 'search') return router.push(path)
   try {
     const pending = JSON.parse(raw)
-    if (pending.path === path && pending.until > Date.now()) {
+    if (pending?.path === path && pending.until > Date.now()) {
       return openSearch(router, path, 'smart')
     }
   } catch {
     // 过期或无效的交接信息不影响普通搜索。
   }
-  return router.push(path)
+  return openSearch(router, path)
 }
 
 export async function takeSearchMode(router) {

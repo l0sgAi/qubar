@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 var privateLiteral = regexp.MustCompile("(?i)" + strings.Join([]string{
@@ -16,14 +17,22 @@ var privateLiteral = regexp.MustCompile("(?i)" + strings.Join([]string{
 }, "|"))
 
 // 配置前缀可由环境变量名或 HTTP 头提供，例如 AWS_SECRET_ACCESS_KEY、X-API-Key。
+// 冒号后的裸值按可见 ASCII 整段提取，避免在 !、@ 等口令字符前截断。
 var credentialAssignment = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(` +
 	`api[_ -]?key|(?:access|refresh|api|id)[_ -]?token|token|(?:secret[_ -]?)?access[_ -]?key(?:[_ -]?(?:id|secret))?|` +
 	`(?:client[_ -]?)?secret(?:[_ -]?key)?|password|passwd|pwd|cookie|密钥|密码` +
-	`)["']?\s*(?:=\s*["']?[^\s"',;，。！？]+|[:：]\s*(?:["'][^"']+["']|([a-z0-9._~+/=-]+)))`)
+	`)["']?\s*(?:=\s*["']?[^\s"',;，。！？]+|[:：]\s*(?:["'][^"']+["']|([!-~]+)))`)
 
 var authValue = regexp.MustCompile(`(?i)\b(bearer|basic)\s+([a-z0-9._~+/=-]+)`)
 
 func containsPrivateData(query string) bool {
+	// 仅规范化本地检查副本。网页复制的号码和请求头常用不换行空格分隔。
+	query = strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return ' '
+		}
+		return r
+	}, query)
 	if privateLiteral.MatchString(query) || containsPhoneNumber(query) {
 		return true
 	}
@@ -31,9 +40,17 @@ func containsPrivateData(query string) bool {
 		// 等号或带引号的值已经明确赋值。冒号后的首词若只是标题的一部分，
 		// 需再看字段写法和令牌特征，避免把“API Key: Google Cloud 如何配置”当成密钥。
 		field, bareValue := m[1], m[2]
-		if bareValue == "" || strings.ContainsAny(field, "_-") || len(bareValue) >= 16 ||
-			strings.ContainsAny(bareValue, "0123456789_~+=/-") ||
-			len(bareValue) >= 6 && strings.HasSuffix(query, bareValue) {
+		if bareValue == "" || strings.ContainsAny(field, "_-") || len(bareValue) >= 16 {
+			return true
+		}
+		// 口令可含任意标点。自然语言标题中的短型号（如 GPT-5）本身不构成密钥赋值。
+		switch strings.ToLower(field) {
+		case "password", "passwd", "pwd", "密码", "cookie", "secret", "密钥":
+			if strings.IndexFunc(bareValue, func(r rune) bool { return !unicode.IsLetter(r) }) >= 0 {
+				return true
+			}
+		}
+		if len(bareValue) >= 6 && (strings.ContainsAny(bareValue, "0123456789_~+=/-!@") || strings.HasSuffix(query, bareValue)) {
 			return true
 		}
 	}
@@ -63,7 +80,7 @@ var localPhone = regexp.MustCompile(`(?:^|[^0-9])(?:` +
 	`(?:[2-9]\d{2}[ .-]|\([2-9]\d{2}\)[ .-]?)[2-9]\d{2}[ .-]\d{4}` +
 	`)(?:[^0-9]|$)`)
 
-var internationalPhone = regexp.MustCompile(`(?:^|[^+0-9])\+[1-9]\d*(?:[\p{Zs}.-]?(?:\(\d{1,4}\)|\d+))*`)
+var internationalPhone = regexp.MustCompile(`(?:^|[^+0-9])\+[1-9]\d*(?:[ .-]?(?:\(\d{1,4}\)|\d+))*`)
 
 func containsPhoneNumber(query string) bool {
 	if localPhone.MatchString(query) {

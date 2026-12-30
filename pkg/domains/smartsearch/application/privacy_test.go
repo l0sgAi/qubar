@@ -12,6 +12,13 @@ func TestPrivacyFormatPairs(t *testing.T) {
 	for _, tc := range []struct {
 		name, private, public string
 	}{
+		{"口令特殊字符", "password: P@ssw0rd!", "password: how to reset a forgotten password"},
+		{"无线网络口令", "WiFi 密码：Test!1234", "WiFi 密码：如何找回路由器的管理员密码"},
+		{"带符号的请求头", "X-API-Key: !abc1234-sample", "API Key：GPT-5 配置教程"},
+		{"含空白的请求头", "X-API-Key:\u00a0!abc1234-sample", "API Key: Go 1.26 使用方法"},
+		{"不换行空格", "手机 138\u00a01234\u00a05678", "小米 15\u00a012800 毫安"},
+		{"窄不换行空格", "手机 138\u202f1234\u202f5678", "RTX\u202f5090 首发价"},
+		{"国际区号括号与空格", "联系 +1\u202f(202) 555-0123", "Bearer token-based authentication 教程"},
 		{"环境变量", "AWS_SECRET_ACCESS_KEY=exampleOnly123456", "AWS_SECRET_ACCESS_KEY 在哪里配置？"},
 		{"配置赋值", "api_key: abcdefghijklmnop", "API Key: Google Cloud 如何配置"},
 		{"冒号单值", "API Key: onlyletters", "API Key: Google Gemini 如何申请？"},
