@@ -16,6 +16,8 @@ SUITES = {
     "go_toolchain": [[*PY, "scripts/release/check_contracts.py", "GoToolchain"]],
     "markdown_module": [[*PY, "scripts/release/check_contracts.py", "MarkdownModule"]],
     "reply_docs": [[*PY, "scripts/release/check_contracts.py", "ReplyDocs"]],
+    "review_contracts": [[*PY, "scripts/test-review-contracts.py"]],
+    "issue_review": [["node", "--test", "--test-reporter=tap", "scripts/test-issue-review.cjs"]],
     "iac": [[*PY, "deploy/iac/test_toolchain.py"], [*PY, "scripts/release/check_contracts.py", "IaC"]],
     "agent": [[*PY, "scripts/test-agent-workflow.py"], [*PY, "scripts/test-ci-scope.py"],
               ["node", "--test", "--test-reporter=tap", "scripts/test-agent-gate.cjs", "scripts/test-claude-review.cjs"],

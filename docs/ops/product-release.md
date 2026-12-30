@@ -16,6 +16,12 @@ python3 -B scripts/release/rehearse.py --mode isolated --base origin/main --head
 python3 -B scripts/release/rehearse.py --mode isolated --base origin/main --head origin/develop --title 'release: v1.1.1 修复登录' --version-only
 ```
 
+## v1.1.1 发版后复核
+
+经维护者确认，#422 第 9 条的 8 条真实抽检调整为发版后由维护者直接调用机器人[逐条实测复核](../agent-reply-web-search.md#v111-真实抽检状态)，当前状态仍为 **unverified**。原 issue 正文和条款摘要保留。#432 的发布前独立回执改造暂缓。缺少实测时，报告的 `external` 和该条款为 `UNVERIFIED`，只阻断 `enable`。历史数据、降级返回和离线替身不能作为本版实测凭证。
+
+`reply_docs`、`verify`、`web_check`、`integration`、`reply_public_topics`、`reply_intent` 每一项仍须在 `deploy` 通过。正式发布继续要求当轮生产冒烟与真人账号审批。#421 默认关闭且仍需真实对照评测，#387 供应商准入与本版回复策略分别核验。发布后按[工作流复核清单](agent-workflow-runbook.md#426-验收与发布后复核)记录真实平台结果。
+
 ## 生产变更前的 IaC 预检
 
 涉及生产的运行必须先通过 changes 的 IaC 预检，再允许推送镜像、创建候选或执行生产操作。infra、migrate、deploy 逐作业校验同次归档。先查 `iac-preflight-<attempt>/preflight.json` 的版本、摘要、来源与失败阶段。工具链未就绪时停止，恢复后重跑全部作业。首次启用、配置权限、双源故障和版本回退见 [IaC 工具链手册](iac-toolchain.md)。工具链回退和 API rollback 分开处理。若 apply 已开始，先核对 state 和主机实际状态，禁止直接重放写入或回退数据库。

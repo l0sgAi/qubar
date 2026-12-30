@@ -92,6 +92,16 @@ python3 scripts/agent-workflow.py finish 80 --issue 42 --sha "$HEAD_SHA" --execu
 - 三个来源都没有时需求维度必然是 `unverified`，所以 PR 一定要在描述里写 `Closes #N`。
 - 审查能执行 PR 里的测试代码；只审同仓库 PR（fork PR 不审），与 `agent-fix` 跑 `make` 的信任边界相同。
 
+### #426 验收与发布后复核
+
+[#426 的验证段](https://github.com/l0sgAi/qubar/pull/426)记录了在 `954ceab` 上对真实历史需求 #420 的本地四维审查。结论为建议微调后开工（`revise`）。当时 `web/src/utils/request.js` 全局 401 跳转会打断访客浏览，`web/src/utils/guest-access.js` 需区分有无关键词，`pkg/composition/auth.go` 的可选登录对失效会话降级，`web/src/views/auth/Success.vue` 的回跳还需同其他登录入口对齐。验收核对原 PR、合并提交和验证段摘要。原配置为审查使用 `claude-opus-5-6`、开发工作流使用 `claude-sonnet-5-6`。#435 后 PR 审查模型从受保护的 develop 策略读取。
+
+离线用例解析真实入口与规则，用替身执行脚本。GitHub 事件投递、身份交换、真实模型质量、平台评论和限流表现仍为 **unverified**。入口同步到 main 后由维护者核验，记录每一步的运行链接、提交、策略版本、评语及差异。
+
+1. 在授权测试 issue 上验证新建带 `agent:triage` 和添加该标签的自动路径。相同标题和正文只应出现一次评语，变更正文后再触发应得到新标记。核对四维结论能指出代码事实及误杀风险，确认工作流没有更改标签或正文、派发开发或写 PR 状态。
+2. 分别核对有写权限的真人评论 `/review-issue`、无权评论及手动派发。显式重跑可再次评审，不能以两次手动派发判断自动去重。核对预算与限流记录。
+3. 在同仓 PR 核对模型、行内评论、三维结论和必需状态。按上文 #435 流程验证旧策略审查配置变更、合入后新策略生效及重审不复用旧结论。未获有效结果时保留未验证状态并按排障说明处理。
+
 ### `issue-review` 需求开工前审查（#424）
 
 独立工作流 `.github/workflows/issue-review.yml`，规则复用 `.agents/skills/issue-review/SKILL.md`（本地会话与 Actions 共用同一套四维清单），在写代码前把过度防御、现网代码冲突、过度工程化与 Mock 自嗨拦下来：

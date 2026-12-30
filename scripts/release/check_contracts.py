@@ -288,6 +288,8 @@ class ReplyDocs(unittest.TestCase):
                      "通过验证和审批前保持线上关闭", "新加坡非生产环境验证", "单次超时 4 秒", "P95 ≤ 2 秒",
                      "前五来源命中数 / 命中率", "实际费用与币种", "候选 SHA", "回复自然度", "端到端延迟"):
             self.assertIn(term, guide)
+        self.assertIn("发版后由维护者实测复核", guide)
+        self.assertIn("六项确定性检查仍阻断部署", guide)
         # 本地桩不能替代本版真实模型与搜索证据。每条样本必须明确记录状态。
         self.assertNotIn("| 未填 |", guide)
         rows = re.findall(r"(?m)^\| (.+?) \| [^|\n]+ \| (unverified|已实测[^|\n]+) \|$", guide)
