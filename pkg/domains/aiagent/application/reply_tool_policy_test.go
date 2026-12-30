@@ -67,7 +67,7 @@ func TestReplyToolPolicyFailClosed(t *testing.T) {
 		func(c *conf.AiAgentReplyTools) { c.AllowedTools = []string{"get_post", "get_post"} },
 		func(c *conf.AiAgentReplyTools) { c.AllowedTools = []string{"get_post", "other"} },
 		func(c *conf.AiAgentReplyTools) { c.MaxCalls = 4 },
-		func(c *conf.AiAgentReplyTools) { c.MaxWebCalls = 2 },
+		func(c *conf.AiAgentReplyTools) { c.MaxWebCalls = 4 },
 		func(c *conf.AiAgentReplyTools) { c.MaxResults = 6 },
 		func(c *conf.AiAgentReplyTools) { c.MaxRounds = -1 },
 		func(c *conf.AiAgentReplyTools) { c.TimeoutSec = 31 },
