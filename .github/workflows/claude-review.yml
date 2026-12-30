@@ -281,6 +281,7 @@ jobs:
             （工作流会在前面加三个维度的结论表，`summary` 里不用重复）。`summary` 用 Markdown，依次写：
             阻塞问题列表；验收标准逐条核对表；运行过的测试命令与结果；查过的老功能使用方与结论；未验证、需要人工确认的部分；非阻塞建议。
           claude_args: >-
+            --model claude-opus-5-6
             --max-turns 60
             --allowedTools "Read,Glob,Grep,mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh issue view:*),Bash(git log:*),Bash(git diff:*),Bash(git show:*),Bash(go test:*)"
             --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["pass","changes_requested"]},"blocking":{"type":"integer"},"dimensions":{"type":"object","properties":{"requirement":{"type":"object","properties":{"status":{"type":"string","enum":["pass","fail","unverified"]},"notes":{"type":"string"}},"required":["status","notes"]},"implementation":{"type":"object","properties":{"status":{"type":"string","enum":["pass","fail","unverified"]},"notes":{"type":"string"}},"required":["status","notes"]},"system":{"type":"object","properties":{"status":{"type":"string","enum":["pass","fail","unverified"]},"notes":{"type":"string"}},"required":["status","notes"]}},"required":["requirement","implementation","system"]},"summary":{"type":"string"}},"required":["verdict","blocking","dimensions","summary"]}'
