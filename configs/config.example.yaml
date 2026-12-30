@@ -223,7 +223,7 @@ aiagent:
     allowed_tools: []
     web_enabled: false
     max_calls: 3
-    max_web_calls: 1
+    max_web_calls: 1  # 1–3，缺省或 0 仍取 1。受 max_calls 和双日额度约束。
     max_results: 5
     max_rounds: 4
     timeout_sec: 30

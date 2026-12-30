@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -26,18 +25,18 @@ var (
 )
 
 type modelConversation struct {
-	policy                                    agentapp.EffectivePolicy
-	executor                                  agentapp.ToolExecutor
-	history                                   []*schema.Message
-	ids                                       map[string]bool
-	hasMaterials, webAttempted, siteAttempted bool
-	usage                                     agentapp.Usage
+	policy                        agentapp.EffectivePolicy
+	executor                      agentapp.ToolExecutor
+	history                       []*schema.Message
+	ids                           map[string]bool
+	hasMaterials, webLimitReached bool
+	usage                         agentapp.Usage
 }
 
 func (l *llmEino) GenerateWithTools(ctx context.Context, req agentapp.LLMRequest, p agentapp.EffectivePolicy, executor agentapp.ToolExecutor) (agentapp.ReplyDraft, agentapp.Usage, error) {
 	start := time.Now()
 	if !p.Enabled() || executor == nil || p.TimeoutSec <= 0 || p.TimeoutSec > 30 || p.MaxRounds <= 0 || p.MaxRounds > 4 ||
-		p.MaxCalls <= 0 || p.MaxCalls > 3 || p.WebSearch && p.MaxWebCalls != 1 {
+		p.MaxCalls <= 0 || p.MaxCalls > 3 || p.WebSearch && (p.MaxWebCalls < 1 || p.MaxWebCalls > 3) {
 		return agentapp.ReplyDraft{}, agentapp.Usage{}, errReplyBudget
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.TimeoutSec)*time.Second)
@@ -74,7 +73,7 @@ func (c *modelConversation) tools() []*schema.ToolInfo {
 	}
 	var tools []*schema.ToolInfo
 	for _, name := range []domain.ToolName{domain.ToolSiteSearch, domain.ToolGetPost, domain.ToolWebSearch} {
-		if c.policy.Allows(name) && (name != domain.ToolWebSearch || !c.webAttempted) {
+		if c.policy.Allows(name) && (name != domain.ToolWebSearch || !c.webLimitReached) {
 			tools = append(tools, toolSchema(name))
 		}
 	}
@@ -95,13 +94,16 @@ func (c *modelConversation) run(ctx context.Context, l *llmEino, req agentapp.LL
 		if !withinContext(c.history) {
 			return empty, errReplyBudget
 		}
+		if req.BeforeRound != nil && !req.BeforeRound(ctx) {
+			return empty, context.Canceled
+		}
 		tools := c.tools()
 		c.usage.Rounds++
 		msg, err := l.replyRound(ctx, req, c.history, tools)
 		if errors.Is(err, errToolsUnsupported) && c.usage.Rounds == 1 && len(tools) > 0 {
 			// 仅首次明确拒绝工具时，用原提示和参数普通生成一次，不重放历史。
 			c.usage.Fallback = agentapp.ToolUnsupported
-			c.history[0] = schema.SystemMessage(req.SystemPrompt)
+			c.history[0] = schema.SystemMessage(req.SystemPrompt + "\n本轮没有检索能力，不要声称已查证。可根据已有信息回答或说明无法核实。")
 			continue
 		}
 		if err != nil {
@@ -116,19 +118,13 @@ func (c *modelConversation) run(ctx context.Context, l *llmEino, req agentapp.LL
 		if !withinContext(append(c.history, msg)) {
 			return empty, errReplyBudget
 		}
-		if c.usage.Rounds == 1 && req.RequiredWebQuery != "" && c.policy.WebSearch && len(tools) > 0 {
-			msg.ToolCalls = prioritizeWeb(msg.ToolCalls, req.RequiredWebQuery)
-		}
-		if req.RequiredSiteQuery != "" && c.policy.SiteSearch && len(tools) > 0 && !c.siteAttempted && !containsTool(msg.ToolCalls, domain.ToolSiteSearch) &&
-			(len(msg.ToolCalls) == 0 || c.webAttempted || req.RequiredWebQuery == "") {
-			msg.ToolCalls = append(msg.ToolCalls, searchCall(domain.ToolSiteSearch, minimalSiteTerms(req.RequiredSiteQuery)))
-		}
 		if len(msg.ToolCalls) == 0 {
-			if !c.hasMaterials && len(c.usage.Calls) > 0 {
-				// 没有任何依据时，不能原样发表模型声称已检索的回答。
+			draft, err := decodeReply(result.Content, c.hasMaterials)
+			// 明确声明空引用时保留针对性澄清。不用语义词表猜测自由文本是否声称已核实。
+			if !c.hasMaterials && len(c.usage.Calls) > 0 && (err != nil || draft.UsedSources == nil) {
 				return agentapp.ReplyDraft{Content: "未找到可核实的资料。"}, nil
 			}
-			return decodeReply(result.Content, c.hasMaterials)
+			return draft, err
 		}
 		if len(tools) == 0 {
 			return empty, errReplyBudget
@@ -138,38 +134,6 @@ func (c *modelConversation) run(ctx context.Context, l *llmEino, req agentapp.LL
 		}
 	}
 	return empty, errReplyBudget
-}
-
-// 用户明确要求联网时，优先执行模型选出的联网请求。未选择时补一次服务端
-// 短词请求。统一经 dispatch 和会话校验，不另建重试或额度通道。
-func prioritizeWeb(calls []schema.ToolCall, question string) []schema.ToolCall {
-	web := slices.IndexFunc(calls, func(c schema.ToolCall) bool { return c.Function.Name == string(domain.ToolWebSearch) })
-	if web >= 0 {
-		c := calls[web]
-		copy(calls[1:web+1], calls[:web])
-		calls[0] = c
-		return calls
-	}
-	return append([]schema.ToolCall{searchCall(domain.ToolWebSearch, minimalQuestionTerms(question))}, calls...)
-}
-
-func containsTool(calls []schema.ToolCall, name domain.ToolName) bool {
-	return slices.ContainsFunc(calls, func(call schema.ToolCall) bool { return call.Function.Name == string(name) })
-}
-
-var siteLead = regexp.MustCompile(`^(?:请|只|仅|在|本圈|本站|站内|当前圈|找|搜|查|一下|检索|搜索|帮我| )+`)
-
-func minimalSiteTerms(question string) string {
-	text, _, _ := strings.Cut(question, "，")
-	return strings.Trim(siteLead.ReplaceAllString(text, ""), " 。？?！!")
-}
-
-func searchCall(name domain.ToolName, query string) schema.ToolCall {
-	args, _ := json.Marshal(map[string]string{"query": query})
-	call := schema.ToolCall{ID: "required_" + string(name), Type: "function"}
-	call.Function.Name = string(name)
-	call.Function.Arguments = string(args)
-	return call
 }
 
 // 同轮请求按序交给 ReplySession 验参、核权、计次和登记来源。只重建调用部分，
@@ -193,16 +157,15 @@ func (c *modelConversation) dispatch(ctx context.Context, calls []schema.ToolCal
 		start := time.Now()
 		r := agentapp.ToolResult{CallID: tc.ID, Status: agentapp.ToolLimit}
 		switch {
-		case len(c.usage.Calls) >= c.policy.MaxCalls || name == domain.ToolWebSearch && c.webAttempted:
+		case len(c.usage.Calls) >= c.policy.MaxCalls || name == domain.ToolWebSearch && c.webLimitReached:
 		case !name.Valid():
 			r.Status = agentapp.ToolInvalid
 		case !c.policy.Allows(name):
 			r.Status = agentapp.ToolDenied
 		default:
-			c.webAttempted = c.webAttempted || name == domain.ToolWebSearch
-			c.siteAttempted = c.siteAttempted || name == domain.ToolSiteSearch
 			var err error
 			r, err = c.executor.Execute(ctx, agentapp.ToolCall{ID: tc.ID, Name: name, Args: json.RawMessage(tc.Function.Arguments)})
+			c.webLimitReached = c.webLimitReached || r.WebLimitReached
 			if r.CallID != tc.ID || !safeStatus(r.Status) || err != nil && r.Status == agentapp.ToolOK {
 				r = agentapp.ToolResult{CallID: tc.ID, Status: agentapp.ToolUnavailable}
 			}

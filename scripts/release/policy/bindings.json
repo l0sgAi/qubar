@@ -1444,5 +1444,110 @@
         "workflow"
       ]
     }
+  },
+  "422": {
+    "17c2898eab2fb06f4656c0367567431afad8eb31847809a6b9357bce3a150a5b": {
+      "expected": "原样点名可联网归纳多条新闻并附日期和来源，普通闲聊可零调用。",
+      "cases": [
+        "reply_intent",
+        "reply_rewrite_budget"
+      ]
+    },
+    "6c44b910bdb5e66764f0e919a9791cdd69dbbc7c26bc317733f16cd5192781a5": {
+      "expected": "发帖及评论提及、直接追问、规则与手动入口共用授权。模型自选直答、收窄范围或组合调用。",
+      "cases": [
+        "reply_intent",
+        "reply",
+        "reply_comment_priority",
+        "ai_entry",
+        "ai_scope",
+        "reply_claim"
+      ]
+    },
+    "202807ac4a9e81aa3ca85182f1df7af93c08f5abf2f7df84e64707388a48fa74": {
+      "expected": "移除句式与原文锁，不重排补发，提及基于已确认名单，保留协议与授权检查。",
+      "cases": [
+        "reply_intent_limits",
+        "reply_comment_priority",
+        "ai_chain",
+        "ai_invalid",
+        "ai_web_query",
+        "reply_docs"
+      ]
+    },
+    "9acfb761a3b71a962d7e205f6da7d0e161620ef90b60cc84f5095044f9e299a5": {
+      "expected": "支持技术符号、多语言和公开上下文补全追问，站内检索后仍可联网。",
+      "cases": [
+        "reply_public_topics",
+        "reply_public_query",
+        "reply_intent",
+        "ai_web_session"
+      ]
+    },
+    "3ddc5cd7a7cd85b0c5684801a86d5433e9cef897bf3e60202bc3fad6fe094120": {
+      "expected": "本地参数错误可纠正，按总尝试、轮次、联网和双日额度限流，未放宽存量预算或失败重放。",
+      "cases": [
+        "reply_rewrite_budget",
+        "ai_quota",
+        "ai_ledger",
+        "ai_midnight",
+        "ai_register",
+        "ai_billed",
+        "ai_once",
+        "ai_policy",
+        "ai_closed",
+        "ai_web_auth",
+        "ai_rounds",
+        "ai_no_replay",
+        "reply_defaults"
+      ]
+    },
+    "6eaa0d9759995c118e5b5a882f9c498f88a2acb53f1d75822f7eaa8c4b7b8187": {
+      "expected": "可读有前后文的围栏对象，空引用可发布，引用号必须匹配会话且复核站内材料。",
+      "cases": [
+        "reply_flexible_output",
+        "ai_cite",
+        "ai_cite_empty",
+        "ai_cite_reject",
+        "ai_cite_url",
+        "reply_intent"
+      ]
+    },
+    "5e3a7a455485b5be20b95c31dece276fb5f834fc4c3a9b0632736ea58ca2e068": {
+      "expected": "仅允许访问当前可见的公开内容，转私密、撤权、猜测 ID 和权限缺失时阻断外发和发布。",
+      "cases": [
+        "reply",
+        "ai_post_pg",
+        "ai_guessed",
+        "ai_read_only",
+        "ai_revoke",
+        "ai_plain",
+        "ai_web_deny",
+        "ai_model_guard"
+      ]
+    },
+    "807c168aeb3843179d5d8daff0e7c1c8ee838b6ba10bf054675790bd57a554a0": {
+      "expected": "真实失败和资料不足时诚实说明，单路失败仍使用另一路有效资料，不伪造来源。",
+      "cases": [
+        "reply_intent",
+        "ai_safe_failure",
+        "ai_fallback",
+        "ai_web_fault",
+        "ai_logs"
+      ]
+    },
+    "fb7da41f163e1485fe3a74fd0a8167e04c4e74afcde90cebe4b81355214de953": {
+      "expected": "本版通过确定性回归后，发版前用真实模型及搜索服务抽检八条口语并核验日期、来源、自然度、延迟和费用。",
+      "cases": [
+        "reply_docs",
+        "verify",
+        "web_check",
+        "integration",
+        "reply_public_topics",
+        "reply_intent",
+        "external"
+      ],
+      "phase": "publish"
+    }
   }
 }

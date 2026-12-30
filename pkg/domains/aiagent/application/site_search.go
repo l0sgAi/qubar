@@ -49,6 +49,9 @@ func (t *siteSearchTool) Execute(ctx context.Context, session *ReplySession, inp
 		return nil, ToolDenied, nil
 	}
 	scope, policy := session.Scope(), session.Policy()
+	if input.CurrentCircle {
+		scope.Scope = domain.ScopeCurrentCircle
+	}
 	circle, ok := scope.SiteSearchCircle()
 	if !ok || policy.MaxResults <= 0 || policy.MaxResults > 5 {
 		return nil, ToolDenied, nil

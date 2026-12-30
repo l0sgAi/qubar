@@ -9,8 +9,8 @@ import (
 )
 
 // NewIsolatedReplyWebTool 仅在跨包集成测试中替换账本键，沿用真实的额度判断、扣费和博查适配器。
-func NewIsolatedReplyWebTool(search agentapp.ReplySearchConfig, title, key string) (agentapp.Tool, bool) {
-	tool, ready := NewWebSearchTool(search, title)
+func NewIsolatedReplyWebTool(search agentapp.ReplySearchConfig, key string) (agentapp.Tool, bool) {
+	tool, ready := NewWebSearchTool(search)
 	if !ready || key == "" {
 		return nil, false
 	}

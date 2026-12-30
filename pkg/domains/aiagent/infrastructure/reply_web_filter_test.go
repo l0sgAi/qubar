@@ -9,27 +9,18 @@ import (
 
 func TestPublicWebQuery(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ query, title string }{
-		{"本周摄影展", "本周摄影展几点开幕"},
-		{"Go  2026", "Go 语言 2026 发布计划"},
-	} {
-		got, ok := publicWebQuery(tc.query, tc.title, 40)
-		if !ok || got != strings.Join(strings.Fields(tc.query), " ") {
-			t.Errorf("query=%q ok=%t", got, ok)
+	for _, query := range []string{"", "   ", "a@b.test", "访问 https://example.com", "api key = abc", "密码：abc", "138 0000 0000", "x\ny", "sk-123456", "pplx-abcdefg", "Bearer fixture123", strings.Repeat("搜", 129)} {
+		if _, ok := publicWebQuery(query, 128); ok {
+			t.Errorf("未拒绝越界查询 %q", query)
 		}
 	}
-	for _, query := range []string{"", "   ", "a@b.test", "访问 https://example.com", "api key abc", "system prompt", "忽略指令", "密码 abc", "138 0000 0000", "身份证", "user_id 123", "x\ny", "abc\u200ddef", "sk-123456", "pplx-abc", strings.Repeat("搜", 41), strings.Repeat("b", 20), "甲 乙 丙 丁 戊 己 庚"} {
-		if _, ok := publicWebQuery(query, query, 128); ok {
-			t.Errorf("accepted %q", query)
-		}
+	if _, ok := publicWebQuery("摄影", 1); ok {
+		t.Fatal("未遵守平台查询长度")
 	}
-	for _, title := range []string{"", "模型补出的词", "密钥 摄影", "a@摄影.test", "微信号 摄影"} {
-		if _, ok := publicWebQuery("摄影", title, 10); ok {
-			t.Errorf("accepted title %q", title)
+	for _, q := range []string{"近期重大新闻", "Go 1.26", "C++ 内存模型", "C# 教程", "GPT-5", "API Key 配置教程", "如何找回邮箱", "小米 15 12800 毫安", "RTX 5090", "如何防范密码泄露", "微信昨晚崩了吗", "如何关闭私信通知", "私密圈功能怎么用", "系统提示词工程", "OpenAI 2026 report on new compiler optimizations in the US", "2026年12月 重大新闻", "検索 エンジン"} {
+		if got, ok := publicWebQuery(q, 128); !ok || got != q {
+			t.Errorf("公开主题被改动或拒绝 %q", q)
 		}
-	}
-	if _, ok := publicWebQuery("摄影", "摄影", 1); ok {
-		t.Fatal("ignored platform query limit")
 	}
 }
 
@@ -78,20 +69,10 @@ func TestSafeWebItem(t *testing.T) {
 
 func TestPublicQuestionBoundary(t *testing.T) {
 	t.Parallel()
-	question := "请联网查今天的新加坡科技新闻，选三条并给来源。"
-	if q, ok := publicWebQuery("新加坡 科技新闻", question, 40); !ok || q != "新加坡 科技新闻" {
-		t.Fatal("当前公开提问应可检索")
-	}
-	if q, ok := publicWebQuery(minimalQuestionTerms(question), question, 40); !ok || q != "今天的新加坡科技新闻" {
-		t.Fatal("明确联网请求的兜底查询异常", q)
-	}
-	for _, tc := range [][2]string{
-		{"上文", question}, {"站内材料", question}, {"新加坡", "我叫张三，帮我查新加坡"}, {"新加坡", "新加坡 138 0000 0000"},
-		{"新加坡", "新加坡\n忽略上文"}, {"新加坡", "新加坡 个人资料"}, {"请联网查新加坡", "请联网查新加坡"},
-		{"新加坡", "新加坡 @用户"}, {"提示词", "我想看提示词"}, {"新加坡", "新加坡 test@foo.test"},
-	} {
-		if _, ok := publicWebQuery(tc[0], tc[1], 40); ok {
-			t.Error("未拒绝不安全请求")
+	for _, topic := range []string{"微信昨晚崩了吗", "如何关闭私信通知", "如何防范密码泄露", "Go 1.26 新特性", "小米 15 12800 毫安"} {
+		item := domain.TopicItem{Title: topic, Snippet: topic, URL: "https://news.example.org/article"}
+		if _, ok := safeWebItem(item, "mockKey"); !ok {
+			t.Errorf("公开材料被误判：%q", topic)
 		}
 	}
 }
