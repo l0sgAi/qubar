@@ -8,9 +8,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
 	"interestBar/pkg/domains/smartsearch/domain"
 	sharedomain "interestBar/pkg/shared/domain"
+
+	"github.com/google/uuid"
 )
 
 // 只匹配完整隐私格式。出现“邮箱”“API Key”等话题不影响模型使用。
@@ -18,9 +19,10 @@ var privateFormat = regexp.MustCompile("(?i)" + strings.Join([]string{
 	`[a-z0-9._%+~-]+@[a-z0-9.-]+\.[a-z]{2,}`,
 	`(?:^|[^0-9])(?:\+?86[ -]?)?1[3-9][0-9][ -]?[0-9]{4}[ -]?[0-9]{4}(?:[^0-9]|$)`,
 	`\+[1-9][0-9]{9,14}(?:[^0-9]|$)`,
-	`\bbearer\s+[a-z0-9._~+/=-]{6,}`,
-	`(?:api[_ -]?key|access[_ -]?token)\s*[:=：]\s*["']?[a-z0-9._~+/=-]{6,}`,
-	`\b(?:sk-|gh[pousr]_|github_pat_)[a-z0-9_-]{12,}`,
+	`\bauthorization["\x27]?\s*[:=：]\s*["\x27]?bearer\s+[a-z0-9._~+/=-]+`,
+	`\bbearer\s+(?:[a-z0-9._~+/=-]{20,}|[a-z]*[0-9._~+/=-][a-z0-9._~+/=-]{4,})`,
+	`(?:api[_ -]?key|access[_ -]?token)["\x27]?\s*[:=：]\s*["']?[a-z0-9._~+/=-]{6,}`,
+	`\b(?:sk-|gh[pousr]_|github_pat_)[a-z0-9_-]{8,}`,
 	`\beyJ[a-z0-9_-]+\.eyJ[a-z0-9_-]+\.[a-z0-9_-]+`,
 }, "|"))
 

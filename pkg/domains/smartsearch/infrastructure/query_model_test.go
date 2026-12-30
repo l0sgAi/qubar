@@ -104,6 +104,9 @@ func TestStrictOutputAndSymbols(t *testing.T) {
 }
 
 func TestProviderFailureIsolation(t *testing.T) {
+	if _, err := safeTerms(`{"core_terms":["api: dummy-key"],"phrases":[],"expanded_terms":[]}`, "API Key 配置教程", "dummy-key"); err == nil {
+		t.Fatal("上游回显凭据")
+	}
 	t.Parallel()
 	for _, tc := range []struct {
 		code int

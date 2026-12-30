@@ -1,5 +1,6 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { completeSearchLogin, rememberSearchLogin, SMART_LOGIN_KEY } from '@/utils/search'
 import { auth } from '@/utils/auth'
 import { closeLoginPrompt, useLoginPrompt } from '@/utils/guest-action'
 import SearchResults from '@/views/feed/SearchResults.vue'
@@ -7,7 +8,8 @@ import SearchBox from '@/components/search/SearchBox.vue'
 import { createTestRouter, createTestI18n } from '../helpers/plugins'
 
 const api = vi.hoisted(() => ({ all: vi.fn(), post: vi.fn(), circle: vi.fn(), user: vi.fn() }))
-vi.mock('@/api/search', () => ({ searchUnified: api.all }))
+const ai = vi.hoisted(() => ({ status: vi.fn(), rewrite: vi.fn() }))
+vi.mock('@/api/search', () => ({ searchUnified: api.all, smartStatus: ai.status, rewriteSearch: ai.rewrite }))
 vi.mock('@/api/post', () => ({ searchPosts: api.post }))
 vi.mock('@/api/circle', () => ({ searchCircles: api.circle }))
 vi.mock('@/api/user', () => ({ searchUsers: api.user }))
@@ -24,6 +26,8 @@ beforeEach(() => {
     { path: '/:kind/:id' }, { path: '/discover' }
   ])
   vi.resetAllMocks()
+  ai.status.mockResolvedValue({ data: { available: true } })
+  ai.rewrite.mockResolvedValue({ data: { mode: 'smart', rewrite_id: 'plan', expanded_terms: ['Sony', '无反'] } })
   for (const fn of Object.values(api)) fn.mockResolvedValue({ data: {} })
 })
 afterEach(() => {
@@ -114,6 +118,7 @@ it.each(['风光摄影', 'C++', 'Go 1.26', 'RTX 5090', '小米 15 12800 毫安',
     await wrapper.get('form').trigger('submit')
     await flushPromises()
     expect(api.all).toHaveBeenCalledTimes(1)
+    expect(ai.rewrite).not.toHaveBeenCalled()
     expect(api.all.mock.calls[0][0]).toEqual({ keyword: q, size: 20 })
     expect(router.currentRoute.value.query).toEqual({ q, tab: 'all' })
     expect(api.post).not.toHaveBeenCalled()
@@ -169,4 +174,142 @@ it('过期重搜后从头开始，翻页时登录失效立即隐藏旧卡片', a
   expect(wrapper.find('.result').exists()).toBe(false)
   expect(useLoginPrompt().showPrompt.value).toBe(true)
   expect(router.currentRoute.value.path).toBe('/search')
+})
+
+async function chooseSmart(q = '适合新手的索尼微单') {
+  await wrapper.get('input').setValue(q)
+  await flushPromises()
+  expect(wrapper.get('.search-suggestions').element.firstElementChild.textContent).toContain('智能搜索')
+  await wrapper.get('.smart-option').trigger('click')
+  await flushPromises()
+}
+
+it('访客点智能可取消，显式登录后只执行一次原范围改写，刷新和分享均为普通', async () => {
+  await render('/search?circle_id=scope')
+  await chooseSmart('C++')
+  const { promptAction, returnPath } = useLoginPrompt()
+  expect(promptAction.value).toBe('smartSearch')
+  closeLoginPrompt()
+  expect(wrapper.get('input').element.value).toBe('C++')
+  expect(sessionStorage.getItem(SMART_LOGIN_KEY)).toBeNull()
+  await chooseSmart('C++ 内存模型怎么理解')
+  const path = returnPath.value
+  expect(ai.rewrite).not.toHaveBeenCalled()
+  expect(api.all).not.toHaveBeenCalled()
+  rememberSearchLogin(path, true)
+  closeLoginPrompt()
+  wrapper.unmount()
+  auth.setToken('session')
+  completeSearchLogin(path, 'session')
+  expect(sessionStorage.getItem(SMART_LOGIN_KEY)).toBeNull()
+  await render(path)
+  expect(ai.rewrite).toHaveBeenCalledTimes(1)
+  expect(ai.rewrite.mock.calls[0][0]).toMatchObject({ keyword: 'C++ 内存模型怎么理解', circle_id: 'scope' })
+  expect(api.all.mock.calls[0][0]).toMatchObject({ mode: 'smart', rewrite_id: 'plan', circle_id: 'scope' })
+  wrapper.unmount()
+  await render(path)
+  wrapper.unmount()
+  await render(path + '&mode=smart&rewrite_id=wrong')
+  expect(ai.rewrite).toHaveBeenCalledTimes(1)
+  for (const [params] of api.all.mock.calls.slice(1)) expect(params).not.toHaveProperty('rewrite_id')
+})
+
+it('OAuth 完成到回跳之间换号，原词与模型动作都不得交给新账号', async () => {
+  const path = '/search?q=private&tab=all'
+  rememberSearchLogin(path, true)
+  auth.setToken('other')
+  expect(completeSearchLogin(path, 'oauth-login')).toBe('/home')
+  expect(sessionStorage.getItem(SMART_LOGIN_KEY)).toBeNull()
+  await render(path)
+  expect(ai.rewrite).not.toHaveBeenCalled()
+})
+
+it('帖子与综合分享改写，用户和圈子用原词，续页不重计，切回普通清游标', async () => {
+  auth.setToken('session')
+  api.all.mockResolvedValue(unified(results, { has_more: true, cursor: 'next' }))
+  await render('/search')
+  await chooseSmart()
+  expect(wrapper.get('details').text()).toContain('无反')
+  await wrapper.get('.status button').trigger('click')
+  await flushPromises()
+  expect(api.all.mock.calls[1][0]).toMatchObject({ cursor: 'next', mode: 'smart', rewrite_id: 'plan' })
+  for (const i of [1, 2, 3, 0]) {
+    await wrapper.findAll('.search-tabs button')[i].trigger('click')
+    await flushPromises()
+  }
+  expect(ai.rewrite).toHaveBeenCalledTimes(1)
+  expect(api.all.mock.calls[2][0]).toMatchObject({ tab: 'post', rewrite_id: 'plan' })
+  expect(api.all.mock.calls[3][0]).toMatchObject({ tab: 'all', rewrite_id: 'plan' })
+  expect(api.user).toHaveBeenCalledWith({ keyword: '适合新手的索尼微单', size: 20 })
+  expect(api.circle).toHaveBeenCalledWith({ keyword: '适合新手的索尼微单', size: 20 })
+  await wrapper.get('.regular').trigger('click')
+  await flushPromises()
+  expect(api.all.mock.calls.at(-1)[0]).toEqual({ keyword: '适合新手的索尼微单', size: 20 })
+  expect(wrapper.find('.smart-status').exists()).toBe(false)
+})
+
+it.each(['timeout', 'ordinary'])('模型降级 %s 显示轻提示，下一页传普通游标', async kind => {
+  auth.setToken('session')
+  if (kind === 'timeout') ai.rewrite.mockRejectedValueOnce({ code: 'ECONNABORTED' })
+  else ai.rewrite.mockResolvedValueOnce({ data: { mode: 'normal' } })
+  api.all.mockResolvedValueOnce(unified(results, { has_more: true, cursor: 'plain' }))
+  await render('/search')
+  await chooseSmart('如何找回邮箱')
+  expect(wrapper.text()).toContain('已切换为普通搜索')
+  await wrapper.get('.status button').trigger('click')
+  await flushPromises()
+  expect(ai.rewrite).toHaveBeenCalledTimes(1)
+  expect(api.all.mock.calls[1][0]).toEqual({ cursor: 'plain', keyword: '如何找回邮箱', size: 20 })
+})
+
+it('改写 401 立即清会话，不降级或进入任何检索', async () => {
+  auth.setToken('session')
+  ai.rewrite.mockRejectedValueOnce({ status: 401 })
+  await render('/search')
+  await chooseSmart()
+  expect(auth.getToken()).toBeNull()
+  expect(useLoginPrompt().showPrompt.value).toBe(true)
+  for (const fn of Object.values(api)) expect(fn).not.toHaveBeenCalled()
+})
+
+it('快速换词、换号时旧改写不再启动检索', async () => {
+  auth.setToken('session')
+  let resolve
+  ai.rewrite.mockReturnValueOnce(new Promise(r => { resolve = r }))
+  await render('/search')
+  await chooseSmart()
+  await wrapper.get('input').setValue('RTX 5090')
+  await wrapper.get('.search-icon').trigger('click')
+  await flushPromises()
+  auth.setToken('other')
+  resolve({ data: { mode: 'smart', rewrite_id: 'stale' } })
+  await flushPromises()
+  expect(api.all).toHaveBeenCalledTimes(1)
+  expect(api.all.mock.calls[0][0]).toEqual({ keyword: 'RTX 5090', size: 20 })
+  expect(wrapper.text()).not.toContain('查看扩展词')
+})
+
+it('后端关闭时保留普通分类选项，不出现智能首项', async () => {
+  ai.status.mockResolvedValueOnce({ data: { available: false } })
+  await render('/search')
+  await wrapper.get('input').setValue('API Key 配置教程')
+  expect(wrapper.find('.smart-option').exists()).toBe(false)
+  expect(wrapper.findAll('.suggestion-item')).toHaveLength(3)
+  expect(ai.rewrite).not.toHaveBeenCalled()
+})
+
+it('只有主动选择后回车才启动模型，过期时明确提示并清空旧计划', async () => {
+  auth.setToken('session')
+  await render('/search')
+  await wrapper.get('input').setValue('Go 1.26')
+  await wrapper.get('input').trigger('keydown.down')
+  api.all.mockRejectedValueOnce({ status: 400 })
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(ai.rewrite).toHaveBeenCalledTimes(1)
+  expect(wrapper.get('[role=alert]').text()).toContain('已过期')
+  await wrapper.get('[role=alert] button').trigger('click')
+  await flushPromises()
+  expect(api.all.mock.calls.at(-1)[0]).not.toHaveProperty('rewrite_id')
+  expect(ai.rewrite).toHaveBeenCalledTimes(1)
 })

@@ -3,11 +3,12 @@ package http
 import (
 	"errors"
 
-	"github.com/google/uuid"
 	"interestBar/pkg/domains/smartsearch/application"
 	"interestBar/pkg/domains/smartsearch/domain"
 	"interestBar/pkg/shared/appctx"
 	"interestBar/pkg/shared/httputil"
+
+	"github.com/google/uuid"
 )
 
 type handler struct{ svc application.Service }

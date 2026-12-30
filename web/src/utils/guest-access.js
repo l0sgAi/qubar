@@ -18,6 +18,7 @@
 const GUEST_ACCESSIBLE = [
   // —— 纯只读（B 级）——
   { method: 'GET', path: '/category/get' },
+  { method: 'GET', path: '/search/smart/status' },
   { method: 'GET', path: '/user/detail' }, // /user/detail/:id
   { method: 'GET', path: '/circle/active' },
   { method: 'GET', path: '/circle/random' },
@@ -65,7 +66,7 @@ function normalizePath(url) {
 // 主页浏览和关键词筛选共用端点，URL 和 Axios params 都可能携带关键词。
 export function isSearchRequest(url, params) {
   const path = normalizePath(url)
-  if (['/search/unified', '/post/list', '/circle/list', '/user/search'].includes(path)) return true
+  if (['/search/unified', '/search/smart/rewrite', '/post/list', '/circle/list', '/user/search'].includes(path)) return true
   if (path !== '/circle/user' && !path.startsWith('/post/user/')) return false
   const query = new URLSearchParams(url.split('#')[0].split('?')[1])
   return [...query.getAll('keyword'), new URLSearchParams(params).get('keyword')].some(v => v?.trim())

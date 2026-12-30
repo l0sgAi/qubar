@@ -1455,6 +1455,11 @@ export default {
     }
   },
   search: {
+    smart: '智能搜索',
+    modelHint: '由模型理解本次查询',
+    extensions: '查看扩展词',
+    regular: '切回普通搜索',
+    fallback: '已切换为普通搜索',
     all: '综合',
     partial: '部分结果暂时无法加载，请重新搜索。',
     inCircle: '本圈',

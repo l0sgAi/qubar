@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/google/uuid"
-	"github.com/redis/go-redis/v9"
 	"interestBar/pkg/domains/smartsearch/domain"
 	redispkg "interestBar/pkg/server/storage/redis"
 	"interestBar/pkg/util/crypto"
+
+	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 )
 
 // 幂等占位和两项额度检查在同一脚本完成。计数异常时禁止外发。

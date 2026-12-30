@@ -1,4 +1,100 @@
 {
+  "smart_routes": [
+    "改写和管理路由先校验登录，配置限平台管理员，访客只见可用性。",
+    "unit",
+    "domains/smartsearch/interfaces/http",
+    "TestSmartSearchRoutes"
+  ],
+  "smart_admin": [
+    "管理员更换地址时不复用旧密钥；未授权及危险地址不出站，不持久化密钥明文。",
+    "unit",
+    "domains/smartsearch/application",
+    "TestAdminBoundaryAndCredentialRotation"
+  ],
+  "smart_probe": [
+    "测试固定样例，不写配置，区别连接、凭据和协议错误，允许明确清除凭据。",
+    "unit",
+    "domains/smartsearch/application",
+    "TestAdminProbeAndClear"
+  ],
+  "smart_privacy": [
+    "明确凭据、电话和邮箱仅本地降级，普通技术词及无害问法可送模型。",
+    "unit",
+    "domains/smartsearch/application",
+    "TestPrivacyAndEverydayQueries"
+  ],
+  "smart_logs": [
+    "查询、扩展词、密钥、游标及计划标识在访问日志中隐藏。",
+    "unit",
+    "composition/middleware",
+    "TestRedactQuery"
+  ],
+  "smart_plan": [
+    "账号、范围、原词和配置版本绑定计划，同一意图复用，不自动重算。",
+    "unit",
+    "domains/smartsearch/application",
+    "TestPlanIsolationAndExpiry"
+  ],
+  "smart_fallback": [
+    "认证与范围错误不降级，模型故障和额度不足回普通。",
+    "unit",
+    "domains/smartsearch/application",
+    "TestAccessAndGracefulFallback"
+  ],
+  "smart_protocol": [
+    "两种协议仅发送本次查询，兼容结构化消息和围栏。",
+    "unit",
+    "domains/smartsearch/infrastructure",
+    "TestStructuredRewrite"
+  ],
+  "smart_schema": [
+    "接收含符号、型号的词数组，拒绝额外条件、重复键、嵌套对象和超限内容。",
+    "unit",
+    "domains/smartsearch/infrastructure",
+    "TestStrictOutputAndSymbols"
+  ],
+  "smart_transport": [
+    "阻止凭据通过跳转传播，错误内容不回显。",
+    "unit",
+    "domains/smartsearch/infrastructure",
+    "TestProviderFailureIsolation"
+  ],
+  "smart_config": [
+    "独立配置入库，清除密钥后并发旧快照不能恢复配置。",
+    "pg",
+    "domains/smartsearch/infrastructure",
+    "TestConfigRevisionAndClear"
+  ],
+  "smart_quota": [
+    "并发请求同时满足全站与单人额度上限。",
+    "pg",
+    "domains/smartsearch/infrastructure",
+    "TestConcurrentLimits"
+  ],
+  "smart_ttl": [
+    "计划加密存储，重试不重复扣减，跨账号和过期读取失败。",
+    "pg",
+    "domains/smartsearch/infrastructure",
+    "TestPlanTTLAndIdempotency"
+  ],
+  "smart_query": [
+    "帖子扩展词只在智能模式生效，旧游标不能切模式或换计划复用。",
+    "unit",
+    "domains/search/application",
+    "TestSmartSearchWindow"
+  ],
+  "smart_identifiers": [
+    "隔离索引同时召回原始型号、符号、否定词语境与同义扩展。",
+    "es",
+    "composition",
+    "TestSmartSearchIdentifiers"
+  ],
+  "smart_results": [
+    "真实登录下原词与补词共同召回，圈子和用户保持原词，每次续页复核权限。",
+    "es",
+    "composition",
+    "TestSmartSearchResults"
+  ],
   "contract": [
     "隔离镜像健康、就绪、兼容分类及匿名分享 401",
     "api"

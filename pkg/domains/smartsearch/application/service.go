@@ -3,16 +3,18 @@ package application
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
-	"github.com/google/uuid"
 	"interestBar/pkg/domains/smartsearch/domain"
 	"interestBar/pkg/server/utils"
 	sharedomain "interestBar/pkg/shared/domain"
 	"interestBar/pkg/util/crypto"
 	"interestBar/pkg/util/netguard"
+
+	"github.com/google/uuid"
 )
 
 const modelTimeout = 2 * time.Second
@@ -108,11 +110,19 @@ func checkEndpoint(ctx context.Context, c domain.Config, resolve bool) error {
 		return errInvalid
 	}
 	u, err := netguard.CheckURL(c.BaseURL, false)
-	if err != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+	if err != nil || u.RawQuery != "" || u.ForceQuery || strings.Contains(c.BaseURL, "#") || strings.HasSuffix(u.Host, ":") {
 		return errInvalid
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return errInvalid
+		}
 	}
 	if resolve {
 		if err = netguard.CheckHostResolves(ctx, nil, u.Hostname(), false); err != nil {
+			if errors.Is(err, netguard.ErrUnresolvable) {
+				return domain.ErrConnection
+			}
 			return errInvalid
 		}
 	}
@@ -202,6 +212,9 @@ func (s *service) Test(ctx context.Context, user uuid.UUID, in Edit) (string, er
 	ctx, cancel := context.WithTimeout(ctx, modelTimeout)
 	defer cancel()
 	c, err := s.prepare(ctx, user, in, true)
+	if errors.Is(err, domain.ErrConnection) {
+		return "connection", nil
+	}
 	if err != nil {
 		return "", err
 	}

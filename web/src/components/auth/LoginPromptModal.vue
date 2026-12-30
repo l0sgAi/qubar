@@ -57,6 +57,7 @@ import { useRouter } from 'vue-router'
 import { NModal, NButton, NIcon, useMessage } from 'naive-ui'
 import { Login as LoginIcon } from '@vicons/carbon'
 import { useI18n } from 'vue-i18n'
+import { rememberSearchLogin } from '@/utils/search'
 import { useLoginPrompt, closeLoginPrompt } from '@/utils/guest-action'
 
 const router = useRouter()
@@ -65,7 +66,7 @@ const { t } = useI18n()
 const { showPrompt, promptAction, returnPath } = useLoginPrompt()
 
 // 引导文案：根据触发操作（点赞/收藏/评论/加圈）拼装，无 action 时用通用文案
-const search = computed(() => promptAction.value === 'search')
+const search = computed(() => ['search', 'smartSearch'].includes(promptAction.value))
 const actionText = computed(() => {
   const action = promptAction.value
   if (action && t(`login.guestPrompt.actions.${action}`)) {
@@ -83,6 +84,7 @@ const currentPath = () => {
 
 const goLogin = () => {
   const redirect = currentPath()
+  rememberSearchLogin(redirect, promptAction.value === 'smartSearch')
   closeLoginPrompt()
   router.push({ path: '/', query: { redirect, tab: 'login' } })
 }

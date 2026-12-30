@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import Login from '@/views/auth/Login.vue'
+import { SMART_LOGIN_KEY } from '@/utils/search'
 import { auth } from '@/utils/auth'
 import { applyPageTitle } from '@/utils/pageTitle'
 
@@ -244,6 +245,7 @@ router.beforeEach(authGuard)
 
 // 进入页面后同步浏览器标签页标题（含 i18n）
 router.afterEach((to) => {
+  if (to.name !== 'login' && to.name !== 'success') sessionStorage.removeItem(SMART_LOGIN_KEY)
   applyPageTitle(to)
 })
 

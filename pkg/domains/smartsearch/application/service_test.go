@@ -98,7 +98,7 @@ func TestAdminBoundaryAndCredentialRotation(t *testing.T) {
 		strings.Contains(string(public), "fake-key") || strings.Contains(string(public), f.cfg.EncryptedKey) {
 		t.Fatal("凭据未加密或发生回显")
 	}
-	for _, endpoint := range []string{"https://127.0.0.1/v1", "https://[::1]", "http://8.8.8.8", "https://8.8.8.8/v1?key=dummy", "https://user:secret@8.8.8.8"} {
+	for _, endpoint := range []string{"https://127.0.0.1/v1", "https://[::1]", "http://8.8.8.8", "https://8.8.8.8:99999/v1", "https://8.8.8.8:0/", "https://8.8.8.8/v1?key=dummy", "https://user:secret@8.8.8.8"} {
 		bad := edit
 		bad.BaseURL = endpoint
 		if _, err = s.Save(ctx, f.admin, bad); !IsInvalidErr(err) {
@@ -145,13 +145,13 @@ func TestPrivacyAndEverydayQueries(t *testing.T) {
 	s, f, _ := newFixture(t)
 	ctx := t.Context()
 	viewer := sharedomain.NewID()
-	for _, q := range []string{"找回 abc+foo@example.com", "电话 13800138000", "联系 +86 138-1234-5678", "Bearer example-token-value", "api_key=example-value", "sk-example0123456789"} {
+	for _, q := range []string{"找回 abc+foo@example.com", "电话 13800138000", "联系 +86 138-1234-5678", "Bearer example-token-value", "api_key=example-value", "sk-example0123456789", `{"api_key":"example-value"}`, "Authorization: Bearer abc123", "Bearer abc123456"} {
 		got, err := s.Rewrite(ctx, viewer, Query{Keyword: q, RequestID: sharedomain.NewID().String()})
 		if err != nil || got.Mode != "normal" || got.RewriteID != "" || len(f.used) != 0 || len(f.calls) != 0 {
 			t.Fatal("隐私格式必须本地降级且不占额度")
 		}
 	}
-	for i, q := range []string{"风光摄影", "Go 1.26", "C++", "RTX 5090", "小米 15 12800 毫安", "API Key 配置教程", "如何找回邮箱", "@小明，最近有啥好看的？", "C# 与 GPT-5", "那这个多少钱？"} {
+	for i, q := range []string{"风光摄影", "Go 1.26", "C++", "RTX 5090", "小米 15 12800 毫安", "API Key 配置教程", "Bearer tokens 使用方法", "如何找回邮箱", "@小明，最近有啥好看的？", "C# 与 GPT-5", "那这个多少钱？"} {
 		got, err := s.Rewrite(ctx, viewer, Query{Keyword: q, RequestID: sharedomain.NewID().String()})
 		if err != nil || got.Mode != "smart" || got.RewriteID == "" || len(f.calls) != i+1 || f.calls[i] != q {
 			t.Errorf("正常查询被误拦或改写前被修改 %q", q)

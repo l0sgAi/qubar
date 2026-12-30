@@ -2,10 +2,12 @@ package infrastructure
 
 import (
 	"context"
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+
 	"interestBar/pkg/domains/smartsearch/domain"
+
+	"github.com/google/uuid"
 )
 
 type configRepoPG struct {

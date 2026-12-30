@@ -1453,6 +1453,11 @@ export default {
     }
   },
   search: {
+    smart: 'Smart search',
+    modelHint: 'AI interprets this query',
+    extensions: 'Show search terms',
+    regular: 'Use regular search',
+    fallback: 'Switched to regular search',
     all: 'All',
     partial: 'Some results are unavailable. Search again to retry.',
     inCircle: 'This circle',
