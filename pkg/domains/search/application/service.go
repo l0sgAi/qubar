@@ -108,12 +108,18 @@ func (s *Service) Search(ctx context.Context, q Query, size int, cursor string) 
 	}
 	q.Terms = nil
 	if q.Mode == "smart" {
-		if s.rewrites == nil || q.RewriteID == "" {
+		if q.RewriteID == "" {
 			return Page{}, ErrInvalid
 		}
+		if s.rewrites == nil {
+			return Page{}, ErrUnavailable
+		}
 		terms, err := s.rewrites.Resolve(ctx, q.Viewer, q.CircleID, q.Keyword, q.RewriteID)
-		if err != nil {
+		if errors.Is(err, ErrInvalid) {
 			return Page{}, ErrInvalid
+		}
+		if err != nil {
+			return Page{}, ErrUnavailable
 		}
 		q.Terms = &terms
 	} else if q.RewriteID != "" {

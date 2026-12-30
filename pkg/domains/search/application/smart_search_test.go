@@ -10,11 +10,11 @@ import (
 	"github.com/google/uuid"
 )
 
-type testPlans struct{ expired bool }
+type testPlans struct{ err error }
 
 func (p *testPlans) Resolve(context.Context, uuid.UUID, uuid.UUID, string, string) (PostTerms, error) {
-	if p.expired {
-		return PostTerms{}, ErrInvalid
+	if p.err != nil {
+		return PostTerms{}, p.err
 	}
 	return PostTerms{Expanded: []string{"Sony"}}, nil
 }
@@ -46,7 +46,15 @@ func TestSmartSearchWindow(t *testing.T) {
 			t.Fatal("游标未绑定原计划、查看者、页签、模式和范围")
 		}
 	}
-	plans.expired = true
+	plans.err = context.DeadlineExceeded
+	if _, err = svc.Search(ctx, q, 2, page.Cursor); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("读取超时应允许原计划重试，得到 %v", err)
+	}
+	plans.err = nil
+	if next, err := svc.Search(ctx, q, 2, page.Cursor); err != nil || len(next.Items) != 2 {
+		t.Fatalf("应可重试同一游标，得到 %v", err)
+	}
+	plans.err = ErrInvalid
 	if _, err = svc.Search(ctx, q, 2, page.Cursor); !errors.Is(err, ErrInvalid) {
 		t.Fatal("过期计划仍可翻页")
 	}

@@ -1,4 +1,34 @@
 {
+  "smart_private_inputs": [
+    "明确凭据和分组电话号码在计费前降级，同主题的公开问句可改写。",
+    "unit",
+    "domains/smartsearch/application",
+    "TestPrivacyFormatPairs"
+  ],
+  "smart_credential_echo": [
+    "供应商返回词包含短密钥或长密钥时不得展示或传给搜索。",
+    "unit",
+    "domains/smartsearch/infrastructure",
+    "TestQueryModelCredentialEcho"
+  ],
+  "smart_response_body": [
+    "响应正文读取超时或断线属于连接失败，超限和格式非法属于输出不兼容。",
+    "unit",
+    "domains/smartsearch/infrastructure",
+    "TestQueryModelBodyFailure"
+  ],
+  "smart_core_group": [
+    "解码保留原词的联合限定，去重结果不受字段顺序影响。",
+    "unit",
+    "domains/smartsearch/infrastructure",
+    "TestCoreTermsKeepJointConstraints"
+  ],
+  "smart_core_es": [
+    "隔离索引保留原型号与别名，核心组中的泛词不能单独召回无关帖子。",
+    "es",
+    "composition",
+    "TestSmartSearchCoreTerms"
+  ],
   "smart_routes": [
     "改写和管理路由先校验登录，配置限平台管理员，访客只见可用性。",
     "unit",
@@ -72,7 +102,7 @@
     "TestConcurrentLimits"
   ],
   "smart_ttl": [
-    "计划加密存储，重试不重复扣减，跨账号和过期读取失败。",
+    "计划加密存储，重试不重复扣减，跨账号和过期视为缺失，暂时读取失败不丢计划。",
     "pg",
     "domains/smartsearch/infrastructure",
     "TestPlanTTLAndIdempotency"
@@ -90,7 +120,7 @@
     "TestSmartSearchIdentifiers"
   ],
   "smart_results": [
-    "真实登录下原词与补词共同召回，圈子和用户保持原词，每次续页复核权限。",
+    "真实会话下仅帖子扩召，续页复核权限，计划和配置读取故障返回 503，恢复后重试原游标无需再次改写。",
     "es",
     "composition",
     "TestSmartSearchResults"

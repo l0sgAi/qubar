@@ -1,5 +1,6 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { RouterView } from 'vue-router'
 import { completeSearchLogin, rememberSearchLogin, SMART_LOGIN_KEY } from '@/utils/search'
 import { auth } from '@/utils/auth'
 import { closeLoginPrompt, useLoginPrompt } from '@/utils/guest-action'
@@ -22,8 +23,8 @@ let router, wrapper
 
 beforeEach(() => {
   router = createTestRouter([
-    { path: '/', name: 'login' }, { path: '/search', name: 'search' },
-    { path: '/:kind/:id' }, { path: '/discover' }
+    { path: '/', name: 'login' }, { path: '/search', name: 'search', component: SearchResults },
+    { path: '/:kind/:id' }, { path: '/discover', component: SearchBox }, { path: '/home' }
   ])
   vi.resetAllMocks()
   ai.status.mockResolvedValue({ data: { available: true } })
@@ -184,6 +185,141 @@ async function chooseSmart(q = '适合新手的索尼微单') {
   await flushPromises()
 }
 
+it.each(['Go%201.26', 'Go+1.26'])('分享链接 %s 同词主动选择才改写一次，普通回车和重访不续用', async encoded => {
+  auth.setToken('session')
+  const path = '/search?q=' + encoded + '&tab=all'
+  await render(path)
+  expect(ai.rewrite).not.toHaveBeenCalled()
+  await chooseSmart('Go 1.26')
+  expect(ai.rewrite).toHaveBeenCalledTimes(1)
+  expect(api.all).toHaveBeenCalledTimes(2)
+  expect(api.all.mock.calls[1][0]).toMatchObject({ keyword: 'Go 1.26', mode: 'smart', rewrite_id: 'plan' })
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(api.all.mock.calls[2][0]).toEqual({ keyword: 'Go 1.26', size: 20 })
+  expect(wrapper.find('.smart-status').exists()).toBe(false)
+  await router.push('/discover')
+  await router.push('/search?q=Go+1.26&tab=all')
+  await flushPromises()
+  expect(ai.rewrite).toHaveBeenCalledTimes(1)
+  expect(api.all.mock.calls[3][0]).toEqual({ keyword: 'Go 1.26', size: 20 })
+})
+
+it('智能导航取消后直接打开同一目标不会补发改写', async () => {
+  auth.setToken('session')
+  await render('/search')
+  const stop = router.beforeEach(() => false)
+  await chooseSmart('C++')
+  stop()
+  expect(ai.rewrite).not.toHaveBeenCalled()
+  await router.push('/search?q=C%2B%2B&tab=all')
+  await flushPromises()
+  expect(ai.rewrite).not.toHaveBeenCalled()
+  expect(api.all.mock.calls[0][0]).toEqual({ keyword: 'C++', size: 20 })
+})
+
+it('从桌面搜索框进入结果页只改写一次，离开后直接打开同一地址只做普通搜索', async () => {
+  auth.setToken('session')
+  await render('/discover', RouterView)
+  await chooseSmart('C++')
+  const path = router.currentRoute.value.fullPath
+  expect(wrapper.get('.smart-status').text()).toContain('智能搜索')
+  expect(api.all.mock.calls[0][0]).toMatchObject({ keyword: 'C++', rewrite_id: 'plan' })
+  await router.push('/discover')
+  await router.push(path)
+  await flushPromises()
+  expect(ai.rewrite).toHaveBeenCalledTimes(1)
+  expect(api.all).toHaveBeenCalledTimes(2)
+  expect(api.all.mock.calls[1][0]).toEqual({ keyword: 'C++', size: 20 })
+  expect(wrapper.find('.smart-status').exists()).toBe(false)
+})
+
+it('智能导航未完成又用同词普通搜索时，只执行最后的选择', async () => {
+  auth.setToken('session')
+  await render('/search')
+  let resume
+  const stop = router.beforeEach(() => new Promise(resolve => { resume = resolve }))
+  await chooseSmart('Go 1.26')
+  stop()
+  await wrapper.get('.search-icon').trigger('click')
+  await flushPromises()
+  resume(true)
+  await flushPromises()
+  expect(ai.rewrite).not.toHaveBeenCalled()
+  expect(api.all).toHaveBeenCalledTimes(1)
+  expect(api.all.mock.calls[0][0]).toEqual({ keyword: 'Go 1.26', size: 20 })
+})
+
+it('共同匹配的核心词可包含原型号，展开补词时只展示新词且去重', async () => {
+  auth.setToken('session')
+  ai.rewrite.mockResolvedValueOnce({ data: {
+    mode: 'smart', rewrite_id: 'plan', core_terms: ['rtx 5090', '显卡'], phrases: ['显卡'], expanded_terms: ['GPU']
+  } })
+  await render('/search')
+  await chooseSmart('RTX 5090')
+  expect(wrapper.get('h1').text()).toContain('RTX 5090')
+  const terms = wrapper.get('details').text()
+  expect(terms).not.toMatch(/RTX 5090/i)
+  expect(terms.match(/显卡/g)).toHaveLength(1)
+  expect(terms).toContain('GPU')
+})
+
+it.each(['改写', '翻页'])('私圈%s被拒后清空旧结果和计划，重试只在原圈用普通搜索重新核权', async stage => {
+  auth.setToken('session')
+  const post = { type: 'post', id: 'p1', title: '本圈帖子' }
+  if (stage === '改写') ai.rewrite.mockRejectedValueOnce({ status: 403 })
+  else api.all.mockResolvedValueOnce(unified([post], { has_more: true, cursor: 'next' })).mockRejectedValueOnce({ status: 403 })
+  await render('/search?circle_id=scope')
+  await chooseSmart('C++')
+  if (stage === '翻页') {
+    expect(wrapper.text()).toContain('本圈帖子')
+    await wrapper.get('.status button').trigger('click')
+    await flushPromises()
+  }
+  expect(api.all).toHaveBeenCalledTimes(stage === '改写' ? 0 : 2)
+  expect(wrapper.find('.result').exists()).toBe(false)
+  expect(wrapper.find('.smart-status').exists()).toBe(false)
+  expect(wrapper.get('[role=alert]').text()).toContain('普通搜索')
+  expect(router.currentRoute.value.query.circle_id).toBe('scope')
+  api.all.mockResolvedValueOnce(unified([post]))
+  await wrapper.get('[role=alert] button').trigger('click')
+  await flushPromises()
+  expect(ai.rewrite).toHaveBeenCalledTimes(1)
+  expect(api.all.mock.calls.at(-1)[0]).toEqual({ keyword: 'C++', circle_id: 'scope', size: 20 })
+  expect(wrapper.get('.result').text()).toContain('本圈帖子')
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+})
+
+it.each(['首屏', '翻页'])('智能搜索%s暂时不可用时，重试沿用计划且不再改写', async stage => {
+  auth.setToken('session')
+  ai.rewrite.mockResolvedValueOnce({ data: { mode: 'smart', rewrite_id: 'plan', expanded_terms: ['Golang 1.26'] } })
+  const next = stage === '翻页'
+  const first = { type: 'post', id: 'p1', title: 'Go 1.26 新特性' }
+  const second = { type: 'post', id: 'p2', title: 'Go 1.26 迁移指南' }
+  if (next) api.all.mockResolvedValueOnce(unified([first], { has_more: true, cursor: 'next' }))
+  api.all.mockRejectedValueOnce({ status: 503 }).mockResolvedValueOnce(unified([next ? second : first]))
+  await render('/search')
+  await chooseSmart('Go 1.26')
+  if (next) {
+    await wrapper.get('.status button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.result').text()).toContain(first.title)
+  }
+  expect(wrapper.get('[role=alert]').text()).toContain('搜索失败')
+  expect(wrapper.get('details').text()).toContain('Golang 1.26')
+  const failedRequest = api.all.mock.calls.at(-1)[0]
+  expect(failedRequest).toMatchObject({ keyword: 'Go 1.26', mode: 'smart', rewrite_id: 'plan' })
+  expect(failedRequest.cursor).toBe(next ? 'next' : undefined)
+  await wrapper.get('[role=alert] button').trigger('click')
+  await flushPromises()
+  expect(ai.rewrite).toHaveBeenCalledTimes(1)
+  expect(api.all).toHaveBeenCalledTimes(next ? 3 : 2)
+  expect(api.all.mock.calls.at(-1)[0]).toEqual(failedRequest)
+  const links = wrapper.findAll('.result').map(a => a.attributes('href'))
+  expect(links).toEqual(next ? ['/post/p1', '/post/p2'] : ['/post/p1'])
+  expect(wrapper.find('[role=alert]').exists()).toBe(false)
+})
+
 it('访客点智能可取消，显式登录后只执行一次原范围改写，刷新和分享均为普通', async () => {
   await render('/search?circle_id=scope')
   await chooseSmart('C++')
@@ -199,10 +335,12 @@ it('访客点智能可取消，显式登录后只执行一次原范围改写，�
   rememberSearchLogin(path, true)
   closeLoginPrompt()
   wrapper.unmount()
+  await render('/', RouterView)
   auth.setToken('session')
-  completeSearchLogin(path, 'session')
+  await completeSearchLogin(router, path, 'session')
+  await flushPromises()
   expect(sessionStorage.getItem(SMART_LOGIN_KEY)).toBeNull()
-  await render(path)
+  expect(router.currentRoute.value.fullPath).toBe(path)
   expect(ai.rewrite).toHaveBeenCalledTimes(1)
   expect(ai.rewrite.mock.calls[0][0]).toMatchObject({ keyword: 'C++ 内存模型怎么理解', circle_id: 'scope' })
   expect(api.all.mock.calls[0][0]).toMatchObject({ mode: 'smart', rewrite_id: 'plan', circle_id: 'scope' })
@@ -218,7 +356,8 @@ it('OAuth 完成到回跳之间换号，原词与模型动作都不得交给新�
   const path = '/search?q=private&tab=all'
   rememberSearchLogin(path, true)
   auth.setToken('other')
-  expect(completeSearchLogin(path, 'oauth-login')).toBe('/home')
+  await completeSearchLogin(router, path, 'oauth-login')
+  expect(router.currentRoute.value.fullPath).toBe('/home')
   expect(sessionStorage.getItem(SMART_LOGIN_KEY)).toBeNull()
   await render(path)
   expect(ai.rewrite).not.toHaveBeenCalled()

@@ -78,8 +78,11 @@ func (m queryModel) BuildQuery(ctx context.Context, cfg domain.Config, key, keyw
 	}
 	const limit = 64 << 10
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || len(body) > limit {
+	if len(body) > limit {
 		return domain.Terms{}, domain.ErrProtocol
+	}
+	if err != nil {
+		return domain.Terms{}, domain.ErrConnection
 	}
 	var envelope struct {
 		Choices []struct{ Message struct{ Content string } }
@@ -109,7 +112,7 @@ func safeTerms(raw, keyword, key string) (domain.Terms, error) {
 	}
 	for _, group := range [][]string{terms.Core, terms.Phrases, terms.Expanded} {
 		for _, term := range group {
-			if term == key || (len(key) >= 8 && strings.Contains(term, key)) {
+			if key != "" && strings.Contains(term, key) {
 				return domain.Terms{}, domain.ErrProtocol
 			}
 		}
@@ -143,7 +146,6 @@ func decodeTerms(raw, keyword string) (domain.Terms, error) {
 	}{
 		"core_terms": {&terms.Core, 4}, "phrases": {&terms.Phrases, 3}, "expanded_terms": {&terms.Expanded, 5},
 	}
-	seen := map[string]bool{strings.ToLower(keyword): true}
 	for d.More() {
 		name, err := d.Token()
 		if err != nil {
@@ -159,24 +161,47 @@ func decodeTerms(raw, keyword string) (domain.Terms, error) {
 		if d.Decode(&values) != nil || values == nil || len(values) > f.limit {
 			return domain.Terms{}, domain.ErrProtocol
 		}
-		*f.values = []string{}
-		for _, value := range values {
+		for i, value := range values {
 			value = strings.TrimSpace(value)
 			if value == "" || utf8.RuneCountInString(value) > 48 || strings.IndexFunc(value, unicode.IsControl) >= 0 {
 				return domain.Terms{}, domain.ErrProtocol
 			}
-			normalized := strings.ToLower(value)
-			if !seen[normalized] {
-				*f.values = append(*f.values, value)
-				seen[normalized] = true
-			}
+			values[i] = value
 		}
+		*f.values = values
 	}
-	if end, err := d.Token(); err != nil || end != json.Delim('}') || len(fields) != 0 || len(seen) == 1 {
+	if end, err := d.Token(); err != nil || end != json.Delim('}') || len(fields) != 0 {
 		return domain.Terms{}, domain.ErrProtocol
 	}
 	if _, err := d.Token(); err != io.EOF {
 		return domain.Terms{}, domain.ErrProtocol
 	}
+
+	// 核心词必须共同命中，先保留完整分组，再按优先级去掉可独立命中的重复词。
+	// 例如“RTX 5090”和“显卡”同时出现时，原词仍是限定，不能让“显卡”单独召回。
+	seen := make(map[string]bool)
+	terms.Core = uniqueTerms(terms.Core, seen)
+	original := strings.ToLower(strings.TrimSpace(keyword))
+	if len(terms.Core) == 1 && seen[original] {
+		terms.Core = terms.Core[:0]
+	}
+	seen[original] = true
+	terms.Phrases = uniqueTerms(terms.Phrases, seen)
+	terms.Expanded = uniqueTerms(terms.Expanded, seen)
+	if len(terms.Core)+len(terms.Phrases)+len(terms.Expanded) == 0 {
+		return domain.Terms{}, domain.ErrProtocol
+	}
 	return terms, nil
+}
+
+func uniqueTerms(values []string, seen map[string]bool) []string {
+	out := values[:0]
+	for _, value := range values {
+		normalized := strings.ToLower(value)
+		if !seen[normalized] {
+			out = append(out, value)
+			seen[normalized] = true
+		}
+	}
+	return out
 }

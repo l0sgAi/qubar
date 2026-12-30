@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -13,18 +12,6 @@ import (
 
 	"github.com/google/uuid"
 )
-
-// 只匹配完整隐私格式。出现“邮箱”“API Key”等话题不影响模型使用。
-var privateFormat = regexp.MustCompile("(?i)" + strings.Join([]string{
-	`[a-z0-9._%+~-]+@[a-z0-9.-]+\.[a-z]{2,}`,
-	`(?:^|[^0-9])(?:\+?86[ -]?)?1[3-9][0-9][ -]?[0-9]{4}[ -]?[0-9]{4}(?:[^0-9]|$)`,
-	`\+[1-9][0-9]{9,14}(?:[^0-9]|$)`,
-	`\bauthorization["\x27]?\s*[:=：]\s*["\x27]?bearer\s+[a-z0-9._~+/=-]+`,
-	`\bbearer\s+(?:[a-z0-9._~+/=-]{20,}|[a-z]*[0-9._~+/=-][a-z0-9._~+/=-]{4,})`,
-	`(?:api[_ -]?key|access[_ -]?token)["\x27]?\s*[:=：]\s*["']?[a-z0-9._~+/=-]{6,}`,
-	`\b(?:sk-|gh[pousr]_|github_pat_)[a-z0-9_-]{8,}`,
-	`\beyJ[a-z0-9_-]+\.eyJ[a-z0-9_-]+\.[a-z0-9_-]+`,
-}, "|"))
 
 type Query struct {
 	Keyword   string `json:"keyword"`
@@ -66,7 +53,7 @@ func (s *service) Rewrite(ctx context.Context, viewer uuid.UUID, q Query) (Resul
 	}
 
 	normal := Result{Mode: "normal"}
-	if utf8.RuneCountInString(q.Keyword) > 512 || privateFormat.MatchString(q.Keyword) {
+	if utf8.RuneCountInString(q.Keyword) > 512 || containsPrivateData(q.Keyword) {
 		return normal, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, modelTimeout)
@@ -121,11 +108,21 @@ func (s *service) Resolve(ctx context.Context, viewer, circle uuid.UUID, keyword
 		return domain.Terms{}, errInvalid
 	}
 	p, err := s.ledger.Read(ctx, viewer, uuid.UUID(raw[:16]))
-	if err != nil || p.ID != uuid.UUID(raw[16:]) {
+	// 只有确定计划已失效时才让调用方丢弃它。短暂读故障仍须拒绝本次检索，但可原样重试。
+	if errors.Is(err, domain.ErrPlanNotFound) {
+		return domain.Terms{}, errInvalid
+	}
+	if err != nil {
+		return domain.Terms{}, err
+	}
+	if p.ID == uuid.Nil || p.ID != uuid.UUID(raw[16:]) {
 		return domain.Terms{}, errInvalid
 	}
 	cfg, err := s.repo.Load(ctx)
-	if err != nil || !cfg.Enabled || !matches(p, viewer, circle, strings.TrimSpace(keyword), cfg.Revision) {
+	if err != nil {
+		return domain.Terms{}, err
+	}
+	if !cfg.Enabled || !matches(p, viewer, circle, strings.TrimSpace(keyword), cfg.Revision) {
 		return domain.Terms{}, errInvalid
 	}
 	return p.Terms, nil

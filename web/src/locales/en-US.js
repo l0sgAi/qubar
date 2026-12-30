@@ -1464,7 +1464,7 @@ export default {
     site: 'Search everywhere',
     empty: 'No matching results',
     more: 'Load more',
-    scopeDenied: 'This circle is unavailable. Your search is still limited to it.',
+    scopeDenied: 'This circle is unavailable. Retrying will run a regular search in this circle only.',
     expired: 'Results expired. Please search again.',
     login: 'Sign in to search',
     signIn: 'Sign in / Register',

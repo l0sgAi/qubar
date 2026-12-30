@@ -1,0 +1,85 @@
+package application
+
+import (
+	"bytes"
+	"encoding/base64"
+	"regexp"
+	"strings"
+)
+
+var privateLiteral = regexp.MustCompile("(?i)" + strings.Join([]string{
+	`[a-z0-9._%+~-]+@[a-z0-9.-]+\.[a-z]{2,}`,
+	`\b(?:sk-|pplx-|gh[pousr]_|github_pat_)[a-z0-9_-]{6,}`,
+	`\b(?:AKIA|ASIA)[A-Z0-9]{16}\b`,
+	`\beyJ[a-z0-9_-]+\.eyJ[a-z0-9_-]+\.[a-z0-9_-]+`,
+	`\bauthorization["']?\s*[:=：]\s*["']?(?:bearer|basic|token|api[_-]?key)\s+[a-z0-9._~+/=-]+`,
+}, "|"))
+
+// 配置前缀可由环境变量名或 HTTP 头提供，例如 AWS_SECRET_ACCESS_KEY、X-API-Key。
+var credentialAssignment = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(` +
+	`api[_ -]?key|(?:access|refresh|api|id)[_ -]?token|token|(?:secret[_ -]?)?access[_ -]?key(?:[_ -]?(?:id|secret))?|` +
+	`(?:client[_ -]?)?secret(?:[_ -]?key)?|password|passwd|pwd|cookie|密钥|密码` +
+	`)["']?\s*(?:=\s*["']?[^\s"',;，。！？]+|[:：]\s*(?:["'][^"']+["']|([a-z0-9._~+/=-]+)))`)
+
+var authValue = regexp.MustCompile(`(?i)\b(bearer|basic)\s+([a-z0-9._~+/=-]+)`)
+
+func containsPrivateData(query string) bool {
+	if privateLiteral.MatchString(query) || containsPhoneNumber(query) {
+		return true
+	}
+	for _, m := range credentialAssignment.FindAllStringSubmatch(query, -1) {
+		// 等号或带引号的值已经明确赋值。冒号后的首词若只是标题的一部分，
+		// 需再看字段写法和令牌特征，避免把“API Key: Google Cloud 如何配置”当成密钥。
+		field, bareValue := m[1], m[2]
+		if bareValue == "" || strings.ContainsAny(field, "_-") || len(bareValue) >= 16 ||
+			strings.ContainsAny(bareValue, "0123456789_~+=/-") ||
+			len(bareValue) >= 6 && strings.HasSuffix(query, bareValue) {
+			return true
+		}
+	}
+	for _, m := range authValue.FindAllStringSubmatch(query, -1) {
+		value := strings.TrimRight(m[2], ".")
+		if strings.EqualFold(m[1], "basic") {
+			// 省略头名时，按 Basic 的用户名:密码结构验证，避免匹配 Basic Authentication。
+			raw, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(value, "="))
+			if err == nil && bytes.Contains(raw, []byte(":")) {
+				return true
+			}
+			continue
+		}
+		// 没有授权头时，单个连字符或斜杠不足以区分令牌与技术术语。
+		if len(value) >= 16 || len(value) >= 6 && (strings.ContainsAny(value, "0123456789_~+=") ||
+			strings.Count(value, "-") >= 2 || strings.Count(value, ".") >= 2) {
+			return true
+		}
+	}
+	return false
+}
+
+// 无国际前缀时限定手机号、带区号的座机或北美本地分组，避免拼接任意产品型号和数字。
+var localPhone = regexp.MustCompile(`(?:^|[^0-9])(?:` +
+	`(?:86[ .-]?)?1[3-9]\d[ .-]?\d{4}[ .-]?\d{4}|` +
+	`(?:0\d{2,3}[ .-]|\(0\d{2,3}\)[ .-]?)\d{3,4}[ .-]?\d{4}|` +
+	`(?:[2-9]\d{2}[ .-]|\([2-9]\d{2}\)[ .-]?)[2-9]\d{2}[ .-]\d{4}` +
+	`)(?:[^0-9]|$)`)
+
+var internationalPhone = regexp.MustCompile(`(?:^|[^+0-9])\+[1-9]\d*(?:[\p{Zs}.-]?(?:\(\d{1,4}\)|\d+))*`)
+
+func containsPhoneNumber(query string) bool {
+	if localPhone.MatchString(query) {
+		return true
+	}
+	// 只在带 + 区号的连续候选内数位数，支持 +1 (202) 555-0123 等写法。
+	for _, candidate := range internationalPhone.FindAllString(query, -1) {
+		digits := 0
+		for _, r := range candidate {
+			if r >= '0' && r <= '9' {
+				digits++
+			}
+		}
+		if digits >= 10 && digits <= 15 {
+			return true
+		}
+	}
+	return false
+}

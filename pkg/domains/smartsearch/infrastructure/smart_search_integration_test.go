@@ -3,6 +3,7 @@
 package infrastructure
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -136,14 +137,22 @@ func TestPlanTTLAndIdempotency(t *testing.T) {
 	if err != nil || got.ID != p.ID || got.Keyword != p.Keyword {
 		t.Fatalf("读取计划失败 %v", err)
 	}
-	if _, err = r.Read(ctx, sharedomain.NewID(), req); err == nil {
-		t.Fatal("跨账号读取")
+	if _, err = r.Read(ctx, sharedomain.NewID(), req); !errors.Is(err, domain.ErrPlanNotFound) {
+		t.Fatalf("其他账号应与不存在的计划不可区分，得到 %v", err)
+	}
+	interrupted, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err = r.Read(interrupted, viewer, req); err == nil || errors.Is(err, domain.ErrPlanNotFound) {
+		t.Fatalf("读操作取消不应让有效计划失效，得到 %v", err)
+	}
+	if saved, err := r.Read(ctx, viewer, req); err != nil || saved.ID != p.ID {
+		t.Fatalf("依赖恢复后无法读取原计划 %v", err)
 	}
 	if err = redispkg.Client.Expire(ctx, key, 0).Err(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = r.Read(ctx, viewer, req); err == nil {
-		t.Fatal("过期后继续读取")
+	if _, err = r.Read(ctx, viewer, req); !errors.Is(err, domain.ErrPlanNotFound) {
+		t.Fatalf("过期计划应返回不存在，得到 %v", err)
 	}
 	if err = r.Store(ctx, req, p); err == nil {
 		t.Fatal("晚到的写入复活计划")

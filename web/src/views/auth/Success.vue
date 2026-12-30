@@ -130,7 +130,7 @@ const handleLoginSuccess = (tokenValue, expire, email) => {
 
 const handleEnterCommunity = () => {
   clearTimeout(redirectTimer)
-  router.push(completeSearchLogin(consumeReturnPath(), token.value))
+  completeSearchLogin(router, consumeReturnPath(), token.value)
 }
 </script>
 

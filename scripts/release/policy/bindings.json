@@ -8,7 +8,7 @@
       ]
     },
     "901c2c53eaf357f27118631939d7ad231521797a37c376553745be5848ff07cb": {
-      "expected": "登录回跳只触发一次，直接打开、刷新、回车和搜索图标均不调用模型。",
+      "expected": "登录回跳只触发一次，等价分享链接允许同词主动改写，刷新、回车和搜索图标不调用模型。",
       "cases": [
         "vitest",
         "smart_plan"
@@ -45,7 +45,7 @@
       ]
     },
     "9ea3c7a3fb2028599a01aff49cc63a52e6d25ac8759977a5c1796bebad1025c3": {
-      "expected": "切页签、翻页只复用同账号同范围的有效计划，过期提示重搜。",
+      "expected": "计划和范围不串用，真正过期才提示重搜，读故障可沿用原计划重试，失权后重试在原圈重新核权。",
       "cases": [
         "smart_plan",
         "smart_ttl",
@@ -66,7 +66,9 @@
       "cases": [
         "smart_schema",
         "smart_identifiers",
-        "smart_results"
+        "smart_results",
+        "smart_core_group",
+        "smart_core_es"
       ]
     },
     "9d6d11d6018a65fb472047f139bf003d31f5268945c2371603234375b1644d74": {
@@ -83,15 +85,17 @@
         "smart_privacy",
         "smart_logs",
         "smart_quota",
-        "smart_protocol"
+        "smart_protocol",
+        "smart_private_inputs"
       ]
     },
     "afda745eba02b87572ac938d521158d153d3db632b6fb6dd4d667459f5da6e5c": {
-      "expected": "独立管理页可保存、清除并测试固定样例，故障分类可辨。",
+      "expected": "管理员测试能区分连接、鉴权和输出错误，修改配置后撤销旧结论。",
       "cases": [
         "vitest",
         "smart_probe",
-        "smart_config"
+        "smart_config",
+        "smart_response_body"
       ]
     },
     "ff9fe72fa4d5acdf4abaf4819511ef1357ab6b326c187a553615c201697e6e66": {
@@ -100,7 +104,8 @@
         "smart_routes",
         "smart_admin",
         "smart_transport",
-        "smart_config"
+        "smart_config",
+        "smart_credential_echo"
       ]
     },
     "10c4f0a0ebe4129ef1c2978eea0021d92c110e233dd5e886b2faf529824c3291": {
@@ -120,7 +125,12 @@
         "smart_config",
         "smart_quota",
         "smart_results",
-        "vitest"
+        "vitest",
+        "smart_private_inputs",
+        "smart_credential_echo",
+        "smart_response_body",
+        "smart_core_group",
+        "smart_core_es"
       ]
     },
     "7bc58f55115e247f6ee0604fc3d2a51bede0d002e59274b5a36056eeb9862fd3": {

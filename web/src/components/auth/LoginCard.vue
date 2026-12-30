@@ -397,12 +397,7 @@ function handleBrowseAsGuest() {
 
 // 登录/注册成功后的跳转：优先返回来源页（query.redirect），无则默认 /home
 function redirectAfterAuth(token) {
-  const redirect = completeSearchLogin(route.query.redirect, token)
-  if (typeof redirect === 'string' && redirect.startsWith('/') && redirect !== '/') {
-    router.push(redirect)
-  } else {
-    router.push('/home')
-  }
+  completeSearchLogin(router, route.query.redirect, token)
 }
 
 // ---- 登录状态 ----

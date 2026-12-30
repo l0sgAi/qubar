@@ -1,7 +1,6 @@
 import { computed, shallowRef } from 'vue'
 import { rewriteSearch } from '@/api/search'
 import { auth, randomUUID } from '@/utils/auth'
-import { takeSearchMode } from '@/utils/search'
 
 // 同一查询只有一个改写 Promise。切换页签不会重新发起改写，普通查询也不等待旧请求。
 export function useSmartSearch() {
@@ -11,7 +10,9 @@ export function useSmartSearch() {
   const fallback = computed(() => result.value?.mode === 'normal')
   const terms = computed(() => {
     const { core_terms = [], phrases = [], expanded_terms = [] } = result.value || {}
-    return [...new Set([...core_terms, ...phrases, ...expanded_terms])]
+    const original = plan.value?.keyword.toLowerCase()
+    const terms = new Set([...core_terms, ...phrases, ...expanded_terms])
+    return [...terms].filter(term => term.toLowerCase() !== original)
   })
 
   function clear() {
@@ -19,8 +20,7 @@ export function useSmartSearch() {
     result.value = null
   }
 
-  function sync(path, keyword, circle) {
-    const mode = takeSearchMode(path)
+  function sync(mode, keyword, circle) {
     const token = auth.getToken()
     const current = plan.value
     if (mode || current?.keyword !== keyword || current?.circle !== circle || current?.token !== token) clear()

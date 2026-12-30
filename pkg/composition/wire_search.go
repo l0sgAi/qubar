@@ -51,8 +51,11 @@ type searchRewriteReader struct{ plans smartapp.Service }
 
 func (b searchRewriteReader) Resolve(ctx context.Context, viewer, circle uuid.UUID, keyword, rewriteID string) (searchapp.PostTerms, error) {
 	terms, err := b.plans.Resolve(ctx, viewer, circle, keyword, rewriteID)
+	if smartapp.IsInvalidErr(err) {
+		return searchapp.PostTerms{}, searchapp.ErrInvalid
+	}
 	if err != nil {
-		return searchapp.PostTerms{}, err
+		return searchapp.PostTerms{}, searchapp.ErrUnavailable
 	}
 	return searchapp.PostTerms{Core: terms.Core, Phrases: terms.Phrases, Expanded: terms.Expanded}, nil
 }

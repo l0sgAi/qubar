@@ -34,7 +34,7 @@
             </template>
             <div v-if="error" role="alert" class="status">
               {{ t(error) }}
-              <NButton round @click="restart">{{ t('common.retry') }}</NButton>
+              <NButton round @click="retry">{{ t('common.retry') }}</NButton>
             </div>
             <div v-else-if="loading" class="status" role="status"><NSpin size="small" /> {{ t('post.searching') }}</div>
             <p v-else-if="!rows.length" class="status">{{ t('search.empty') }}</p>
@@ -67,7 +67,7 @@ import { searchPosts } from '@/api/post'
 import { searchUsers } from '@/api/user'
 import { auth } from '@/utils/auth'
 import { requireLogin } from '@/utils/guest-action'
-import { openSearch, searchRevision, searchTarget } from '@/utils/search'
+import { openSearch, searchRevision, searchTarget, takeSearchMode } from '@/utils/search'
 
 const route = useRoute()
 const router = useRouter()
@@ -103,11 +103,21 @@ function reset() {
   loading.value = false
 }
 
-function restart() {
+async function restart() {
   reset()
   if (route.name !== 'search' || !keyword.value) return smart.clear()
-  smart.sync(route.fullPath, keyword.value, circleId.value)
+  const seq = revision
+  const mode = await takeSearchMode(router)
+  if (seq !== revision) return
+  smart.sync(mode, keyword.value, circleId.value)
   if (!auth.isAuthenticated()) return prompt()
+  load()
+}
+
+function retry() {
+  // 部分结果需要重新排序。临时故障只重试失败的一页，沿用已有计划和游标。
+  if (error.value === 'search.partial') return restart()
+  error.value = ''
   load()
 }
 
@@ -158,6 +168,8 @@ async function load() {
     const status = e.status || e.code
     if (status === 403 && circleId.value) {
       reset()
+      // 原圈重新核权只用普通检索。再次改写须由用户明确选择。
+      smart.clear()
       error.value = 'search.scopeDenied'
     } else {
       const expired = status === 400 && (cursor.value || active.value)

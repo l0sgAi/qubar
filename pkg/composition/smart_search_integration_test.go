@@ -19,6 +19,7 @@ import (
 	searchhttp "interestBar/pkg/domains/search/interfaces/http"
 	smartapp "interestBar/pkg/domains/smartsearch/application"
 	smartdomain "interestBar/pkg/domains/smartsearch/domain"
+	smartinfra "interestBar/pkg/domains/smartsearch/infrastructure"
 	es "interestBar/pkg/server/storage/elasticsearch"
 	redispkg "interestBar/pkg/server/storage/redis"
 	sharedomain "interestBar/pkg/shared/domain"
@@ -34,12 +35,15 @@ import (
 // 此处经真实会话、路由、ES、窗口与权限回源，模型只模拟一轮别名补全。
 type smartFixture struct {
 	smartdomain.Repository
-	config smartdomain.Config
-	plans  map[uuid.UUID]smartdomain.Plan
-	calls  int
+	config             smartdomain.Config
+	plans              map[uuid.UUID]smartdomain.Plan
+	calls              int
+	readErr, configErr error
 }
 
-func (s *smartFixture) Load(context.Context) (smartdomain.Config, error) { return s.config, nil }
+func (s *smartFixture) Load(context.Context) (smartdomain.Config, error) {
+	return s.config, s.configErr
+}
 func (s *smartFixture) Reserve(_ context.Context, _, request uuid.UUID) error {
 	if _, ok := s.plans[request]; ok {
 		return smartdomain.ErrDuplicate
@@ -52,7 +56,14 @@ func (s *smartFixture) Store(_ context.Context, request uuid.UUID, plan smartdom
 	return nil
 }
 func (s *smartFixture) Read(_ context.Context, _, request uuid.UUID) (smartdomain.Plan, error) {
-	return s.plans[request], nil
+	if s.readErr != nil {
+		return smartdomain.Plan{}, s.readErr
+	}
+	plan, ok := s.plans[request]
+	if !ok {
+		return smartdomain.Plan{}, smartdomain.ErrPlanNotFound
+	}
+	return plan, nil
 }
 func (s *smartFixture) BuildQuery(_ context.Context, _ smartdomain.Config, _, _ string) (smartdomain.Terms, error) {
 	s.calls++
@@ -168,6 +179,19 @@ func TestSmartSearchResults(t *testing.T) {
 		f.request(t, token, smart, 401)
 	}
 	f.request(t, globalLogin(t, other.String(), "web"), smart, 400)
+
+	// 已付费计划的两条读路径分别故障时，拒绝返回结果，但允许恢复后以同一游标重试。
+	for _, failure := range []*error{&model.readErr, &model.configErr} {
+		*failure = context.DeadlineExceeded
+		if bad := f.request(t, f.token, smart, 503); len(bad.Items) != 0 || bad.Cursor != "" {
+			t.Fatal("读取失败时不得返回未复核结果")
+		}
+		*failure = nil
+		if retried := f.request(t, f.token, smart, 200); len(retried.Items) != 3 || model.calls != 1 || len(model.plans) != 1 {
+			t.Fatal("恢复后应使用原计划和原游标，不重新计费")
+		}
+	}
+
 	if err := db.Exec("UPDATE domains.post SET status=4 WHERE id=?", hidden).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -239,6 +263,34 @@ func TestSmartSearchIdentifiers(t *testing.T) {
 		ids, err := idx.SearchExpandedPostIDs(t.Context(), tc.original, circle, 100, es.PostTerms{Expanded: []string{tc.phrase}})
 		if err != nil || !slices.Contains(ids, exact[i]) || !slices.Contains(ids, alternates[i]) {
 			t.Errorf("原词或合法补词未召回 %q %v", tc.original, err)
+		}
+	}
+}
+
+// 固定协议输出，经与生产相同的解码器和真实 ES 验证核心词约束。模型效果另行抽检。
+func TestSmartSearchCoreTerms(t *testing.T) {
+	t.Parallel()
+	const keyword = "RTX 5090"
+	circle := sharedomain.NewID()
+	exact, related, unrelated := sharedomain.NewID(), sharedomain.NewID(), sharedomain.NewID()
+	idx := searchTestIndex(t, []map[string]any{
+		{"id": exact, "circle_id": circle, "title": "RTX 5090 显卡"},
+		{"id": related, "circle_id": circle, "title": "GeForce Blackwell 评测"},
+		{"id": unrelated, "circle_id": circle, "title": "旧显卡保养"},
+	})
+	for _, raw := range []string{
+		`{"core_terms":["RTX 5090","显卡"],"phrases":[],"expanded_terms":["GeForce Blackwell"]}`,
+		`{"expanded_terms":["显卡","GeForce Blackwell"],"phrases":[],"core_terms":["RTX 5090","显卡"]}`,
+	} {
+		terms, err := smartinfra.DecodeFixtureTerms(raw, keyword)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids, err := idx.SearchExpandedPostIDs(t.Context(), keyword, circle, 100, es.PostTerms{
+			Core: terms.Core, Phrases: terms.Phrases, Expanded: terms.Expanded,
+		})
+		if err != nil || !slices.Contains(ids, exact) || !slices.Contains(ids, related) || slices.Contains(ids, unrelated) {
+			t.Fatalf("应保留精确型号和别名，不能只因泛词显卡召回无关帖子：%v %v", ids, err)
 		}
 	}
 }

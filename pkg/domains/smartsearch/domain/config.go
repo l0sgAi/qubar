@@ -36,12 +36,13 @@ type Terms struct {
 }
 
 var (
-	ErrBusy       = errors.New("config changed")
-	ErrQuota      = errors.New("quota unavailable")
-	ErrDuplicate  = errors.New("duplicate request")
-	ErrProtocol   = errors.New("incompatible output")
-	ErrAuth       = errors.New("model authentication failed")
-	ErrConnection = errors.New("model unavailable")
+	ErrBusy         = errors.New("config changed")
+	ErrQuota        = errors.New("quota unavailable")
+	ErrDuplicate    = errors.New("duplicate request")
+	ErrPlanNotFound = errors.New("rewrite plan not found")
+	ErrProtocol     = errors.New("incompatible output")
+	ErrAuth         = errors.New("model authentication failed")
+	ErrConnection   = errors.New("model unavailable")
 )
 
 type Plan struct {

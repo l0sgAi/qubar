@@ -1,11 +1,11 @@
 <template>
-  <section class="smart-settings" :aria-label="t('title')">
+  <section class="smart-settings" :aria-label="t('title')" :aria-busy="busy">
     <p>{{ t('intro') }}</p>
     <NSpin v-if="busy && !settings" />
     <NButton v-else-if="!settings" @click="load">{{ t('retry') }}</NButton>
     <NForm v-else :disabled="busy" @submit.prevent="submit(false)">
       <NFormItem :label="t('enabled')">
-        <NSwitch v-model:value="draft.enabled" :disabled="!ready" :aria-label="t('enabled')" />
+        <NSwitch v-model:value="draft.enabled" :disabled="busy || !ready" :aria-label="t('enabled')" />
       </NFormItem>
       <NFormItem :label="t('protocol')">
         <NSelect v-model:value="draft.protocol" :options="protocols" />
@@ -18,11 +18,11 @@
         <NInput v-model:value="draft.model" :input-props="{ 'aria-label': t('model') }" />
       </NFormItem>
       <NFormItem label="API Key">
-        <NInput v-model:value="secret" type="password" :disabled="clearKey"
+        <NInput v-model:value="secret" type="password" :disabled="busy || clearKey"
                 :input-props="{ 'aria-label': 'API Key', autocomplete: 'new-password' }"
                 :placeholder="t(canKeep ? 'stored' : 'need')" />
       </NFormItem>
-      <NButton v-if="settings.has_api_key && !moved" text @click="toggleClear">
+      <NButton v-if="settings.has_api_key && !moved" text :disabled="busy" @click="toggleClear">
         {{ t(clearKey ? 'undo' : 'clear') }}
       </NButton>
       <p v-if="settings.has_api_key && !ready" class="alert">{{ t('removing') }}</p>
@@ -60,6 +60,13 @@ const moved = computed(() => settings.value && (
 const canKeep = computed(() => settings.value?.has_api_key && !moved.value && !clearKey.value)
 const ready = computed(() => Boolean(canKeep.value || secret.value.trim()))
 
+// 结论只对提交时的表单和账号有效，包括请求在途时已排队的输入事件。
+let revision = 0
+watch([draft, secret, clearKey, () => auth.getToken()], () => {
+  revision++
+  status.value = ''
+}, { deep: true, flush: 'sync' })
+
 // 输入过的密钥也不能悄悄带到另一个地址。
 watch(() => [draft.value.base_url, draft.value.protocol], () => {
   secret.value = ''
@@ -94,20 +101,23 @@ async function submit(test) {
   if (busy.value || session !== auth.getToken() || (test && !ready.value)) return
   busy.value = true
   status.value = ''
+  const submitted = revision
+  const current = () => submitted === revision && session === auth.getToken()
   const data = { ...draft.value, enabled: draft.value.enabled && ready.value }
   if (!canKeep.value || secret.value.trim()) data.api_key = secret.value.trim()
   try {
     if (test) {
       const { data: { result } } = await testSettings(data, session)
+      if (!current()) return
       status.value = result === 'protocol' ? 'protocolError' : result
     } else {
       const response = await saveSettings(data, session)
-      if (session !== auth.getToken()) return
+      if (!current()) return
       apply(response.data)
       status.value = 'saved'
     }
   } catch {
-    status.value = 'error'
+    if (current()) status.value = 'error'
   } finally {
     busy.value = false
   }

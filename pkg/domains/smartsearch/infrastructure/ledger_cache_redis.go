@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"interestBar/pkg/domains/smartsearch/domain"
@@ -79,6 +80,9 @@ func (r ledgerRedis) Read(ctx context.Context, viewer, request uuid.UUID) (domai
 		return p, domain.ErrQuota
 	}
 	encrypted, err := redispkg.Client.Get(ctx, redispkg.GetSmartSearchPlanKey(viewer, request)).Result()
+	if errors.Is(err, redis.Nil) || (err == nil && encrypted == "pending") {
+		return p, domain.ErrPlanNotFound
+	}
 	if err != nil {
 		return p, err
 	}
