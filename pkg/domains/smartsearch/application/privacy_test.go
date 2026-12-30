@@ -12,6 +12,10 @@ func TestPrivacyFormatPairs(t *testing.T) {
 	for _, tc := range []struct {
 		name, private, public string
 	}{
+		{"带说明的客户端凭据", "Client Secret: abc123456 失效", "API Key: C++ SDK 配置教程"},
+		{"带说明的访问令牌", "Access Token: abc123456 失效", "API Key: C# 如何调用"},
+		{"带说明的刷新令牌", "Refresh Token: abc-1234 失效", "API Key: C++17 中怎么读环境变量"},
+		{"带说明的普通标签", "API Key: abc123456 失效", "API Key: Node.js SDK 配置"},
 		{"短授权头", "X-Auth-Token: a1b2C", "API Key：GPT-4o 配置教程"},
 		{"短令牌头", "X-Session-Token: demo", "API Key：GPT-5.1 配置教程"},
 		{"请求头值含连字符", "X-API-Key: abc-1234 请求失败", "API Key: DeepSeek-V3 教程"},

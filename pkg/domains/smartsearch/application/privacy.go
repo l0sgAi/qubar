@@ -23,8 +23,9 @@ var credentialAssignment = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])((?:[a-z0-9]+[
 	`(?:client[_ -]?)?secret(?:[_ -]?key)?|password|passwd|pwd|cookie|密钥|密码` +
 	`))["']?\s*(?:=\s*["']?[^\s"',;，。！？]+|[:：]\s*(?:["'][^"']+["']|([!-~]+)))`)
 
-// 识别标题中形如“产品名-版本号”的单个术语，不依赖具体产品名或问法。
-var productVersion = regexp.MustCompile(`(?i)^[a-z]+[-.]?v?[0-9]+(?:\.[0-9]+)*[a-z]*$`)
+// 仅用于带空格的 API Key 话题标签。识别语言标识符和版本号，避免将
+// C++、带点的包名或短版本误作凭据。无分隔符的长数字串仍按凭据保护。
+var topicIdentifier = regexp.MustCompile(`(?i)^[a-z]+(?:\.[a-z]+)*(?:\+\+|#)?(?:[0-9]{1,2}|[-.]v?[0-9]{1,4}(?:\.[0-9]+)*[a-z]*)?$`)
 
 var authValue = regexp.MustCompile(`(?i)\b(bearer|basic)\s+([a-z0-9._~+/=-]+)`)
 
@@ -46,10 +47,10 @@ func containsPrivateData(query string) bool {
 		if bareValue == "" || strings.ContainsAny(field, "_-") || len(bareValue) >= 16 {
 			return true
 		}
-		// 带空格的自然语言标签后跟型号和说明，例如“API Key：GPT-5.1 配置教程”。
-		// 上面已经处理结构化字段、显式赋值和带引号的值，不会放行同形的请求头。
+		// 只有 API Key 标题的首个术语可以带版本和符号。Access Token、Client Secret
+		// 等字段即使附有文字说明，仍需检查裸值。请求头、等号和引号赋值已在上方处理。
 		atEnd := strings.HasSuffix(query, bareValue)
-		if strings.Contains(field, " ") && !atEnd && productVersion.MatchString(bareValue) {
+		if strings.EqualFold(field, "API Key") && !atEnd && topicIdentifier.MatchString(bareValue) {
 			continue
 		}
 		if strings.IndexFunc(bareValue, func(r rune) bool { return !unicode.IsLetter(r) }) >= 0 ||
