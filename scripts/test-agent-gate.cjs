@@ -180,7 +180,8 @@ test('保留全部路径规则，重命名前后都判定，精确文件和目�
     'CLAUDE.md', 'AGENTS.md', '.claude/**', '.agents/**', 'Makefile', '.golangci.yml', '.gitleaks.toml',
     '.squawk.toml', 'scripts/**'];
   assert.deepEqual(JSON.parse(rules)['risk:high'][0]['changed-files'][0]['any-glob-to-any-file'], patterns);
-  for (const filename of patterns.map(p => p.replace('/**', '/.hidden/nested/file'))) {
+  const paths = patterns.map(p => p.replace('/**', '/.hidden/nested/file'));
+  for (const filename of [...paths, '.github/claude-review/prompt.md', '.github/claude-review/rules.md', '.github/claude-review/config.json']) {
     const risk = await check({ files: [{ filename }] });
     assert.deepEqual(risk.labels, ['risk:high']);
     assert.equal(risk.status.state, 'pending');

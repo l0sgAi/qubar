@@ -16,13 +16,15 @@ import { ref } from 'vue'
 
 // 全局状态：当前是否展示引导 Modal，以及触发它的 action（用于文案）
 const showPrompt = ref(false)
-const promptAction = ref('') // 'like' | 'collect' | 'comment' | 'join' | ''
+const promptAction = ref('')
+const returnPath = ref('')
 
 /**
  * 触发登录引导。
  * @param {string} [action] 触发的操作类型，用于引导文案（见 login.guestPrompt）
  */
-export function requireLogin(action = '') {
+export function requireLogin(action = '', target = '') {
+  returnPath.value = target
   promptAction.value = action
   showPrompt.value = true
 }
@@ -33,11 +35,13 @@ export function requireLogin(action = '') {
 export function closeLoginPrompt() {
   showPrompt.value = false
   promptAction.value = ''
+  returnPath.value = ''
 }
 
 export function useLoginPrompt() {
   return {
     showPrompt,
-    promptAction
+    promptAction,
+    returnPath
   }
 }

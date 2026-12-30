@@ -15,8 +15,8 @@
             <div class="header-left">
               <h1 class="page-title">{{ t('agent.title') }}</h1>
             </div>
-            <!-- 搜索框固定在页头右侧（两个 tab 同一位置，切换不跳动）；新建按钮仅全局 tab -->
-            <div v-if="!checkingRole" class="header-actions">
+            <!-- 搜索框固定在页头右侧（列表 tab 同一位置，切换不跳动）；新建按钮仅全局 tab -->
+            <div v-if="!checkingRole && activeTab !== 'smart'" class="header-actions">
               <NInput
                 v-if="isAdmin && activeTab === 'global'"
                 v-model:value="keyword"
@@ -60,7 +60,7 @@
             <NSpin size="large" />
           </div>
 
-          <!-- 管理员：双 tab（全局机器人管理 + 可管理圈子） -->
+          <!-- 管理员可管理全局机器人、圈子与智能搜索 -->
           <NTabs v-else-if="isAdmin" v-model:value="activeTab" type="line" animated class="agents-tabs">
             <!-- display-directive="show"：pane 挂载后常驻（v-show 切显隐），circles 数据随页面
                  加载预取；切换只翻转显隐，animated 的高度动画量到的是最终内容高度，
@@ -91,6 +91,9 @@
             </NTabPane>
             <NTabPane name="circles" :tab="t('agent.tabs.circles')" display-directive="show">
               <ManagedCircleList v-model:keyword="circleKeyword" />
+            </NTabPane>
+            <NTabPane v-if="roleSession && roleSession === auth.getToken()" name="smart" :tab="smartMessages[locale].title">
+              <SmartSearchSettings v-if="activeTab === 'smart'" />
             </NTabPane>
           </NTabs>
 
@@ -125,16 +128,20 @@ import AgentReplyModal from '@/components/agent/AgentReplyModal.vue'
 import AgentFormModal from '@/components/agent/AgentFormModal.vue'
 import ManagedCircleList from '@/components/circle/ManagedCircleList.vue'
 import { getAgentList, updateAgent, deleteAgent } from '@/api/agent'
+import SmartSearchSettings from './SmartSearchSettings.vue'
+import smartMessages from '@/locales/admin-smart-search'
+import { auth } from '@/utils/auth'
 import { getUserInfo } from '@/api/auth'
 import { useDebounceFn } from '@/utils/throttle'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const message = useMessage()
 const offset = ref(260)
 
 // ---- 权限自查：后端约定管理员为 role=1 ----
-// 管理员：双 tab（全局机器人管理 / 可管理圈子）；非管理员：仅圈子列表
+// 管理员可配置智能搜索；非管理员仅可查看圈子列表
 const isAdmin = ref(false)
+const roleSession = auth.getToken()
 const checkingRole = ref(true)
 const activeTab = ref('global')
 

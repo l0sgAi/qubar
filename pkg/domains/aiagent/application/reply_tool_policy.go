@@ -84,9 +84,12 @@ func resolveReplyToolSettings(c conf.AiAgentReplyTools, saved domain.ReplyToolsC
 }
 
 func normalizeReplyLimits(c *conf.AiAgentReplyTools) bool {
-	// 零值采用有限默认值，非法值不能扩大权限。
+	// 提高可配置上限不改变存量预算；联网缺省或零仍为一次。
+	if c.MaxWebCalls == 0 {
+		c.MaxWebCalls = 1
+	}
 	for v, ceiling := range map[*int]int{
-		&c.MaxCalls: 3, &c.MaxWebCalls: 1, &c.MaxResults: 5, &c.MaxRounds: 4, &c.TimeoutSec: 30,
+		&c.MaxCalls: 3, &c.MaxWebCalls: 3, &c.MaxResults: 5, &c.MaxRounds: 4, &c.TimeoutSec: 30,
 		&c.MaxQueryChars: 128, &c.MaxSummaryChars: 500, &c.MaxBodyChars: 4000, &c.MaxMaterialChars: 8000,
 	} {
 		if *v < 0 || *v > ceiling {

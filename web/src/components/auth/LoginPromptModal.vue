@@ -19,8 +19,8 @@
     </div>
 
     <!-- 标题 + 引导文案 -->
-    <h3 class="prompt-title">{{ t('login.guestPrompt.title') }}</h3>
-    <p class="prompt-desc">
+    <h3 class="prompt-title">{{ search ? t('search.login') : t('login.guestPrompt.title') }}</h3>
+    <p v-if="!search" class="prompt-desc">
       {{ actionText }}
     </p>
 
@@ -32,20 +32,20 @@
         class="prompt-primary-btn"
         @click="goLogin"
       >
-        {{ t('login.guestPrompt.goLogin') }}
+        {{ search ? t('search.signIn') : t('login.guestPrompt.goLogin') }}
       </NButton>
       <NButton
         size="large"
         block
         tertiary
         class="prompt-secondary-btn"
-        @click="goRegister"
+        @click="search ? closeLoginPrompt() : goRegister()"
       >
-        {{ t('login.guestPrompt.goRegister') }}
+        {{ search ? t('search.cancel') : t('login.guestPrompt.goRegister') }}
       </NButton>
     </div>
 
-    <p class="prompt-footer" @click="handleShowChange(false)">
+    <p v-if="!search" class="prompt-footer" @click="handleShowChange(false)">
       {{ t('login.guestPrompt.continueGuest') }}
     </p>
   </NModal>
@@ -57,14 +57,16 @@ import { useRouter } from 'vue-router'
 import { NModal, NButton, NIcon, useMessage } from 'naive-ui'
 import { Login as LoginIcon } from '@vicons/carbon'
 import { useI18n } from 'vue-i18n'
+import { rememberSearchLogin } from '@/utils/search'
 import { useLoginPrompt, closeLoginPrompt } from '@/utils/guest-action'
 
 const router = useRouter()
 const { t } = useI18n()
 
-const { showPrompt, promptAction } = useLoginPrompt()
+const { showPrompt, promptAction, returnPath } = useLoginPrompt()
 
 // 引导文案：根据触发操作（点赞/收藏/评论/加圈）拼装，无 action 时用通用文案
+const search = computed(() => ['search', 'smartSearch'].includes(promptAction.value))
 const actionText = computed(() => {
   const action = promptAction.value
   if (action && t(`login.guestPrompt.actions.${action}`)) {
@@ -75,12 +77,14 @@ const actionText = computed(() => {
 
 // 跳登录页 / 注册页：携带 redirect，登录成功后回到当前页（保持上下文）
 const currentPath = () => {
+  if (returnPath.value) return returnPath.value
   const r = router.currentRoute.value
   return r.fullPath && r.fullPath !== '/' ? r.fullPath : '/home'
 }
 
 const goLogin = () => {
   const redirect = currentPath()
+  rememberSearchLogin(redirect, promptAction.value === 'smartSearch')
   closeLoginPrompt()
   router.push({ path: '/', query: { redirect, tab: 'login' } })
 }

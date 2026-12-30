@@ -44,7 +44,7 @@ func webCall(id string) agentapp.ToolCall {
 
 func testWebTool(t *testing.T, url string) *webSearchTool {
 	t.Helper()
-	tool, ready := legacyWebTool(replyBochaConfig(url), true, "本周摄影展几点开幕")
+	tool, ready := legacyWebTool(replyBochaConfig(url), true)
 	if !ready {
 		t.Fatal("tool disabled")
 	}
@@ -115,16 +115,7 @@ func TestWebSearchDeniedBeforeQuota(t *testing.T) {
 	tool := testWebTool(t, srv.URL)
 	tool.consume = func(context.Context, uuid.UUID, int, int) error { t.Fatal("unexpected charge"); return nil }
 	p := webPolicy(scope)
-	s := webSession(t, scope, p, tool, priorSiteMaterial{})
-	site, _ := s.Execute(t.Context(), agentapp.ToolCall{ID: "site", Name: domain.ToolSiteSearch, Args: json.RawMessage(`{"query":"展览"}`)})
-	if site.Status != agentapp.ToolOK {
-		t.Fatal(site.Status)
-	}
-	if got, _ := s.Execute(t.Context(), webCall("after")); got.Status != agentapp.ToolDenied {
-		t.Fatal(got.Status)
-	}
-
-	for _, args := range []string{`{"query":"摄影展","provider":"perplexity"}`, `{"query":"摄影展","api_key":"other"}`, `{"query":"摄影展","endpoint":"http://evil"}`, `{"query":"摄影展","headers":{}}`, `{"query":"无关内容"}`, `{"query":"13800000000"}`, `{"query":"https://example.org"}`} {
+	for _, args := range []string{`{"query":"摄影展","provider":"perplexity"}`, `{"query":"摄影展","api_key":"other"}`, `{"query":"摄影展","endpoint":"http://evil"}`, `{"query":"摄影展","headers":{}}`, `{"query":"13800000000"}`, `{"query":"https://example.org"}`} {
 		call := webCall("bad")
 		call.Args = json.RawMessage(args)
 		got, _ := webSession(t, scope, p, tool).Execute(t.Context(), call)
@@ -141,13 +132,11 @@ func TestWebSearchDeniedBeforeQuota(t *testing.T) {
 		t.Fatal("private session enabled")
 	}
 	for _, cfg := range []conf.AiAgentSearch{{}, replyBochaConfig("file:///a")} {
-		if _, ok := legacyWebTool(cfg, true, "摄影展"); ok {
+		if _, ok := legacyWebTool(cfg, true); ok {
 			t.Fatal("invalid provider enabled")
 		}
 	}
-	if _, ok := legacyWebTool(replyBochaConfig(srv.URL), true, ""); ok {
-		t.Fatal("unknown title enabled")
-	}
+
 }
 
 func TestWebSearchFailureStatus(t *testing.T) {
@@ -245,6 +234,39 @@ func TestWebSearchKeepsOnlyPublishableSources(t *testing.T) {
 	}
 }
 
-func legacyWebTool(cfg conf.AiAgentSearch, allow bool, title string) (agentapp.Tool, bool) {
-	return NewWebSearchTool(agentapp.ResolveReplySearch(conf.AiAgent{Search: cfg, AllowPrivateBaseURL: allow}), title)
+func legacyWebTool(cfg conf.AiAgentSearch, allow bool) (agentapp.Tool, bool) {
+	return NewWebSearchTool(agentapp.ResolveReplySearch(conf.AiAgent{Search: cfg, AllowPrivateBaseURL: allow}))
+}
+
+func TestWebSearchPublicTopics(t *testing.T) {
+	t.Parallel()
+	for _, topic := range []string{"Go 1.26 有什么新特性", "C++ 内存模型怎么理解", "如何防范密码泄露", "微信昨晚崩了吗", "如何关闭私信通知", "私密圈功能怎么用", "C# .NET 8", "API Key 配置教程", "如何找回邮箱", "小米 15 12800 毫安", "GPT-5"} {
+		var hits atomic.Int32
+		srv := fakeBocha(t, func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			var req bochaRequest
+			if json.NewDecoder(r.Body).Decode(&req) != nil || req.Query != topic {
+				t.Error("合法查询未原样出站")
+			}
+			jsonHandler(200, `{"data":{"webPages":{"value":[{"name":"教程","url":"https://news.example.org/article","snippet":"公开资料"}]}}}`)(w, r)
+		})
+		scope := webScope()
+		tool := testWebTool(t, srv.URL)
+		charges := 0
+		tool.consume = func(context.Context, uuid.UUID, int, int) error { charges++; return nil }
+		session := webSession(t, scope, webPolicy(scope), tool, priorSiteMaterial{})
+		prior, err := session.Execute(t.Context(), agentapp.ToolCall{ID: "site", Name: domain.ToolSiteSearch, Args: json.RawMessage(`{"query":"讨论"}`)})
+		if err != nil || len(prior.Materials) != 1 {
+			t.Fatal("站内检索失败", err)
+		}
+		call := webCall("web")
+		call.Args, err = json.Marshal(map[string]string{"query": topic})
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := session.Execute(t.Context(), call)
+		if err != nil || result.Status != agentapp.ToolOK || len(result.Materials) != 1 || hits.Load() != 1 || charges != 1 {
+			t.Fatalf("误拒绝 %q：%+v %v", topic, result, err)
+		}
+	}
 }

@@ -1,7 +1,7 @@
 /**
  * 访客可读接口白名单（对接后端 anonymous 开放改造）。
  *
- * 语义见 docs/guest-access-api.md：
+ * 语义见 docs/api/guest-access-api.md：
  * - 列表中的接口「未登录也能正常调用」，不会返回 401。
  * - 部分接口在匿名访问时，个性化字段（is_liked/is_collected/is_joined）会降级为 false，
  *   这是后端预期行为，前端无需特殊处理。
@@ -18,16 +18,14 @@
 const GUEST_ACCESSIBLE = [
   // —— 纯只读（B 级）——
   { method: 'GET', path: '/category/get' },
-  { method: 'GET', path: '/user/search' },
+  { method: 'GET', path: '/search/smart/status' },
   { method: 'GET', path: '/user/detail' }, // /user/detail/:id
-  { method: 'GET', path: '/circle/list' },
   { method: 'GET', path: '/circle/active' },
   { method: 'GET', path: '/circle/random' },
   { method: 'GET', path: '/circle/invite/preview' },
   { method: 'GET', path: '/circle/user' },
   { method: 'GET', path: '/circle/posts' },
   { method: 'GET', path: '/circle/detail' }, // /circle/detail/:id
-  { method: 'GET', path: '/post/list' },
   { method: 'GET', path: '/post/user' }, // /post/user/:user_id
   { method: 'GET', path: '/post/detail' }, // /post/detail/:id
   { method: 'GET', path: '/comment/list' },
@@ -65,16 +63,27 @@ function normalizePath(url) {
   return path
 }
 
+// 主页浏览和关键词筛选共用端点，URL 和 Axios params 都可能携带关键词。
+export function isSearchRequest(url, params) {
+  const path = normalizePath(url)
+  if (['/search/unified', '/search/smart/rewrite', '/post/list', '/circle/list', '/user/search'].includes(path)) return true
+  if (path !== '/circle/user' && !path.startsWith('/post/user/')) return false
+  const query = new URLSearchParams(url.split('#')[0].split('?')[1])
+  return [...query.getAll('keyword'), new URLSearchParams(params).get('keyword')].some(v => v?.trim())
+}
+
 /**
  * 判断一个请求是否「访客可读」。
  * @param {string} method HTTP 方法（大小写不敏感）
  * @param {string} url 原始 URL（可含 query/baseURL）
  * @returns {boolean}
  */
-export function isGuestAccessible(method, url) {
+export function isGuestAccessible(method, url, params) {
   if (!method || !url) return false
   const m = String(method).toUpperCase()
   const path = normalizePath(url)
+
+  if (isSearchRequest(url, params)) return false
 
   // /post/home 按 tab 特判
   if (m === 'GET' && path === '/post/home') {

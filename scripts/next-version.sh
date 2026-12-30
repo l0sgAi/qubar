@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 计算下一个发版版本号（CI：release.yml changes job；本机可直接运行）。#143
+# 无人工指定时按提交推导版本。正式发布与隔离预演统一由 release/version.py 选择来源。#143 #434
 #
 #   scripts/next-version.sh [REV]      # REV 默认 HEAD
 #

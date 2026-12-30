@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -908,9 +909,24 @@ func (s *postServiceImpl) restorePostStats(ctx context.Context, postID uuid.UUID
 
 // SearchPosts 搜索帖子列表（组装作者/圈子/图片信息）。
 func (s *postServiceImpl) SearchPosts(ctx context.Context, viewerID uuid.UUID, keyword string, circleID uuid.UUID, size int, searchAfter []interface{}) (*PostSearchResult, error) {
+	if circleID != uuid.Nil {
+		if s.statusCheck == nil || s.visibility == nil {
+			return nil, errCircleNotAvailable
+		}
+		available, err := s.statusCheck.IsCircleAvailable(ctx, circleID)
+		if err != nil {
+			return nil, err
+		}
+		if !available {
+			return nil, errCircleNotAvailable
+		}
+	}
 	hidden, err := s.hiddenCircleIDs(ctx, viewerID)
 	if err != nil {
 		return nil, err
+	}
+	if circleID != uuid.Nil && slices.Contains(hidden, circleID) {
+		return nil, errCircleNotAvailable
 	}
 	raw, err := s.searcher.Search(ctx, keyword, circleID, hidden, size, searchAfter)
 	if err != nil {

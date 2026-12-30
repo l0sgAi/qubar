@@ -206,6 +206,16 @@ type replyFixture struct {
 	svc      ReplyService
 }
 
+type visibleReplyThread struct{}
+
+func (visibleReplyThread) ReadThread(context.Context, CommentEvent) (ReplyThread, bool) {
+	return ReplyThread{}, true
+}
+
+func publicReplyDeps() ReplyToolDeps {
+	return ReplyToolDeps{Access: &runAccess{public: true, fakeUserRoleReader: fakeUserRoleReader{role: roleAdmin, ok: true}}, Comments: visibleReplyThread{}}
+}
+
 func newReplyFixture() *replyFixture {
 	f := &replyFixture{
 		repo:     newFakeAgentRepo(),
@@ -214,8 +224,9 @@ func newReplyFixture() *replyFixture {
 		comments: newFakeCommentCreator(),
 	}
 	f.svc = NewReplyService(f.repo, f.logRepo, f.llm)
+	f.svc.SetReplyTools(publicReplyDeps())
 	f.svc.SetPostReader(&fakePostReader{post: &PostBrief{
-		ID: postInCircleA, Title: "圈内好帖", Status: 1, CircleID: circleAID,
+		ID: postInCircleA, AuthorID: memberID, Title: "圈内好帖", Status: 1, CircleID: circleAID,
 	}})
 	f.svc.SetCommentCreator(f.comments)
 	return f

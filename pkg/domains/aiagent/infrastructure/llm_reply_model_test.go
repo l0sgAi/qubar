@@ -277,7 +277,7 @@ func TestReplyModelFallback(t *testing.T) {
 
 func TestReplyModelErrorsAfterExecution(t *testing.T) {
 	eachReplyProtocol(t, func(t *testing.T, proto string) {
-		for _, end := range []modelStep{{status: 400, text: `{"error":{"code":"unsupported_tools"}}`}, {text: "遗漏编号"}, {text: `{"content":"空","used_sources":[]}`}} {
+		for _, end := range []modelStep{{status: 400, text: `{"error":{"code":"unsupported_tools"}}`}, {text: `{"content":" ","used_sources":[1]}`}, {text: `{"content":"错误编号","used_sources":["a"]}`}} {
 			calls := 0
 			s := replySession(t, replyScope(), 3, 4, fakeReplyTool{domain.ToolWebSearch, func(context.Context, app.ToolInput) ([]app.ToolSource, app.ToolStatus, error) {
 				calls++
@@ -312,4 +312,26 @@ func TestReplyModelSafeFailure(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestReplyFlexibleOutput(t *testing.T) {
+	t.Parallel()
+	const body = `{"content":"这里有 {花括号} 和 \"引号\"。","used_sources":[2,1]}`
+	for _, raw := range []string{body, "整理如下：\n```json\n" + body + "\n```\n以上供参考。", "说明 {噪音} " + body + " 尾注"} {
+		got, err := decodeReply(raw, true)
+		if err != nil || !slices.Equal(got.UsedSources, []int{2, 1}) || got.Content != `这里有 {花括号} 和 "引号"。` {
+			t.Fatalf("未正确解码：%+v %v", got, err)
+		}
+	}
+	for _, raw := range []string{`{"content":"资料与当前型号不符。","used_sources":[]}`, "资料与当前型号不符。"} {
+		got, err := decodeReply(raw, true)
+		if err != nil || got.Content != "资料与当前型号不符。" || len(got.UsedSources) != 0 {
+			t.Fatalf("空引用不应阻断回复：%+v %v", got, err)
+		}
+	}
+	for _, raw := range []string{body, "```json\n{\"content\": \"半条回复\", \"used_sources\": [1 \n```", `{"content":""}`} {
+		if _, err := decodeReply(raw, false); err == nil {
+			t.Fatal("未拒绝伪造引用或损坏协议")
+		}
+	}
 }

@@ -104,7 +104,10 @@ func TestReplyCitationsSession(t *testing.T) {
 	}
 	// 另一会话没有这些编号，不能跨会话复用。
 	requireCitationFailure(t, f, citationSession(t, circle), d)
-	for _, nums := range [][]int{nil, {0}, {-1}, {1, 99}} {
+	if content, err := f.Finalize(t.Context(), s, ReplyDraft{Content: "这些资料无关。"}); err != nil || content != "这些资料无关。" || calls != 2 {
+		t.Fatal("不引用时仍应复核所有站内材料", content, err)
+	}
+	for _, nums := range [][]int{{0}, {-1}, {1, 99}} {
 		requireCitationFailure(t, f, s, ReplyDraft{Content: "正文", UsedSources: nums})
 	}
 	// 即使只引用网页，曾入模的站内帖也必须全部复核。
@@ -139,6 +142,10 @@ func TestReplyCitationsNoSources(t *testing.T) {
 			t.Fatalf("unverified reply: %q %v", got, err)
 		}
 		requireCitationFailure(t, f, s, ReplyDraft{Content: "声称已查证", UsedSources: []int{1}})
+		missing := ReplyDraft{Content: "没查到这个型号，你想了解哪个版本？", UsedSources: []int{}}
+		if content, err := f.Finalize(t.Context(), s, missing); err != nil || content != missing.Content {
+			t.Fatal("工具无结果时应保留明确未引用的澄清", content, err)
+		}
 	}
 }
 

@@ -265,6 +265,15 @@ def collect(previous, head, base, version, source, repo=ROOT):
         if number == 383 and sources.get("pr/384", {}).get("verification_sha256") != (
                 "74355993a6a58f9a917f9430033ee096e537ac16bd5929364d4e1069dda690d2"):
             gaps.add("UNVERIFIED_CI_MEASUREMENTS:383")
+        # #424 第四条的历史样本来自 #426 对 #420 的本地走查。只认原实现和受审验证段，
+        # 后续编辑或关联丢失必须重新复核。此记录不能证明线上工作流已触发。
+        if number == 424:
+            review = sources.get("pr/426", {})
+            if (426 not in item["prs"] or review.get("role") != "实现" or
+                    review.get("merge") != "7863fed032f0f91ed65337d279c20bce8609a53b" or
+                    review.get("head") != "954ceaba663594b3e4f5309ead13c66387c99b46" or
+                    review.get("verification_sha256") != "f0ffdf7b09ff51fb0e00057fe2e2d1790d7ffb836cf304426e4a323af2337ff1"):
+                gaps.add("UNVERIFIED_ISSUE_REVIEW:424")
         for text in related:
             docs.update(re.findall(r"(?<![\w.])(docs/[\w/-]+(?:\.[\w-]+)*\.md)\b", text))
         terms = clauses(body)

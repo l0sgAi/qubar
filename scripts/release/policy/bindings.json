@@ -1,4 +1,183 @@
 {
+  "434": {
+    "018fb24703870fe780dc6b0998b95fc33fcf15f3e4a6f898455fc9826ca7b90e": {
+      "expected": "含新功能时人工指定的补丁版本优先，普通标题保留原版本推导。",
+      "cases": [
+        "version"
+      ]
+    },
+    "be8e0ef4181fdb2892946d05e25dfe1dcfdafed8ba363cf985d363746048bb8d": {
+      "expected": "只采信当前主仓发版 PR，未知来源、查询失败或重试改号均停止，标题不得作为命令执行。",
+      "cases": [
+        "version"
+      ]
+    },
+    "21e03465d2bf989f85939d02135c4873d2dfa40664ba37385d971cb18d86e2e2": {
+      "expected": "校验版本格式、递增和占用，核对同候选重试、已发布重部署和首个大版本历史。",
+      "cases": [
+        "version"
+      ]
+    },
+    "7d67b90752e26a4ca5165c1fb50ebe30ac0b4adc05bdae2c5275821502ea203c": {
+      "expected": "本地与正式定版共用规则。发布范围、草稿、恢复点与验收规则保持有效，发布专项测试和全仓校验通过。",
+      "cases": [
+        "version",
+        "verify",
+        "workflow"
+      ]
+    }
+  },
+  "421": {
+    "92430df4121732cb74f920db6cedbdbe4dd28dcd643d3a435ccf8b09040af745": {
+      "expected": "访客主动点智能才出现登录引导，取消保留输入，不改写、不检索。",
+      "cases": [
+        "vitest",
+        "smart_routes"
+      ]
+    },
+    "901c2c53eaf357f27118631939d7ad231521797a37c376553745be5848ff07cb": {
+      "expected": "登录回跳只触发一次，等价分享链接允许同词主动改写，刷新、回车和搜索图标不调用模型。",
+      "cases": [
+        "vitest",
+        "smart_plan"
+      ]
+    },
+    "d69c50d53620565f642358bbdc5f496b9d4284ca4cf219a3027a5fe0382f7d12": {
+      "expected": "会话失效时返回未授权且无副作用，账号变化后丢弃旧结果。",
+      "cases": [
+        "smart_routes",
+        "smart_results",
+        "smart_fallback",
+        "vitest"
+      ]
+    },
+    "d9b89d2656720bc40a26d05ea44686a8ecc01ceadc54ce28646d785e71717bb1": {
+      "expected": "启用且配置有效才显示首项，保留分类和普通触发。",
+      "cases": [
+        "vitest",
+        "smart_routes"
+      ]
+    },
+    "d368f63b63d37d40adad81aa0ebe56556eaecf03395b89d2b8596e1fa5a5fdff": {
+      "expected": "展示原词、智能标记与扩展词，切回普通和换词重置模式。",
+      "cases": [
+        "vitest"
+      ]
+    },
+    "4e89c0cf1a52069f59f094a1bad46a5ba50ebb54d4d16dd1a620238352b54e78": {
+      "expected": "仅对帖子扩展，圈子与用户保留原词，本圈不越界，帖子不重复。",
+      "cases": [
+        "smart_results",
+        "smart_query",
+        "vitest"
+      ]
+    },
+    "9ea3c7a3fb2028599a01aff49cc63a52e6d25ac8759977a5c1796bebad1025c3": {
+      "expected": "计划和范围不串用，真正过期才提示重搜，读故障可沿用原计划重试，失权后重试在原圈重新核权。",
+      "cases": [
+        "smart_plan",
+        "smart_ttl",
+        "smart_query",
+        "smart_results",
+        "vitest"
+      ]
+    },
+    "1141a5f7e5c857629f2dc84b7ff6dc4dd059a620777fc426f108f336f5d897a0": {
+      "expected": "结构化单轮协议兼容围栏，不传账号、历史或候选。",
+      "cases": [
+        "smart_protocol",
+        "smart_schema"
+      ]
+    },
+    "c4a2e418569f72916bb6d337322e66fcab84893b4d0139588bf998439fcd6dc7": {
+      "expected": "受控数组有数量和长度上限，保留原词和技术符号，禁止模型注入条件。",
+      "cases": [
+        "smart_schema",
+        "smart_identifiers",
+        "smart_results",
+        "smart_core_group",
+        "smart_core_es"
+      ]
+    },
+    "9d6d11d6018a65fb472047f139bf003d31f5268945c2371603234375b1644d74": {
+      "expected": "模型故障和超额自动降级普通，认证失败、无结果与检索异常分别处理。",
+      "cases": [
+        "smart_fallback",
+        "smart_transport",
+        "vitest"
+      ]
+    },
+    "45add110a7c4ae8b698a25f86e2b5e52a9bb942ac1bfe8eca256cf8026b4556c": {
+      "expected": "受保护格式不出站，普通型号和教程放行，日志遮蔽查询，双额度并发有效。",
+      "cases": [
+        "smart_privacy",
+        "smart_logs",
+        "smart_quota",
+        "smart_protocol",
+        "smart_private_inputs"
+      ]
+    },
+    "afda745eba02b87572ac938d521158d153d3db632b6fb6dd4d667459f5da6e5c": {
+      "expected": "管理员测试能区分连接、鉴权和输出错误，修改配置后撤销旧结论。",
+      "cases": [
+        "vitest",
+        "smart_probe",
+        "smart_config",
+        "smart_response_body"
+      ]
+    },
+    "ff9fe72fa4d5acdf4abaf4819511ef1357ab6b326c187a553615c201697e6e66": {
+      "expected": "配置仅平台管理员可见，换址清旧密钥，校验出口，密钥不回显。",
+      "cases": [
+        "smart_routes",
+        "smart_admin",
+        "smart_transport",
+        "smart_config",
+        "smart_credential_echo"
+      ]
+    },
+    "10c4f0a0ebe4129ef1c2978eea0021d92c110e233dd5e886b2faf529824c3291": {
+      "expected": "默认关闭，独立存储且不创建机器人、账号和索引，不影响普通搜索。",
+      "cases": [
+        "smart_config",
+        "smart_admin",
+        "smart_results"
+      ]
+    },
+    "943f39a56be5d524b0a29c471348944d38d5bbbe44741ea80989cb5b37ac0759": {
+      "expected": "登录、过期、并发额度、异常、技术词以及真实依赖回归有自动覆盖。",
+      "cases": [
+        "smart_routes",
+        "smart_privacy",
+        "smart_ttl",
+        "smart_config",
+        "smart_quota",
+        "smart_results",
+        "vitest",
+        "smart_private_inputs",
+        "smart_credential_echo",
+        "smart_response_body",
+        "smart_core_group",
+        "smart_core_es"
+      ]
+    },
+    "7bc58f55115e247f6ee0604fc3d2a51bede0d002e59274b5a36056eeb9862fd3": {
+      "expected": "启用前真实模型与固定语料对照前五、型号、零结果、首屏延迟、降级、成本和权限，按设计阈值判定。",
+      "cases": [
+        "external"
+      ],
+      "phase": "enable"
+    },
+    "3f28153e979b4290f032365401d865dd1640fd98a73c7d56771abacfec8e62a2": {
+      "expected": "桌面和移动触发、回退、快速换词、双语提示与完整校验通过，明确外部验证缺口。",
+      "cases": [
+        "vitest",
+        "web_check",
+        "verify",
+        "integration"
+      ]
+    }
+  },
   "254": {
     "97d245473ad8f4026e6bff31ec3de1b39a57a77da4f38b2ecdaa9841415782cc": {
       "expected": "受控入口处理禁用和删除，用户缓存和终端会话失效，不能用旧状态登录或收发私信。",
@@ -25,6 +204,115 @@
       "cases": [
         "verify",
         "integration"
+      ]
+    }
+  },
+  "420": {
+    "e9444eb71378ef6ee809a25d036734a35ce26e203a1ae1f9137ff63020a66fd3": {
+      "expected": "访客输入不请求检索，提交引导登录，取消保留输入且隐藏旧结果。",
+      "cases": [
+        "vitest"
+      ]
+    },
+    "f1fbae77f25ec0b78833f64daf3b49395dce8d364716c0a9d6a002f8a7c82281": {
+      "expected": "登录恢复词、范围和分类，过期或换号清理旧结果。",
+      "cases": [
+        "vitest",
+        "search_visibility"
+      ]
+    },
+    "8a12cb8ad0dbfa83e4ec1e579979326e0408e82eb50f37d368cc28cc35f0e6ab": {
+      "expected": "主动搜索未登录返回未授权且不检索，公开浏览保持开放。",
+      "cases": [
+        "search_auth",
+        "search_visibility",
+        "vitest"
+      ]
+    },
+    "0aff39bbc131229440877d809de1b07ac63234a0803b85d92e2329d35eea36a2": {
+      "expected": "主页仅关键词筛选需登录，保留圈内空词选人。",
+      "cases": [
+        "search_auth",
+        "vitest"
+      ]
+    },
+    "a651f76768142b71d090e8d7c16cd61ed5896f8666b96129d111719aad41d832": {
+      "expected": "回车与图标默认综合，分类链接和空白提交符合原契约。",
+      "cases": [
+        "vitest",
+        "search_queries"
+      ]
+    },
+    "bbdae195cb202b0a3933ffba1a7cf979d861bcafc4c06834b064804be0dc5dc4": {
+      "expected": "结果按相关性穿插，可辨类型并直达详情，用户卡不含邮箱。",
+      "cases": [
+        "vitest",
+        "search_window",
+        "search_visibility"
+      ]
+    },
+    "392dcf9fdc19b86f7beda58daaa2da549a6525f1f6e298e61584d647fddbdc34": {
+      "expected": "换词、切标签保留目标范围，圈内仅当前圈帖子。",
+      "cases": [
+        "vitest",
+        "search_visibility"
+      ]
+    },
+    "799c88446a12e35a3fc8c7bfd4ade3f3df480a115620d1116cbde67e7c0aa1b8": {
+      "expected": "设计记录排序、窗口、游标和日常输入，确定性排序不比较跨索引分数。",
+      "cases": [
+        "search_window",
+        "search_queries"
+      ]
+    },
+    "6376a3dc1438a88233e5a26eefb0892093274d587d6d35346d6a5245a2a6f62e": {
+      "expected": "跨类型键唯一，分页次序与一次读取相同，窗口上限结束。",
+      "cases": [
+        "search_window",
+        "search_queries"
+      ]
+    },
+    "e8163058ad4dfae95aa4a54c5740e092352580e4a7ada2888ae32d0f733c9d5c": {
+      "expected": "游标与查看者、查询和范围绑定，当前权限随退圈下架变化即时重查。",
+      "cases": [
+        "search_cursor",
+        "search_cache",
+        "search_circle",
+        "search_visibility"
+      ]
+    },
+    "6aa0e53323e8f31e89955a624774953d81bc01acc6227bbed8f2c68737c901db": {
+      "expected": "部分失败保留可见结果并重搜，全部失败区别于真实空结果。",
+      "cases": [
+        "search_failure",
+        "vitest"
+      ]
+    },
+    "93fde17dd22023116f651190ad18b00e486aa658bc60ebb333edc3c2600a550e": {
+      "expected": "登录、访客浏览和受限路径与前后端契约一致。",
+      "cases": [
+        "search_auth",
+        "search_visibility",
+        "vitest"
+      ]
+    },
+    "340fc99dc8aa84fc5bd958784c4848581c2840bb303473de8332b522428c62d5": {
+      "expected": "验证十九项双页宽一致性、符号词和两种模式前两页样本，预算另见设计。",
+      "cases": [
+        "search_window",
+        "search_queries",
+        "search_daily_es",
+        "search_latency"
+      ]
+    },
+    "78308c73d14c2e5049b599441c2fadd53f9e591b237203957aa3f677fe6be818": {
+      "expected": "中英文入口、异常恢复及前后端验证，独立索引覆盖搜索。",
+      "cases": [
+        "verify",
+        "web_check",
+        "integration",
+        "vitest",
+        "search_visibility"
       ]
     }
   },
@@ -1442,6 +1730,261 @@
       "expected": "按发布手册核对变更片段和条款映射，保留既有覆盖。旧草稿绑定原提交，新提交须重新验收。",
       "cases": [
         "workflow"
+      ]
+    }
+  },
+  "422": {
+    "17c2898eab2fb06f4656c0367567431afad8eb31847809a6b9357bce3a150a5b": {
+      "expected": "原样点名可联网归纳多条新闻并附日期和来源，普通闲聊可零调用。",
+      "cases": [
+        "reply_intent",
+        "reply_rewrite_budget"
+      ]
+    },
+    "6c44b910bdb5e66764f0e919a9791cdd69dbbc7c26bc317733f16cd5192781a5": {
+      "expected": "发帖及评论提及、直接追问、规则与手动入口共用授权。模型自选直答、收窄范围或组合调用。",
+      "cases": [
+        "reply_intent",
+        "reply",
+        "reply_comment_priority",
+        "ai_entry",
+        "ai_scope",
+        "reply_claim"
+      ]
+    },
+    "202807ac4a9e81aa3ca85182f1df7af93c08f5abf2f7df84e64707388a48fa74": {
+      "expected": "移除句式与原文锁，不重排补发，提及基于已确认名单，保留协议与授权检查。",
+      "cases": [
+        "reply_intent_limits",
+        "reply_comment_priority",
+        "ai_chain",
+        "ai_invalid",
+        "ai_web_query",
+        "reply_docs"
+      ]
+    },
+    "9acfb761a3b71a962d7e205f6da7d0e161620ef90b60cc84f5095044f9e299a5": {
+      "expected": "支持技术符号、多语言和公开上下文补全追问，站内检索后仍可联网。",
+      "cases": [
+        "reply_public_topics",
+        "reply_public_query",
+        "reply_intent",
+        "ai_web_session"
+      ]
+    },
+    "3ddc5cd7a7cd85b0c5684801a86d5433e9cef897bf3e60202bc3fad6fe094120": {
+      "expected": "本地参数错误可纠正，按总尝试、轮次、联网和双日额度限流，未放宽存量预算或失败重放。",
+      "cases": [
+        "reply_rewrite_budget",
+        "ai_quota",
+        "ai_ledger",
+        "ai_midnight",
+        "ai_register",
+        "ai_billed",
+        "ai_once",
+        "ai_policy",
+        "ai_closed",
+        "ai_web_auth",
+        "ai_rounds",
+        "ai_no_replay",
+        "reply_defaults"
+      ]
+    },
+    "6eaa0d9759995c118e5b5a882f9c498f88a2acb53f1d75822f7eaa8c4b7b8187": {
+      "expected": "可读有前后文的围栏对象，空引用可发布，引用号必须匹配会话且复核站内材料。",
+      "cases": [
+        "reply_flexible_output",
+        "ai_cite",
+        "ai_cite_empty",
+        "ai_cite_reject",
+        "ai_cite_url",
+        "reply_intent"
+      ]
+    },
+    "5e3a7a455485b5be20b95c31dece276fb5f834fc4c3a9b0632736ea58ca2e068": {
+      "expected": "仅允许访问当前可见的公开内容，转私密、撤权、猜测 ID 和权限缺失时阻断外发和发布。",
+      "cases": [
+        "reply",
+        "ai_post_pg",
+        "ai_guessed",
+        "ai_read_only",
+        "ai_revoke",
+        "ai_plain",
+        "ai_web_deny",
+        "ai_model_guard"
+      ]
+    },
+    "807c168aeb3843179d5d8daff0e7c1c8ee838b6ba10bf054675790bd57a554a0": {
+      "expected": "真实失败和资料不足时诚实说明，单路失败仍使用另一路有效资料，不伪造来源。",
+      "cases": [
+        "reply_intent",
+        "ai_safe_failure",
+        "ai_fallback",
+        "ai_web_fault",
+        "ai_logs"
+      ]
+    },
+    "fb7da41f163e1485fe3a74fd0a8167e04c4e74afcde90cebe4b81355214de953": {
+      "expected": "六项自动回归仍在部署前强制执行。经维护者确认，八条真实口语改为发布后由维护者直接调用机器人复核，当前 unverified。",
+      "cases": [
+        "reply_docs",
+        "verify",
+        "web_check",
+        "integration",
+        "reply_public_topics",
+        "reply_intent",
+        "external"
+      ],
+      "phase": "enable"
+    }
+  },
+  "435": {
+    "36eac0c4895a2536b83cf85c2586b0c02a0976dd8c97d1ec4db9b87ca9838fea": {
+      "expected": "三个文件分别管理模型参数、任务说明和审查规则，保留三维度、关联、结构化结论与失败处理。",
+      "cases": [
+        "agent"
+      ]
+    },
+    "3e4d8fd89623bbc445bb4e1c2e412c83e8ee48411ff426c2bf58cc7be2939f54": {
+      "expected": "每次审查按受保护开发分支的单一提交取策略，更新后重审使用新策略，拒绝沿用旧结论。",
+      "cases": [
+        "agent"
+      ]
+    },
+    "59b68b0c223171c61df7879d69ab6c7cfdddcc71b7cc718ddc2be26b824ba444": {
+      "expected": "仅可信规则提供审查参数，来源、文件、类型和输出异常不放行，草稿、跨仓与依赖分流保持原行为。",
+      "cases": [
+        "agent"
+      ]
+    },
+    "3740ff1e23223b01cf359ce75d212bdcd3e2f930b58d536c47968c649400e01b": {
+      "expected": "策略触发高风险检查，覆盖首次切换、日常更新、回退说明与完整离线验证。",
+      "cases": [
+        "agent",
+        "verify"
+      ]
+    }
+  },
+  "423": {
+    "c623bc404fe3d52f084ceca1fd31d271e65a65914948d9a85bc0c94a0d49a990": {
+      "expected": "区分鉴权、隔离、额度等硬边界与软语义。保留清洗、自愈、降级、澄清及可操作提示。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "9b10a73a9dd26edad784e83f570cb3430bdb11c2c8d4c2d4c58432dbaaf555c4": {
+      "expected": "设计规范要求至少五条真实用户旅程，覆盖口语、技术符号、日常无害问法、追问与前端格式。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "a7a6bc905fd90327ef94f1f24006df24296880d191752a58f5f84517af4ec80c": {
+      "expected": "主仓说明与软链强调低误杀和不越权，同步设计、实现与验收要求。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "ab5bcbff7aebe12083f9e8cbdca79ef42e6441fd79e36fec07b01007a18e4b86": {
+      "expected": "测试规范要求反误杀成对验证、真实输入、用户契约和未验证边界，禁止沿用旧实测。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "8aadb4fe344cea361d582ef27db5969a76bfa8992e3ad431585f2814a126a555": {
+      "expected": "三维审查覆盖失真夹具和过度防御，核对正例、费用边界及任一维度失败的阻断。",
+      "cases": [
+        "review_contracts",
+        "agent"
+      ]
+    },
+    "d55dcdef93c7b5305bb0abcc76a814629d72905bf3c893872fffb22ba10eeb26": {
+      "expected": "复核受审模型配置、固定工具权限及审查策略来源。真实模型调用待默认分支同步后核验。",
+      "cases": [
+        "review_contracts",
+        "agent"
+      ]
+    },
+    "72e22a328231576bcb2a35577e06564ad07e4b8e2e5e11146f1ddeba35e1ac81": {
+      "expected": "维护手册列明审查维度、模型来源、失败排障和重审办法。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "a36492f812e62a638866a326315a9c4513369674e1ef60c2265cbe5aca86a714": {
+      "expected": "提单、PR 模板及开发和修复指令覆盖真实输入、反误杀和语义正则替代方案。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "dcac9b9df813a07552ec591caf79f156e5f8e31398fea66804a18b69eb44fbdd": {
+      "expected": "全仓校验与工作流回归通过，明确维护者在默认分支切换后的核验步骤。",
+      "cases": [
+        "verify",
+        "agent",
+        "review_contracts"
+      ]
+    }
+  },
+  "424": {
+    "481ae3acbc0667f87464618643b26e22a274f22b694114df64d5bb2726c6d9ea": {
+      "expected": "共用只读审查规范涵盖体验、现网事实、范围权衡、验收可测性四个维度。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "5dbc913f2564205781b79c4368cf5340dc929d64674dde69adaed24586426eba": {
+      "expected": "离线执行入口条件和内联脚本，验证权限、工具、模型配置、四维输出、限流与正文去重。",
+      "cases": [
+        "issue_review",
+        "review_contracts"
+      ]
+    },
+    "55b9ee010e2c6a21d8933c8da9a8e83688530787dbd8593a3bb3df37f219b521": {
+      "expected": "核对主仓索引、触发方式、人工分流、排障和首次同步说明。",
+      "cases": [
+        "review_contracts"
+      ]
+    },
+    "ba4a153bc1cf2b5ec36eeffbff1d583fc2cb3d23a0f5b29952477ea0c5dd034c": {
+      "expected": "校验工作流结构与离线行为，核对原实现 PR 对历史需求的本地演练证据。平台触发和真实调用待发布后实测。",
+      "cases": [
+        "issue_review",
+        "review_contracts",
+        "workflow",
+        "verify"
+      ]
+    }
+  },
+  "431": {
+    "e5a2dc7b9579d530d1eec6554faeb4656a9337b40f9f29cdfda0dc7a460e9ead": {
+      "expected": "原十三条和本单四条均有对应片段和受审核验用例，按原文摘要匹配并保留归属。",
+      "cases": [
+        "workflow",
+        "review_contracts"
+      ]
+    },
+    "10ee258eaf4bdd8c1bee4735a341e40948801ea9ab41ae16f3299d93e27942c9": {
+      "expected": "核对审查工作流权限、触发、模型、内容、去重与发布后核验清单。",
+      "cases": [
+        "review_contracts",
+        "agent",
+        "issue_review"
+      ]
+    },
+    "9142d06e7245fb937a6a80f2b92e42e43d7e47ee883f839327ad04f0a36f4b0d": {
+      "expected": "正文变化、用例缺失、无效回执和未完成的自动检查均在相应阶段阻断。",
+      "cases": [
+        "workflow"
+      ]
+    },
+    "1e5665d9f2ec077b1c06929e03807c96c9e0994e63c3758b33f810ce870fdbd0": {
+      "expected": "全仓及发布专项回归通过，预演按实际执行结果判断，人工和平台实测缺口单列。",
+      "cases": [
+        "verify",
+        "workflow",
+        "version",
+        "review_contracts",
+        "issue_review"
       ]
     }
   }

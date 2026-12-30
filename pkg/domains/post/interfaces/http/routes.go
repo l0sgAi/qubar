@@ -10,9 +10,9 @@ import (
 // 路由清单：
 //
 //	POST /post/create        发帖（需登录）
-//	GET  /post/list          搜索帖子列表（访客可读）
+//	GET  /post/list          搜索帖子列表（需登录）
 //	GET  /post/my            查看自己发的帖（需登录）
-//	GET  /post/user/:user_id 查看任意用户发的帖（访客可读，仅已发布）
+//	GET  /post/user/:user_id 查看任意用户发的帖（无关键词访客可读，仅已发布）
 //	GET  /post/detail/:id    获取帖子详情（访客可读；登录时回填 is_liked/is_collected）
 //	GET  /circle/moderation/posts   圈内待审帖子列表（需登录；admin+，service 校验；#118）
 //	POST /circle/moderation/review  人工审核通过 / 驳回（需登录；admin+，service 校验；#118）
@@ -21,7 +21,7 @@ import (
 //	POST /circle/moderation/reports/resolve  举报复核 保留 / 下架（需登录；admin+，service 校验；#153）
 //	GET  /circle/moderation/summary          圈内待审 / 被举报帖子数（需登录；admin+，service 校验；#156）
 //
-// 访客可读端点（list/user/detail）挂 optionalCheck；写操作与个人列表挂 authCheck。
+// 访客可读端点（user/detail）挂 optionalCheck；写操作与个人列表挂 authCheck。
 func RegisterRoutes(
 	rg routing.RouterGroup,
 	svc application.PostService,
@@ -30,17 +30,17 @@ func RegisterRoutes(
 ) {
 	h := NewHandler(svc)
 
-	// 访客可读：搜索/指定用户帖子/详情。
+	// 访客可读：指定用户帖子/详情。
 	pub := rg.Group("/post", optionalCheck)
 	{
-		pub.GET("/list", h.GetPosts)
 		pub.GET("/user/:user_id", h.GetUserPosts)
 		pub.GET("/detail/:id", h.GetPostDetail)
 	}
 
-	// 需登录：发帖/我的帖子/举报。
+	// 需登录：搜索/发帖/我的帖子/举报。
 	priv := rg.Group("/post", authCheck)
 	{
+		priv.GET("/list", h.GetPosts)
 		priv.POST("/create", h.CreatePost)
 		priv.GET("/my", h.GetMyPosts)
 		priv.POST("/report", h.ReportPost)

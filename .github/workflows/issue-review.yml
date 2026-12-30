@@ -1,0 +1,341 @@
+# 需求 Issue 开工前自动审查（l0sgAi/qubar#424，默认模型 claude-opus-5-6）。
+# 独立于 PR 门禁 claude-review.yml：不写 commit status、不改代码、不改 Issue 正文或标签、不触发开工。
+# 审查规则复用共用 Skill：.agents/skills/issue-review/SKILL.md。
+#
+# 触发：
+#   1. issues (opened / labeled)：Issue 处于 open 状态且带有 agent:triage（labeled 仅响应 agent:triage）；
+#   2. issue_comment (created)：非 PR 的开放 Issue 评论包含 /review-issue，且评论者为具备写权限的真人用户；
+#   3. workflow_dispatch：手动传入 issue 编号（可选 force 跳过同 hash 去重）。
+# 去重与限流（不计入 agent-budget，独立防护）：
+#   - 按规范化后的「标题 + 正文」SHA-256 前 16 位写入隐藏标记 <!-- issue-review:<hash> -->，
+#     正文未变且非显式重跑时不重复刷屏；
+#   - 同 Issue 串行（cancel-in-progress: false），避免 opened + labeled 竞态双跑；
+#   - 单 Issue 上限 5 次自动/评论审查（workflow_dispatch + force=true 可覆盖），每日全局上限 ISSUE_REVIEW_DAILY_LIMIT（默认 30）。
+# 注意：issues / issue_comment 事件及 claude-code-action 均要求本文件同步到默认分支（main）后才生效。
+name: issue-review
+
+on:
+  issues:
+    types: [opened, labeled]
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: 要审查的 Issue 编号
+        required: true
+      force:
+        description: 是否忽略同正文 hash 去重与单 Issue 次数上限强制重跑
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+  id-token: write
+
+concurrency:
+  group: issue-review-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: >-
+      (github.event_name == 'workflow_dispatch') ||
+      (github.event_name == 'issues' && github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'agent:triage')) ||
+      (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'agent:triage') ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request && github.event.sender.type == 'User' && contains(github.event.comment.body, '/review-issue'))
+    runs-on: ubuntu-latest
+    outputs:
+      number: ${{ steps.check.outputs.number }}
+      hash: ${{ steps.check.outputs.hash }}
+      run: ${{ steps.check.outputs.run }}
+      skip_reason: ${{ steps.check.outputs.skip_reason }}
+    steps:
+      - id: check
+        uses: actions/github-script@v9
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          ISSUE_INPUT: ${{ inputs.issue }}
+          FORCE_INPUT: ${{ inputs.force }}
+          DAILY_LIMIT: ${{ vars.ISSUE_REVIEW_DAILY_LIMIT }}
+          HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+        with:
+          script: |
+            const crypto = require('crypto');
+            const { owner, repo } = context.repo;
+            const eventName = process.env.EVENT_NAME;
+            const number = context.payload.issue?.number ?? Number(process.env.ISSUE_INPUT || 0);
+            const failSkip = (reason) => {
+              core.info(`issue-review skipped: ${reason}`);
+              core.setOutput('run', 'false');
+              core.setOutput('skip_reason', reason);
+            };
+            if (!Number.isInteger(number) || number <= 0) {
+              return failSkip(`invalid issue number: ${process.env.ISSUE_INPUT}`);
+            }
+            core.setOutput('number', String(number));
+
+            if (process.env.HAS_TOKEN !== 'true') {
+              return failSkip('CLAUDE_CODE_OAUTH_TOKEN secret not set');
+            }
+
+            // /review-issue 仅限有写权限的真人维护者触发，防止外部评论或 bot 循环消耗额度
+            if (eventName === 'issue_comment') {
+              const comment = context.payload.comment || {};
+              const login = comment.user?.login || '';
+              if (comment.user?.type !== 'User' || !login) {
+                return failSkip('comment author is not a human User');
+              }
+              const bodyWithoutCode = String(comment.body || '')
+                .replace(/```[\s\S]*?```/g, '')
+                .replace(/`[^`\n]*`/g, '');
+              if (!/(?:^|\s)\/review-issue(?:\s|$)/.test(bodyWithoutCode)) {
+                return failSkip('no standalone /review-issue command outside code blocks');
+              }
+              const { data: perm } = await github.rest.repos.getCollaboratorPermissionLevel({
+                owner, repo, username: login,
+              });
+              if (!['admin', 'maintain', 'write'].includes(perm.permission)) {
+                return failSkip(`@${login} lacks write permission (${perm.permission})`);
+              }
+            }
+
+            const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number: number });
+            if (issue.pull_request) return failSkip(`#${number} is a pull request`);
+            if (issue.state !== 'open') return failSkip(`#${number} is not open (${issue.state})`);
+
+            const labels = (issue.labels || []).map(l => typeof l === 'string' ? l : l.name);
+            if (eventName === 'issues' && !labels.includes('agent:triage')) {
+              return failSkip(`#${number} no longer has agent:triage`);
+            }
+            if (eventName === 'issues' && labels.includes('hold')) {
+              return failSkip(`#${number} has hold label`);
+            }
+
+            const normalize = (s) => String(s || '').replace(/\r\n/g, '\n').trim();
+            const hash = crypto
+              .createHash('sha256')
+              .update(`${normalize(issue.title)}\n\n${normalize(issue.body)}`)
+              .digest('hex')
+              .slice(0, 16);
+            core.setOutput('hash', hash);
+
+            const isExplicit = eventName === 'issue_comment' || eventName === 'workflow_dispatch';
+            const force = eventName === 'workflow_dispatch' && process.env.FORCE_INPUT === 'true';
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: number, per_page: 100,
+            });
+            const reviewComments = comments.filter(c => /<!-- issue-review:[0-9a-f]{16} -->/.test(c.body || ''));
+            const marker = `<!-- issue-review:${hash} -->`;
+
+            if (!isExplicit && reviewComments.some(c => (c.body || '').includes(marker))) {
+              return failSkip(`#${number} already reviewed for body hash ${hash}`);
+            }
+            if (!force && reviewComments.length >= 5) {
+              return failSkip(`#${number} reached per-issue review cap (${reviewComments.length}/5)`);
+            }
+
+            // 每日全局限流（默认 30 次/24h，0 表示不限），防异常事件循环
+            const limitRaw = (process.env.DAILY_LIMIT || '').trim();
+            const dailyLimit = limitRaw === '' ? 30 : Number(limitRaw);
+            if (!Number.isInteger(dailyLimit) || dailyLimit < 0) {
+              return failSkip(`invalid ISSUE_REVIEW_DAILY_LIMIT: ${limitRaw}`);
+            }
+            if (dailyLimit > 0 && !force) {
+              const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+              const { data: runs } = await github.rest.actions.listWorkflowRuns({
+                owner, repo, workflow_id: 'issue-review.yml', per_page: 100, created: `>=${since}`,
+              });
+              const recent = (runs.workflow_runs || []).filter(r => r.id !== context.runId && r.conclusion !== 'skipped');
+              if (recent.length >= dailyLimit) {
+                return failSkip(`daily limit reached (${recent.length}/${dailyLimit} in last 24h)`);
+              }
+            }
+
+            core.setOutput('run', 'true');
+
+  review:
+    needs: prepare
+    if: needs.prepare.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # 显式检出 develop（需求合入目标分支），确保代码事实核对基于最新开发基线
+      - uses: actions/checkout@v5
+        with:
+          ref: develop
+          fetch-depth: 0
+
+      - name: Collect issue context
+        uses: actions/github-script@v9
+        env:
+          NUMBER: ${{ needs.prepare.outputs.number }}
+        with:
+          script: |
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const number = Number(process.env.NUMBER);
+            const { data: issue } = await github.rest.issues.get({ owner, repo, issue_number: number });
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner, repo, issue_number: number, per_page: 100,
+            });
+            const cut = (s, n) => (s || '').length > n ? `${s.slice(0, n)}\n…（已截断）` : (s || '');
+            const labels = (issue.labels || []).map(l => typeof l === 'string' ? l : l.name).join(', ') || '无';
+            const nonBotComments = comments
+              .filter(c => !/<!-- issue-review:[0-9a-f]{16} -->/.test(c.body || ''))
+              .slice(-10);
+            const lines = [
+              `# Issue #${issue.number}: ${issue.title}`,
+              '',
+              `- 作者：@${issue.user?.login || 'ghost'}`,
+              `- 标签：${labels}`,
+              '',
+              '## 正文',
+              '',
+              cut(issue.body, 30000),
+              '',
+              '## 近期讨论评论（已排除历史 issue-review 机器评语）',
+              '',
+              ...(nonBotComments.length
+                ? nonBotComments.map(c => `### @${c.author_association || ''} @${c.user?.login || 'ghost'}\n\n${cut(c.body, 3000)}`)
+                : ['无']),
+            ];
+            fs.mkdirSync('tmp/issue-review', { recursive: true });
+            fs.writeFileSync('tmp/issue-review/issue.md', lines.join('\n') + '\n');
+
+      - id: claude
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            ISSUE NUMBER: ${{ needs.prepare.outputs.number }}
+
+            对这个需求 Issue 做「开工前只读审查」。
+            准备步骤：
+            1. 完整阅读 `.agents/skills/issue-review/SKILL.md`、`CLAUDE.md` 和 `.agents/skills/qubar-skill/SKILL.md`。
+            2. 阅读工作流已收集的 `tmp/issue-review/issue.md`；如正文中引用了关联 Issue（如 `#420`、`#422` 等），按需用 `gh issue view` 查阅。
+            3. 使用只读工具（`Read` / `Glob` / `Grep` / `git log` / `git show`）核对现网 `develop` 分支代码、路由、权限/访客白名单、配置与相关设计文档，每条事实结论给出精确 `file:line` 引用。
+
+            严格约束：
+            - 绝不修改任何文件、绝不改标签、绝不调用写接口、绝不自行发评论（评论由工作流通过结构化输出代发）。
+            - 只报真实缺陷、现网代码冲突与可执行的改进建议，避免空泛套话；拿不准的标明需维护者确认，不要编造代码路径。
+
+            请按 `.agents/skills/issue-review/SKILL.md` 的四维清单输出结构化 JSON：
+            - `verdict`：`ready`（建议放行）或 `revise`（建议微调后开工）。任一维度为 `revise` 时，`verdict` 必须为 `revise`。
+            - `suggested_mode`：仅供参考的分流建议（`agent:ready` / `agent:local` / `triage`），不自动改标签。
+            - `dimensions`：四个维度（`ux` 产品体验与反过度防御、`codebase` 现网代码事实核对、`scope` 范围与复杂度权衡、`testability` 验收可测性与防 Mock 自嗨），每个维度给出 `status`（`pass` / `warn` / `revise`）和 1~2 句 `notes` 依据。
+            - `summary`：中文 Markdown（工作流会自动在开头拼装结论标题与四维评估表，`summary` 中勿重复表格），依次包含：
+              1. **关键发现与现网代码事实核对**（附 `file:line`）；
+              2. **建议修订的 Issue 条款**（具体、可直接采用；若建议放行且无必改项可简写非阻塞提示）；
+              3. **分流建议与风险提示**（说明是否涉及高风险路径）。
+          claude_args: >-
+            --model claude-opus-5-6
+            --max-turns 45
+            --allowedTools "Read,Glob,Grep,Bash(gh issue view:*),Bash(git log:*),Bash(git show:*)"
+            --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["ready","revise"]},"suggested_mode":{"type":"string","enum":["agent:ready","agent:local","triage"]},"dimensions":{"type":"object","properties":{"ux":{"type":"object","properties":{"status":{"type":"string","enum":["pass","warn","revise"]},"notes":{"type":"string"}},"required":["status","notes"]},"codebase":{"type":"object","properties":{"status":{"type":"string","enum":["pass","warn","revise"]},"notes":{"type":"string"}},"required":["status","notes"]},"scope":{"type":"object","properties":{"status":{"type":"string","enum":["pass","warn","revise"]},"notes":{"type":"string"}},"required":["status","notes"]},"testability":{"type":"object","properties":{"status":{"type":"string","enum":["pass","warn","revise"]},"notes":{"type":"string"}},"required":["status","notes"]}},"required":["ux","codebase","scope","testability"]},"summary":{"type":"string"}},"required":["verdict","suggested_mode","dimensions","summary"]}'
+
+      # 记录独立用量观测 artifact（不以 agent-usage. 开头，避免干扰 agent-budget 三项写代码工作流配额）
+      - name: Record review usage
+        id: usage
+        if: always() && steps.claude.outcome != 'skipped'
+        env:
+          EXEC: ${{ steps.claude.outputs.execution_file }}
+          NAME: issue-review-usage.i${{ needs.prepare.outputs.number }}.${{ github.run_attempt }}
+        run: |
+          f="${EXEC:-$RUNNER_TEMP/claude-execution-output.json}"
+          if [ ! -s "$f" ]; then echo "no execution file, nothing to record"; exit 0; fi
+          jq '[.[] | select(.type == "result")] | last // {} | {usage, total_cost_usd, num_turns, duration_ms}' "$f" > "$RUNNER_TEMP/issue-review-usage.json"
+          tokens=$(jq '[.usage // {} | .input_tokens, .output_tokens, .cache_creation_input_tokens | numbers] | add // 0' "$RUNNER_TEMP/issue-review-usage.json")
+          echo "name=$NAME.t$tokens" >> "$GITHUB_OUTPUT"
+      - if: always() && steps.usage.outputs.name != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.usage.outputs.name }}
+          path: ${{ runner.temp }}/issue-review-usage.json
+          retention-days: 90
+
+      - name: Post review comment
+        if: always()
+        uses: actions/github-script@v9
+        env:
+          OUTPUT: ${{ steps.claude.outputs.structured_output }}
+          STEP_OUTCOME: ${{ steps.claude.outcome }}
+          NUMBER: ${{ needs.prepare.outputs.number }}
+          HASH: ${{ needs.prepare.outputs.hash }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const issue_number = Number(process.env.NUMBER);
+            const hash = process.env.HASH;
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+
+            let out = {};
+            try { out = JSON.parse(process.env.OUTPUT || '{}'); } catch {}
+
+            if (!out.verdict || !(out.summary || '').trim()) {
+              const path = '.github/workflows/issue-review.yml';
+              const blob = async (ref) => {
+                try { return (await github.rest.repos.getContent({ owner, repo, path, ref })).data.sha; }
+                catch (e) { if (e.status === 404) return null; throw e; }
+              };
+              let reason = `step outcome=${process.env.STEP_OUTCOME}, no structured output`;
+              try {
+                const [onMain, current] = await Promise.all([blob('main'), blob(process.env.GITHUB_WORKFLOW_SHA)]);
+                if (!onMain) reason = 'skipped: issue-review.yml is not on main yet';
+                else if (onMain !== current) reason = 'skipped: issue-review.yml differs from main';
+              } catch (e) {
+                reason = `${reason} (main check failed: ${e.message})`;
+              }
+              core.warning(`issue-review #${issue_number}: ${reason}`);
+              await core.summary.addHeading(`issue-review #${issue_number}`, 3).addRaw(reason, true).write();
+              return;
+            }
+
+            const DIMS = [
+              ['ux', '产品体验与反过度防御'],
+              ['codebase', '现网代码事实核对'],
+              ['scope', '范围与复杂度权衡'],
+              ['testability', '验收可测性与防 Mock 自嗨'],
+            ];
+            const dims = out.dimensions || {};
+            const hasRevise = DIMS.some(([k]) => dims[k]?.status === 'revise');
+            const verdict = hasRevise ? 'revise' : out.verdict;
+            const isReady = verdict === 'ready';
+
+            const head = isReady
+              ? '✅ **Issue 开工前审查：建议放行**'
+              : '⚠️ **Issue 开工前审查：建议微调后开工**';
+            const icon = {
+              pass: '✅ 通过',
+              warn: '⚠️ 建议微调',
+              revise: '❌ 需修订',
+            };
+            const modeLabel = {
+              'agent:ready': '`agent:ready`（Actions）',
+              'agent:local': '`agent:local`（本地会话）',
+              'triage': '暂留 `agent:triage`（待修订/拍板）',
+            }[out.suggested_mode] || `\`${out.suggested_mode || 'triage'}\``;
+            const cell = (t) => String(t || '').replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+            const table = [
+              '| 维度 | 结论 | 依据 |',
+              '|---|---|---|',
+              ...DIMS.map(([k, label]) => `| ${label} | ${icon[dims[k]?.status] ?? '❔ 未给出'} | ${cell(dims[k]?.notes)} |`),
+            ].join('\n');
+
+            const marker = `<!-- issue-review:${hash} -->`;
+            const footer = [
+              '---',
+              `> 本评语由只读审查工作流（\`claude-opus-5-6\`，[run](${runUrl})）自动生成，**不会自动修改正文或标签**；建议分流：${modeLabel}。`,
+              '> 修订正文后可评论 `/review-issue` 重跑（仅限写权限成员）。',
+            ].join('\n');
+
+            const body = `${marker}\n${head}（\`hash:${hash}\`，[run](${runUrl})）\n\n${table}\n\n${out.summary.trim()}\n\n${footer}`.slice(0, 65000);
+            await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            await core.summary
+              .addHeading(`issue-review #${issue_number}`, 3)
+              .addRaw(`结论：\`${verdict}\` · 建议分流：\`${out.suggested_mode}\` · hash：\`${hash}\``, true)
+              .write();

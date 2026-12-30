@@ -132,11 +132,12 @@ jobs:
             REASON: ${{ needs.prepare.outputs.reason }}
             CI RUN: ${{ needs.prepare.outputs.run }}
 
-            你在修复 qubar 的一个 agent PR（当前已 checkout 到 BRANCH）。先读 CLAUDE.md，严格遵守。由本智能体在原 PR 修复，不另拆单、不代批、不合并。
+            你在修复 qubar 的一个 agent PR（当前已 checkout 到 BRANCH）。先读 CLAUDE.md 和 .agents/skills/qubar-skill/SKILL.md，严格遵守。由本智能体在原 PR 修复，不另拆单、不代批、不合并。
             - REASON=ci：`gh run view <CI RUN> --log-failed` 看失败原因并修复。
             - REASON=review：`gh pr view --comments` 和 `gh api repos/${{ github.repository }}/pulls/${{ needs.prepare.outputs.number }}/comments`
               找最新的 claude-review 总结与行内意见，修复所有阻塞问题；非阻塞建议合理的顺手改，不合理的在回复里说明。
             - REASON=conflict：`git fetch origin develop && git merge origin/develop`，解决冲突（两边的意图都要保留）。
+            修复红旗检查：严禁用脆弱自然语言意图正则、字面硬补丁或降低测试断言来凑通过（若确需过滤规则，先论证为何不能靠架构隔离与结构化协议解决）；凡涉及过滤、校验、AI/意图或拒绝文案的修复，必须同步补齐真实输入形态的反误杀成对测试。
             修完必须 `make dev-up && make verify` 通过；改了 infrastructure / SQL / Lua / Redpanda 再跑 `make test-integration`。
             只改与这次修复相关的代码；不要改 CLAUDE.md、.github/、.claude/、Makefile、lint 配置来绕过检查。
             用 Conventional Commits 提交并 `git push`（不要 force push）。
@@ -147,6 +148,7 @@ jobs:
             （已 git-ignore，例如 `tmp/commit-msg.txt`），再用 `--body-file` / `git commit -F`；不要写到 /tmp（工作目录外会被拒），
             命令里也不要用 heredoc、`$(...)`、管道或 `&&`，这些会被权限规则拦下。
           claude_args: >-
+            --model claude-sonnet-5-6
             --max-turns 120
             --allowedTools "Edit,MultiEdit,Write,Read,Glob,Grep,Bash(make:*),Bash(go:*),Bash(gofmt:*),Bash(git:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr edit:*),Bash(gh run view:*),Bash(gh api repos/${{ github.repository }}/pulls/*)"
             --json-schema '{"type":"object","properties":{"fixed":{"type":"boolean"},"note":{"type":"string"}},"required":["fixed","note"]}'

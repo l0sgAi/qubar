@@ -25,7 +25,7 @@ type ReplyToolDeps struct {
 	Comments     ReplyThreadReader
 	Model        ReplyModel
 	Site, Detail Tool
-	Web          func(ReplySearchConfig, string) (Tool, bool)
+	Web          func(ReplySearchConfig) (Tool, bool)
 	Reviewer     SourceReviewer
 	Finalizer    ReplyFinalizer
 }
@@ -46,7 +46,7 @@ type replyToolRun struct {
 	usage    Usage
 }
 
-// 未开通或无法确认公开的场景沿用原生成路径，不发送新增字段。
+// 公开目标未开通工具时沿用普通生成；授权检查失败不得回退。
 func (s *replyServiceImpl) prepareTools(ctx context.Context, a *domain.AiAgent, post *PostBrief, run *replyRun, start time.Time) (*replyToolRun, error) {
 	d := s.tools
 	if run.source == domain.TriggerSourceAuto || run.source == domain.TriggerSourceKeyword && run.trigger == nil ||
@@ -58,7 +58,7 @@ func (s *replyServiceImpl) prepareTools(ctx context.Context, a *domain.AiAgent, 
 		return nil, nil
 	}
 	saved, err := a.AutoConfig.ReplyTools()
-	limits := run.intent.narrow(resolveReplyToolSettings(cfg.ReplyTools, saved, a.CircleID != nil, true))
+	limits := resolveReplyToolSettings(cfg.ReplyTools, saved, a.CircleID != nil, true)
 	if err != nil || !limits.Enabled() {
 		return nil, nil
 	}
@@ -67,7 +67,7 @@ func (s *replyServiceImpl) prepareTools(ctx context.Context, a *domain.AiAgent, 
 	check, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	if !d.Access.IsPublicCircle(check, post.CircleID) || check.Err() != nil {
-		return nil, check.Err()
+		return nil, errPostNotReplyable
 	}
 	scope := ReplyScope{AgentID: a.ID, AgentCircleID: a.CircleID, PostID: post.ID, CircleID: post.CircleID, Trigger: run.source, Public: true}
 	if run.trigger != nil {
@@ -80,9 +80,9 @@ func (s *replyServiceImpl) prepareTools(ctx context.Context, a *domain.AiAgent, 
 	var ready bool
 	search := ResolveReplySearch(cfg)
 	if d.Web != nil && limits.WebSearch && search.Provider != "" {
-		web, ready = d.Web(search, run.intent.question)
+		web, ready = d.Web(search)
 	}
-	p := run.intent.narrow(ResolveReplyPolicy(cfg.ReplyTools, saved, scope, ready && web != nil))
+	p := ResolveReplyPolicy(cfg.ReplyTools, saved, scope, ready && web != nil)
 	if !p.Enabled() {
 		return nil, nil
 	}
@@ -100,8 +100,30 @@ func (s *replyServiceImpl) prepareTools(ctx context.Context, a *domain.AiAgent, 
 }
 
 // 无工具、直接澄清、查询已关闭的入口也要检查机器人、发起人、目标与最新权限。
-func (s *replyServiceImpl) authorizedReply(ctx context.Context, initial *domain.AiAgent, post *PostBrief, run *replyRun, public bool) *domain.AiAgent {
+func (s *replyServiceImpl) authorizedReply(ctx context.Context, initial *domain.AiAgent, post *PostBrief, run *replyRun) *domain.AiAgent {
 	access := s.tools.Access
+	if access == nil || post.CircleID == uuid.Nil || ctx.Err() != nil {
+		return nil
+	}
+	// 定时回复不使用工具，也不得向分类器或普通模型提供私密内容。
+	if run.source == domain.TriggerSourceAuto {
+		current, err := s.postReader.GetPostBrief(ctx, post.ID)
+		if err != nil || current == nil || *current != *post || !access.IsPublicCircle(ctx, post.CircleID) {
+			return nil
+		}
+		if e := run.trigger; e != nil {
+			if s.tools.Comments == nil || e.PostID != post.ID || e.PostCircleID != post.CircleID {
+				return nil
+			}
+			if _, ok := s.tools.Comments.ReadThread(ctx, *e); !ok {
+				return nil
+			}
+		}
+		return initial
+	}
+	if run.operatorID == uuid.Nil {
+		return nil
+	}
 	a, err := s.agentRepo.GetByID(ctx, initial.ID)
 	if err != nil || a == nil || a.ID != initial.ID || a.Status != domain.AgentStatusEnabled || a.Deleted != 0 ||
 		a.LinkedUserID != initial.LinkedUserID || (a.CircleID == nil) != (initial.CircleID == nil) ||
@@ -121,7 +143,7 @@ func (s *replyServiceImpl) authorizedReply(ctx context.Context, initial *domain.
 			return nil
 		}
 	case run.trigger != nil:
-		if run.trigger.thread != nil && !s.threadVisible(ctx, a, post, run) || public && run.trigger.thread == nil {
+		if !s.threadVisible(ctx, a, post, run) {
 			return nil
 		}
 	case post.AuthorID != run.operatorID || a.LinkedUserID == post.AuthorID:
@@ -129,7 +151,7 @@ func (s *replyServiceImpl) authorizedReply(ctx context.Context, initial *domain.
 	}
 	latest, err := s.postReader.GetPostBrief(ctx, post.ID)
 	if err != nil || latest == nil || *latest != *post || latest.Status != 1 || latest.IsLock != 0 ||
-		public && !access.IsPublicCircle(ctx, post.CircleID) {
+		!access.IsPublicCircle(ctx, post.CircleID) {
 		return nil
 	}
 	return a
@@ -140,14 +162,14 @@ func (r *replyToolRun) authorized(ctx context.Context) bool {
 		return false
 	}
 	d, scope, p := r.s.tools, r.session.Scope(), r.session.Policy()
-	a := r.s.authorizedReply(ctx, r.agent, r.post, r.run, true)
+	a := r.s.authorizedReply(ctx, r.agent, r.post, r.run)
 	if a == nil {
 		return false
 	}
 	cfg := d.Config()
 	saved, err := a.AutoConfig.ReplyTools()
 	return err == nil && ctx.Err() == nil && cfg.AllowPrivateBaseURL == r.search.AllowPrivate &&
-		(!p.WebSearch || ResolveReplySearch(cfg) == r.search) && r.run.intent.narrow(ResolveReplyPolicy(cfg.ReplyTools, saved, scope, p.WebSearch)) == p
+		(!p.WebSearch || ResolveReplySearch(cfg) == r.search) && ResolveReplyPolicy(cfg.ReplyTools, saved, scope, p.WebSearch) == p
 }
 
 // 调用前阻止越权读取、扣费或外发，回填前再核验所有已读站内材料，包括模型没有引用的帖子。
@@ -180,11 +202,13 @@ func (r *replyToolRun) generate(ctx context.Context, req LLMRequest) (string, To
 	if !r.authorized(ctx) {
 		return "", ToolDenied
 	}
-	if r.session.Policy().WebSearch && r.run.intent.requireWeb {
-		req.RequiredWebQuery = r.run.intent.question
-	}
-	if r.session.Policy().SiteSearch && r.run.intent.requireSite {
-		req.RequiredSiteQuery = r.run.intent.question
+	// 模型每轮都会重放历史；上轮结束后若有转私密或撤回，不能再传出。
+	req.BeforeRound = func(ctx context.Context) bool {
+		if r.authorized(ctx) && r.sourcesVisible(ctx) {
+			return true
+		}
+		r.revoked = ctx.Err() == nil
+		return false
 	}
 	if r.session.Policy().GetPost {
 		req.SystemPrompt += "\n以下是服务端提供的当前帖标识，仅供 get_post 使用。\ntrigger_post_id=" + r.post.ID.String()
@@ -202,15 +226,7 @@ func (r *replyToolRun) generate(ctx context.Context, req LLMRequest) (string, To
 	if r.session.Policy().WebSearch && !r.authorized(ctx) {
 		return "", ToolDenied
 	}
-	if usage.Fallback == "" && (req.RequiredWebQuery != "" && !r.session.attempted[domain.ToolWebSearch] ||
-		req.RequiredSiteQuery != "" && !r.session.attempted[domain.ToolSiteSearch]) {
-		if len(usage.Calls) >= r.session.Policy().MaxCalls || usage.Rounds >= r.session.Policy().MaxRounds {
-			r.usage.Fallback = ToolLimit
-		} else {
-			r.usage.Fallback = ToolUnavailable
-		}
-	}
-	if len(r.session.Sources()) == 0 && r.usage.Fallback != "" {
+	if len(r.session.Sources()) == 0 && draft.UsedSources == nil && r.usage.Fallback != "" && r.usage.Fallback != ToolUnsupported {
 		if !r.authorized(ctx) {
 			return "", ToolDenied
 		}
@@ -222,9 +238,6 @@ func (r *replyToolRun) generate(ctx context.Context, req LLMRequest) (string, To
 	}
 	if !r.authorized(ctx) {
 		return "", ToolDenied
-	}
-	if r.usage.Fallback != "" {
-		content = replyLimitation(r.usage.Fallback) + "\n" + content
 	}
 	return content, ToolOK
 }
@@ -252,4 +265,26 @@ func (r *replyToolRun) logTo(base *zap.Logger, start time.Time, status ToolStatu
 	log.Info("agent reply session", zap.String("status", safeToolStatus(status)), zap.String("fallback", safeToolStatus(r.usage.Fallback)),
 		zap.Int("calls", len(r.usage.Calls)), zap.Int("rounds", r.usage.Rounds), zap.Int64("duration_ms", time.Since(start).Milliseconds()),
 		zap.Int("prompt_tokens", r.usage.PromptTokens), zap.Int("completion_tokens", r.usage.CompletionTokens))
+}
+
+// 不能将失败后的自由文本当作查证结果。只发布与本轮实际状态对应的说明。
+func replyLimitation(status ToolStatus) string {
+	switch status {
+	case ToolQuota:
+		return "今天的联网额度已用完，暂时无法核实。"
+	case ToolRateLimited:
+		return "搜索服务限流，请稍后再试，暂时无法核实。"
+	case ToolTimeout:
+		return "搜索服务超时，暂时无法核实。"
+	case ToolEmpty:
+		return "没有找到可用的公开资料，暂时无法核实。"
+	case ToolUnsupported:
+		return "当前模型不支持工具调用，无法检索核实。"
+	case ToolDenied, ToolInvalid:
+		return "这次没能查到可靠资料。可以补充想了解的时间或具体对象吗？"
+	case ToolLimit:
+		return "现有资料还不足以核实，可以稍后再试。"
+	default:
+		return "检索服务暂不可用，无法核实。"
+	}
 }

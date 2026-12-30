@@ -9,6 +9,7 @@ from acceptance import PERF, plan, report, save
 from common import HERE, ROOT, digest, git, read, require, resolve, write
 from sandbox import exercise, prepare_local
 from scope import Sources, collect, notes
+from version import preview_version
 
 HISTORY = HERE / "fixtures/history.json"
 
@@ -65,8 +66,10 @@ def isolated(args, out):
             git("remote", "remove", "origin", repo=candidate)
             pending_baseline(candidate, p, args.pending_base)
             print("仅预演旧候选已经完成的假设，未向远端发布", args.pending_base, flush=True)
-        prev = git("describe", "--first-parent", "--tags", "--abbrev=0", "--match", "v[0-9]*", p, repo=candidate)
-        version = subprocess.check_output([ROOT / "scripts/next-version.sh", h], cwd=candidate, text=True).split("next=")[-1].strip()
+        prev, version, source = preview_version(candidate, p, h, live=args.live, title=args.title)
+        print(f"prev={prev} next={version} source={source}", flush=True)
+        if args.version_only:
+            return
         scope = collect(prev, h, p, version or prev, rehearsal_sources(args.live, candidate, p, h), candidate)
         write(out / "delivery.json", scope)
         print("已采集", len(scope["requirements"]), "条，范围缺口", scope["gaps"], flush=True)
@@ -114,12 +117,17 @@ def main():
     parser.add_argument("--base", default="origin/main")
     parser.add_argument("--out", type=Path, default=ROOT / "tmp" / ("rehearsal-" + secrets.token_hex(5)))
     parser.add_argument("--live", action="store_true", help="只读采集本仓 GitHub 需求与合并来源")
+    parser.add_argument("--title", help="离线预演使用的发版 PR 标题")
+    parser.add_argument("--version-only", action="store_true", help="试合并并显示定版结果，不构建或部署")
     parser.add_argument("--pending-base", choices=["v0.10.2"], help="仅在临时副本模拟原候选已收尾")
     parser.add_argument("--inject-regression", action="store_true")
     parser.add_argument("--cdc", action="store_true")
     args = parser.parse_args()
-    require(not (args.live or args.pending_base) or args.mode == "isolated", "仅隔离预演可使用实时材料或假设基线")
-    args.out.mkdir(parents=True, exist_ok=False)
+    require(not (args.live or args.pending_base or args.title is not None or args.version_only)
+            or args.mode == "isolated", "仅隔离预演可使用实时材料、拟定标题或假设基线")
+    require(not args.live or args.title is None, "实时预演使用 GitHub 标题，不接受本地覆盖")
+    if not args.version_only:
+        args.out.mkdir(parents=True, exist_ok=False)
     if args.mode == "history":
         s = history(args.prev, args.head)
         write(args.out / "delivery.json", s)

@@ -283,13 +283,22 @@ class ReplyDocs(unittest.TestCase):
                      "以访客身份打开站内来源", "按各自单价计费", "aiagent.reply_tools.enabled=false", "日账本不增长"):
             self.assertIn(term, design)
         guide = read("docs/agent-reply-web-search.md")
-        for term in ("search_type=fast", "只从当前公开问题", "不依赖原帖标题", "维护者已确认 #387", "未变更生产配置", "双日额度", "失败不退、不重试",
-                     "不要通过删除配置段回退", "通过验证和审批前保持线上关闭", "新加坡非生产环境验证",
-                     "单次超时 4 秒", "P95 ≤ 2 秒", "前五来源命中数 / 命中率", "实际费用与币种"):
+        for term in ("search_type=fast", "公开上下文改写", "站内后联网", "不占联网次数或日额度", "max_web_calls",
+                     "未变更生产配置", "双日额度", "失败不退、不重试", "不要通过删除配置段回退",
+                     "通过验证和审批前保持线上关闭", "新加坡非生产环境验证", "单次超时 4 秒", "P95 ≤ 2 秒",
+                     "前五来源命中数 / 命中率", "实际费用与币种", "候选 SHA", "回复自然度", "端到端延迟"):
             self.assertIn(term, guide)
-        # 校验方法与空白模板，防止把维护者确认冒充本轮测量或启用批准。
-        groups = re.findall(r"(?m)^\| (\S+) \| 未填 \| 未填 \| 未填 \| 未填 \| 未填 \|$", guide)
-        self.assertCountEqual(groups, ["本地生活", "亚太资讯", "中文技术", "英文技术"])
+        self.assertIn("发版后由维护者实测复核", guide)
+        self.assertIn("六项确定性检查仍阻断部署", guide)
+        # 本地桩不能替代本版真实模型与搜索证据。每条样本必须明确记录状态。
+        self.assertNotIn("| 未填 |", guide)
+        rows = re.findall(r"(?m)^\| (.+?) \| [^|\n]+ \| (unverified|已实测[^|\n]+) \|$", guide)
+        self.assertCountEqual([q for q, _ in rows], [
+            "@miemie 总结最近的大新闻。", "Go 1.26 有什么新特性", "C++ 内存模型怎么理解", "如何防范密码泄露",
+            "微信昨晚崩了吗", "如何关闭私信通知", "多少钱？", "再看看站里大家怎么说",
+        ])
+        for query, _ in rows:
+            self.assertIn("| " + query + " |", design)
 
 
 if __name__ == "__main__":

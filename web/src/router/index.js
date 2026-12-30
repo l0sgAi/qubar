@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import Login from '@/views/auth/Login.vue'
+import { SMART_LOGIN_KEY } from '@/utils/search'
 import { auth } from '@/utils/auth'
 import { applyPageTitle } from '@/utils/pageTitle'
 
@@ -71,7 +72,7 @@ export const routes = [
     meta: { titleKey: 'title.privacy' }
   },
   {
-    // 搜索页：访客可读（/post/list /circle/list /user/search 已开放 anonymous）
+    // 访客可打开搜索框，提交和带词直达由页面引导登录。
     path: '/search',
     name: 'search',
     component: () => import('@/views/feed/SearchResults.vue'),
@@ -244,6 +245,7 @@ router.beforeEach(authGuard)
 
 // 进入页面后同步浏览器标签页标题（含 i18n）
 router.afterEach((to) => {
+  if (to.name !== 'login' && to.name !== 'success') sessionStorage.removeItem(SMART_LOGIN_KEY)
   applyPageTitle(to)
 })
 

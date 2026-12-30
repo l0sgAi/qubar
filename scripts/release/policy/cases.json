@@ -1,4 +1,130 @@
 {
+  "smart_private_inputs": [
+    "明确凭据和分组电话号码在计费前降级，同主题的公开问句可改写。",
+    "unit",
+    "domains/smartsearch/application",
+    "TestPrivacyFormatPairs"
+  ],
+  "smart_credential_echo": [
+    "供应商返回词包含短密钥或长密钥时不得展示或传给搜索。",
+    "unit",
+    "domains/smartsearch/infrastructure",
+    "TestQueryModelCredentialEcho"
+  ],
+  "smart_response_body": [
+    "响应正文读取超时或断线属于连接失败，超限和格式非法属于输出不兼容。",
+    "unit",
+    "domains/smartsearch/infrastructure",
+    "TestQueryModelBodyFailure"
+  ],
+  "smart_core_group": [
+    "解码保留原词的联合限定，去重结果不受字段顺序影响。",
+    "unit",
+    "domains/smartsearch/infrastructure",
+    "TestCoreTermsKeepJointConstraints"
+  ],
+  "smart_core_es": [
+    "隔离索引保留原型号与别名，核心组中的泛词不能单独召回无关帖子。",
+    "es",
+    "composition",
+    "TestSmartSearchCoreTerms"
+  ],
+  "smart_routes": [
+    "改写和管理路由先校验登录，配置限平台管理员，访客只见可用性。",
+    "unit",
+    "domains/smartsearch/interfaces/http",
+    "TestSmartSearchRoutes"
+  ],
+  "smart_admin": [
+    "管理员更换地址时不复用旧密钥；未授权及危险地址不出站，不持久化密钥明文。",
+    "unit",
+    "domains/smartsearch/application",
+    "TestAdminBoundaryAndCredentialRotation"
+  ],
+  "smart_probe": [
+    "测试固定样例，不写配置，区别连接、凭据和协议错误，允许明确清除凭据。",
+    "unit",
+    "domains/smartsearch/application",
+    "TestAdminProbeAndClear"
+  ],
+  "smart_privacy": [
+    "明确凭据、电话和邮箱仅本地降级，普通技术词及无害问法可送模型。",
+    "unit",
+    "domains/smartsearch/application",
+    "TestPrivacyAndEverydayQueries"
+  ],
+  "smart_logs": [
+    "查询、扩展词、密钥、游标及计划标识在访问日志中隐藏。",
+    "unit",
+    "composition/middleware",
+    "TestRedactQuery"
+  ],
+  "smart_plan": [
+    "账号、范围、原词和配置版本绑定计划，同一意图复用，不自动重算。",
+    "unit",
+    "domains/smartsearch/application",
+    "TestPlanIsolationAndExpiry"
+  ],
+  "smart_fallback": [
+    "认证与范围错误不降级，模型故障和额度不足回普通。",
+    "unit",
+    "domains/smartsearch/application",
+    "TestAccessAndGracefulFallback"
+  ],
+  "smart_protocol": [
+    "两种协议仅发送本次查询，兼容结构化消息和围栏。",
+    "unit",
+    "domains/smartsearch/infrastructure",
+    "TestStructuredRewrite"
+  ],
+  "smart_schema": [
+    "接收含符号、型号的词数组，拒绝额外条件、重复键、嵌套对象和超限内容。",
+    "unit",
+    "domains/smartsearch/infrastructure",
+    "TestStrictOutputAndSymbols"
+  ],
+  "smart_transport": [
+    "阻止凭据通过跳转传播，错误内容不回显。",
+    "unit",
+    "domains/smartsearch/infrastructure",
+    "TestProviderFailureIsolation"
+  ],
+  "smart_config": [
+    "独立配置入库，清除密钥后并发旧快照不能恢复配置。",
+    "pg",
+    "domains/smartsearch/infrastructure",
+    "TestConfigRevisionAndClear"
+  ],
+  "smart_quota": [
+    "并发请求同时满足全站与单人额度上限。",
+    "pg",
+    "domains/smartsearch/infrastructure",
+    "TestConcurrentLimits"
+  ],
+  "smart_ttl": [
+    "计划加密存储，重试不重复扣减，跨账号和过期视为缺失，暂时读取失败不丢计划。",
+    "pg",
+    "domains/smartsearch/infrastructure",
+    "TestPlanTTLAndIdempotency"
+  ],
+  "smart_query": [
+    "帖子扩展词只在智能模式生效，旧游标不能切模式或换计划复用。",
+    "unit",
+    "domains/search/application",
+    "TestSmartSearchWindow"
+  ],
+  "smart_identifiers": [
+    "隔离索引同时召回原始型号、符号、否定词语境与同义扩展。",
+    "es",
+    "composition",
+    "TestSmartSearchIdentifiers"
+  ],
+  "smart_results": [
+    "真实会话下仅帖子扩召，续页复核权限，计划和配置读取故障返回 503，恢复后重试原游标无需再次改写。",
+    "es",
+    "composition",
+    "TestSmartSearchResults"
+  ],
   "contract": [
     "隔离镜像健康、就绪、兼容分类及匿名分享 401",
     "api"
@@ -14,6 +140,66 @@
   "browser": [
     "原始 Pages 包与隔离 API，OAuth 回调替身、关注、私信、分享、邀请、引用、双语机器人表单默认值与键盘切换、旧版兼容",
     "web"
+  ],
+  "search_auth": [
+    "匿名、失效会话不能检索，公开访问和登录后的圈内选人正常",
+    "pg",
+    "composition",
+    "TestSearchAuthentication"
+  ],
+  "search_window": [
+    "十九个跨类型键按稳定顺序翻到底，重试无重复遗漏",
+    "unit",
+    "domains/search/application",
+    "TestUnifiedSearchWindow"
+  ],
+  "search_cursor": [
+    "拒绝跨人、跨查询、错误范围、过期或篡改游标，失效项不影响补页",
+    "unit",
+    "domains/search/application",
+    "TestUnifiedSearchCursor"
+  ],
+  "search_failure": [
+    "部分检索异常保留有效结果并要求重搜，全部失败与零结果有别",
+    "unit",
+    "domains/search/application",
+    "TestUnifiedSearchFailures"
+  ],
+  "search_daily_es": [
+    "真实 HTTP 与 ES 能召回技术符号、型号和日常问句，索引部分失败仍保留帖子",
+    "es",
+    "composition",
+    "TestUnifiedSearchEverydayES"
+  ],
+  "search_queries": [
+    "技术符号、数字和日常词可正常分页，每类不超过一百个候选",
+    "unit",
+    "domains/search/application",
+    "TestUnifiedSearchEverydayQueries"
+  ],
+  "search_visibility": [
+    "真实综合请求逐页核对 PostgreSQL，保护退圈、下架和停用后的内容",
+    "es",
+    "composition",
+    "TestUnifiedSearchVisibility"
+  ],
+  "search_latency": [
+    "隔离索引下交替读取帖子和综合前两页，样本完整且无检索失败，延迟预算单独复核",
+    "es",
+    "composition",
+    "TestUnifiedSearchLatency"
+  ],
+  "search_cache": [
+    "排序窗口十分钟内过期，失效后不可使用",
+    "pg",
+    "domains/search/infrastructure",
+    "TestSearchWindowCache"
+  ],
+  "search_circle": [
+    "批量复核圈子权限时保留原帖软删除语义",
+    "pg",
+    "domains/circle/infrastructure",
+    "TestBoundedPostVisibility"
   ],
   "vitest": [
     "组件、权限和接口回归，禁止空集与跳过",
@@ -354,7 +540,7 @@
     "TestReplySessionBudgetAndURL"
   ],
   "ai_register": [
-    "拒绝未知和重复注册，非法调用计次，联网仅一次",
+    "拒绝未知和重复注册，非法调用计次，默认联网上限一次",
     "unit",
     "domains/aiagent/application",
     "TestReplySessionRegistrationAndLimits"
@@ -504,7 +690,7 @@
     "TestReplyToolsRevocation"
   ],
   "ai_plain": [
-    "私密或未知、关闭、跨圈、定时、关键词、限频时不走工具模型",
+    "私密或未知目标不进入任何模型，公开目标未开工具可普通回复",
     "unit",
     "domains/aiagent/application",
     "TestReplyToolsOriginalPath"
@@ -564,7 +750,7 @@
     "TestAgentRepo_ConcurrentReplyTools"
   ],
   "reply_intent_limits": [
-    "提问的范围、禁令与澄清策略优先于模型建议",
+    "以真实点名、技术符号和追问保留当前问题与上文，不传账号标识",
     "unit",
     "domains/aiagent/application",
     "TestReplyIntentPolicy"
@@ -594,7 +780,7 @@
     "TestReplyIntentEndToEnd"
   ],
   "reply_public_query": [
-    "只允许当前公开问题中的最小检索词，拒绝私密字段与内部指令",
+    "常见隐私主题和技术术语的公开材料可回填，不受普通词语影响",
     "unit",
     "domains/aiagent/infrastructure",
     "TestPublicQuestionBoundary"
@@ -636,7 +822,7 @@
     "TestWebSearchFailedRequestUsesQuota"
   ],
   "ai_once": [
-    "双模型协议遇到重复联网和后续错误时 Redis 仅计一次",
+    "默认一次联网时，双模型协议遇到重复联网和后续错误仍仅扣一次",
     "pg",
     "domains/aiagent/infrastructure",
     "TestReplyModelPaidToolOnce"
@@ -648,7 +834,7 @@
     "TestFastSearchBudgetAndAutoPost"
   ],
   "ai_web_query": [
-    "仅接受标题内公开短词，拒绝凭据、身份信息、指令和超长查询",
+    "允许同义改写及技术符号，拒绝明确凭据、联系方式、非法参数和超长查询",
     "unit",
     "domains/aiagent/infrastructure",
     "TestPublicWebQuery"
@@ -660,7 +846,7 @@
     "TestWebSearchSession"
   ],
   "ai_web_deny": [
-    "私密或标题不明、已有材料或非法参数时不出站、不扣次",
+    "私密或未授权、非法参数、明确隐私格式不出站、不扣次",
     "unit",
     "domains/aiagent/infrastructure",
     "TestWebSearchDeniedBeforeQuota"
@@ -956,5 +1142,31 @@
     "unit",
     "domains/circle/application",
     "TestCircleVisibility_ReadFailure"
+  ],
+  "reply_rewrite_budget": [
+    "两种本地模型协议在无效查询后可纠正，有效配置一或两次时外发和 Redis 双账本一致",
+    "pg",
+    "domains/aiagent/infrastructure",
+    "TestReplyWebRewriteBudget"
+  ],
+  "reply_flexible_output": [
+    "围栏与前后文字中的 JSON 可恢复，未用资料可空引用，损坏协议或伪造编号不得发布",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestReplyFlexibleOutput"
+  ],
+  "reply_public_topics": [
+    "站内材料后允许模型选定的合法公开查询，真实 HTTP 替身核对技术符号、日常主题和扣次",
+    "unit",
+    "domains/aiagent/infrastructure",
+    "TestWebSearchPublicTopics"
+  ],
+  "review_contracts": [
+    "离线解析开发规范、审查策略、模型配置、模板、工作流结构及维护手册。",
+    "suite"
+  ],
+  "issue_review": [
+    "离线执行需求审查工作流的触发、鉴权、限流、上下文、正文去重及评语逻辑。",
+    "suite"
   ]
 }

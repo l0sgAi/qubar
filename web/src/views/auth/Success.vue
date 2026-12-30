@@ -21,11 +21,12 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, onBeforeUnmount, computed } from 'vue'
 import { NCard, NButton, NScrollbar, useMessage } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AnimatedBackground from '@/components/auth/AnimatedBackground.vue'
+import { completeSearchLogin } from '@/utils/search'
 import { auth, OAUTH_RETURN_PATH_KEY } from '@/utils/auth'
 import { API_BASE } from '@/config'
 
@@ -96,6 +97,8 @@ onMounted(async () => {
 })
 
 // 消费 OAuth 跳转前暂存的站内回跳地址（一次性，读后即删），无则回主页
+let redirectTimer
+onBeforeUnmount(() => clearTimeout(redirectTimer))
 const consumeReturnPath = () => {
   const path = sessionStorage.getItem(OAUTH_RETURN_PATH_KEY)
   sessionStorage.removeItem(OAUTH_RETURN_PATH_KEY)
@@ -122,14 +125,12 @@ const handleLoginSuccess = (tokenValue, expire, email) => {
   // })
 
   // 自动跳转到回跳地址或主页
-  setTimeout(() => {
-    router.push(consumeReturnPath())
-  }, 1500)
+  redirectTimer = setTimeout(handleEnterCommunity, 1500)
 }
 
 const handleEnterCommunity = () => {
-  // 跳转到回跳地址或系统主页
-  router.push(consumeReturnPath())
+  clearTimeout(redirectTimer)
+  completeSearchLogin(router, consumeReturnPath(), token.value)
 }
 </script>
 

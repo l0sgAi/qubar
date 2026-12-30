@@ -8,87 +8,7 @@
     </div>
 
     <div class="header-center">
-      <!-- 搜索栏 -->
-      <div class="search-wrapper">
-        <div class="search-box">
-          <!-- 圈子标签 -->
-          <div v-if="circleSearch.id" class="circle-tag">
-            <img v-if="circleSearch.avatarUrl" :src="circleSearch.avatarUrl" class="circle-tag-avatar" />
-            <div v-else class="circle-tag-avatar-placeholder">
-              {{ circleSearch.name?.charAt(0)?.toUpperCase() || '?' }}
-            </div>
-            <span class="circle-tag-name">{{ circleSearch.name }}</span>
-            <button class="circle-tag-close" @click="handleClearCircleSearch" type="button">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="18" y1="6" x2="6" y2="18"></line>
-                <line x1="6" y1="6" x2="18" y2="18"></line>
-              </svg>
-            </button>
-          </div>
-          <span class="search-icon" @click="handleSearch" style="cursor: pointer;">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="11" cy="11" r="8"></circle>
-              <path d="m21 21-4.35-4.35"></path>
-            </svg>
-          </span>
-          <input
-            ref="searchInputRef"
-            type="text"
-            class="search-input"
-            :placeholder="t('common.searchPlaceholder')"
-            v-model="searchKeyword"
-            @focus="showSuggestions = true"
-            @keyup.enter="handleSearch"
-          />
-        </div>
-        <!-- 搜索建议下拉菜单 -->
-        <Transition name="suggestion-fade">
-          <div
-            v-if="showSuggestions && searchKeyword.trim()"
-            class="search-suggestions"
-          >
-            <!-- 搜索建议：真实链接可右键新标签页；mousedown.prevent 保持输入框焦点 -->
-            <SmartLink
-              class="suggestion-item"
-              :to="{ path: '/search', query: suggestionQuery('post') }"
-              @mousedown.prevent
-              @click="showSuggestions = false"
-            >
-              <svg class="suggestion-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                <polyline points="14 2 14 8 20 8"></polyline>
-                <line x1="16" y1="13" x2="8" y2="13"></line>
-                <line x1="16" y1="17" x2="8" y2="17"></line>
-              </svg>
-              <span class="suggestion-text">{{ t('common.searchPosts') }}：{{ searchKeyword.trim() }}</span>
-            </SmartLink>
-            <SmartLink
-              class="suggestion-item"
-              :to="{ path: '/search', query: suggestionQuery('circle') }"
-              @mousedown.prevent
-              @click="showSuggestions = false"
-            >
-              <svg class="suggestion-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"></circle>
-                <circle cx="12" cy="12" r="3"></circle>
-              </svg>
-              <span class="suggestion-text">{{ t('common.searchCircles') }}：{{ searchKeyword.trim() }}</span>
-            </SmartLink>
-            <SmartLink
-              class="suggestion-item"
-              :to="{ path: '/search', query: suggestionQuery('user') }"
-              @mousedown.prevent
-              @click="showSuggestions = false"
-            >
-              <svg class="suggestion-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-                <circle cx="12" cy="7" r="4"></circle>
-              </svg>
-              <span class="suggestion-text">{{ t('common.searchUsers') }}：{{ searchKeyword.trim() }}</span>
-            </SmartLink>
-          </div>
-        </Transition>
-      </div>
+      <SearchBox />
     </div>
 
     <div class="header-right">
@@ -150,7 +70,7 @@
 </template>
 
 <script setup>
-import { ref, computed, h, onMounted, onBeforeUnmount, watch, inject } from 'vue'
+import { ref, computed, h, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { NButton, NIcon, NAvatar, NBadge, useMessage } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
@@ -158,6 +78,7 @@ import { auth } from '@/utils/auth'
 import { AddCircleOutlineFilled as AddIcon } from '@vicons/material'
 import { Bell, MessageCircle } from '@vicons/tabler'
 import request from '@/utils/request'
+import SearchBox from '@/components/search/SearchBox.vue'
 import LanguageSwitcher from '@/components/common/LanguageSwitcher.vue'
 import AppDropdown from '@/components/common/AppDropdown.vue'
 import SmartLink from '@/components/common/SmartLink.vue'
@@ -169,10 +90,6 @@ const route = useRoute()
 const message = useMessage()
 const { t } = useI18n()
 
-// 注入圈子搜索状态
-const circleSearch = inject('circleSearchState', ref({ id: null, name: '', avatarUrl: '' }))
-const clearCircleSearch = inject('clearCircleSearch', () => {})
-
 // 用户信息
 const username = ref('User')
 const userAvatarUrl = ref('')
@@ -183,24 +100,12 @@ const { unreadCount: notificationCount, dmUnreadCount } = useUnreadNotice({
   onAuthExpired: () => {
     // 服务端检测到登出/过期/被踢下线（token 已在 composable 内清除）
     message.warning(t('common.logout'))
-    router.push('/')
+    if (route.name !== 'search') router.push('/')
   }
 })
 
 // 是否登录（匿名态如发现页落地时，顶栏改显「登录」按钮）
 const isLoggedIn = computed(() => auth.isAuthenticated())
-
-// 搜索关键词
-const searchKeyword = ref('')
-const showSuggestions = ref(false)
-const searchInputRef = ref(null)
-
-// 点击外部关闭建议菜单
-const handleClickOutside = (e) => {
-  if (!e.target.closest('.search-wrapper')) {
-    showSuggestions.value = false
-  }
-}
 
 // 用户头像首字母
 const userInitial = computed(() => {
@@ -223,25 +128,9 @@ const getAvatarUrl = (name) => {
 }
 
 onMounted(() => {
-  document.addEventListener('click', handleClickOutside)
-
   if (auth.isAuthenticated()) {
-    fetchUserInfo()
-  }
-  // 同步搜索框内容与当前路由
-  if (route.name === 'search' && route.query.q) {
-    searchKeyword.value = route.query.q
-  }
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('click', handleClickOutside)
-})
-
-// 监听路由变化，同步搜索框内容
-watch(() => route.query.q, (newQ) => {
-  if (route.name === 'search' && newQ) {
-    searchKeyword.value = newQ
+    // 过期由请求拦截器清理，头像失败不打断搜索。
+    fetchUserInfo().catch(() => {})
   }
 })
 
@@ -342,66 +231,6 @@ const goLogin = () => {
   router.push('/')
 }
 
-// 搜索
-const handleSearch = () => {
-  const keyword = searchKeyword.value.trim()
-  if (keyword) {
-    showSuggestions.value = false
-    // 构建查询参数
-    const query = { q: keyword }
-
-    // 如果有圈子搜索状态，添加 circle_id 参数
-    if (circleSearch.value.id) {
-      query.circle_id = circleSearch.value.id
-    }
-
-    // 如果已经在搜索页面且搜索相同关键词，需要强制刷新
-    if (route.name === 'search' && route.query.q === keyword) {
-      router.replace({
-        path: '/search',
-        query: { ...query, t: Date.now() }
-      })
-    } else {
-      router.push({
-        path: '/search',
-        query
-      })
-    }
-  }
-}
-
-// 搜索建议跳转参数（q + tab，命中圈子搜索态时附带 circle_id）
-const suggestionQuery = (tab) => {
-  const query = { q: searchKeyword.value.trim(), tab }
-  if (circleSearch.value.id) {
-    query.circle_id = circleSearch.value.id
-  }
-  return query
-}
-
-// 清除圈子搜索
-const handleClearCircleSearch = () => {
-  clearCircleSearch()
-  // 如果当前在搜索页面，重新搜索（不带circle_id）
-  if (route.name === 'search' && searchKeyword.value) {
-    const keyword = searchKeyword.value.trim()
-    if (keyword) {
-      // 如果已经在搜索页面且搜索相同关键词，需要强制刷新
-      if (route.query.q === keyword) {
-        // 使用时间戳确保路由变化触发重新搜索
-        router.replace({
-          path: '/search',
-          query: { q: keyword, t: Date.now() }
-        })
-      } else {
-        router.push({
-          path: '/search',
-          query: { q: keyword }
-        })
-      }
-    }
-  }
-}
 </script>
 
 <style scoped>
@@ -456,184 +285,6 @@ const handleClearCircleSearch = () => {
   flex: 1;
   display: flex;
   justify-content: center;
-}
-
-/* 搜索包装器 */
-.search-wrapper {
-  position: relative;
-  min-width: 40dvw;
-}
-
-/* 搜索栏 */
-.search-box {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 24px;
-  padding: 6px 16px;
-  min-height: 44px;
-  transition: all 0.3s ease;
-  gap: 8px;
-}
-
-.search-box:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border: 2px rgba(83, 249, 166, 0.345) solid;
-}
-
-.search-box:focus-within {
-  background: rgba(255, 255, 255, 0.1);
-  border:2px rgba(83, 249, 166, 0.616) solid;
-  box-shadow: 0 0 0 3px rgba(59, 223, 125, 0.152);
-}
-
-/* 圈子标签 */
-.circle-tag {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: rgba(131, 248, 149, 0.264);
-  border: 1px solid rgba(90, 246, 160, 0.379);
-  border-radius: 16px;
-  padding: 4px 8px 4px 4px;
-  flex-shrink: 0;
-}
-
-.circle-tag-avatar {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-
-.circle-tag-avatar-placeholder {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.7rem;
-  font-weight: bold;
-  color: white;
-  flex-shrink: 0;
-}
-
-.circle-tag-name {
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 0.85rem;
-  font-weight: 500;
-  max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.circle-tag-close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  background: rgba(255, 255, 255, 0.1);
-  border: none;
-  border-radius: 50%;
-  cursor: pointer;
-  color: rgba(255, 255, 255, 0.6);
-  transition: all 0.2s ease;
-  padding: 0;
-  flex-shrink: 0;
-}
-
-.circle-tag-close:hover {
-  background: rgba(255, 255, 255, 0.2);
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.circle-tag-close svg {
-  width: 10px;
-  height: 10px;
-}
-
-.search-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  color: rgba(255, 255, 255, 0.5);
-  flex-shrink: 0;
-}
-
-.search-input {
-  flex: 1;
-  background: transparent;
-  border: none;
-  outline: none;
-  color: rgba(255, 255, 255, 0.9);
-  font-size: 0.95rem;
-  padding: 0;
-  min-width: 0;
-}
-
-.search-input::placeholder {
-  color: rgba(255, 255, 255, 0.4);
-}
-
-/* 搜索建议下拉菜单 */
-.search-suggestions {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  background: rgba(30, 30, 46, 0.96);
-  backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
-  padding: 6px;
-  z-index: 1001;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-}
-
-.suggestion-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: 8px;
-  cursor: pointer;
-  text-decoration: none;
-  transition: background 0.15s ease;
-}
-
-.suggestion-item:hover {
-  background: rgba(59, 223, 125, 0.1);
-}
-
-.suggestion-icon {
-  width: 16px;
-  height: 16px;
-  color: rgba(59, 223, 125, 0.7);
-  flex-shrink: 0;
-}
-
-.suggestion-text {
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 0.9rem;
-}
-
-.suggestion-fade-enter-active,
-.suggestion-fade-leave-active {
-  transition: opacity 0.15s ease, transform 0.15s ease;
-}
-
-.suggestion-fade-enter-from,
-.suggestion-fade-leave-to {
-  opacity: 0;
-  transform: translateY(-4px);
 }
 
 .header-right {

@@ -14,7 +14,12 @@ from common import ROOT, URL, block, canonical, decode, digest, fingerprint, git
 from rehearse import history
 from scope import Sources, clauses, collect, linked, notes, validate_fragment, reviewed_dependency
 from status import SNAPSHOT, events, project, render, validate
+from suites import SUITES
 import workflow as wf
+
+
+REPLY_SAMPLE = "fb7da41f163e1485fe3a74fd0a8167e04c4e74afcde90cebe4b81355214de953"
+REPLY_CHECKS = ["reply_docs", "verify", "web_check", "integration", "reply_public_topics", "reply_intent"]
 
 
 def sample():
@@ -74,6 +79,45 @@ class Gates(unittest.TestCase):
         gates = report(self.s, p, complete(p))["gates"]
         self.assertTrue(gates["publish"]["allow"])
         self.assertFalse(gates["enable"]["allow"])
+
+    def test_post_release_sample_and_deploy_checks(self):
+        # 使用实际受审条款和夹具回执验证关口，不向发布流程提供人工回执。
+        bindings = read(ROOT / "scripts/release/policy/bindings.json")
+        req = self.s["requirements"][0]
+        req.update(id="422/9", **bindings["422"][REPLY_SAMPLE])
+        for issue, key in [("421", "7bc58f55115e247f6ee0604fc3d2a51bede0d002e59274b5a36056eeb9862fd3"),
+                           ("387", "131a8c5ddd6fa1431323809f63b2ea5033c9cc432fe244cb26da0b96fd2c573e")]:
+            row = bindings[issue][key]
+            self.assertEqual((row["phase"], row["cases"]), ("enable", ["external"]))
+            self.s["requirements"].append(dict(req, id=issue + "/sample", **row))
+        p = plan(self.s, self.i, self.m)
+        checks = {
+            "web_check": dict(coverage=True, build=True),
+            "integration": dict(passed=1, skipped=0, events_sha256="1"*64),
+            "vitest": dict(total=1, passed=1, skipped=0),
+        }
+        for case in ("verify", "reply_docs"):
+            checks[case] = dict(commands=len(SUITES[case]), output_sha256="2"*64)
+        for case in ("reply_public_topics", "reply_intent", "search"):
+            checks[case] = dict(test=CASES[case][3], exit=0, **{"pass": True})
+        rows = complete(p) + [receipt(p, k, "OK", obs) for k, obs in checks.items()]
+        data = report(self.s, p, rows)
+        self.assertTrue(data["gates"]["deploy"]["allow"])
+        self.assertTrue(data["gates"]["publish"]["allow"])
+        self.assertFalse(data["gates"]["enable"]["allow"])
+        self.assertEqual(data["checks"]["external"]["result"], "UNVERIFIED")
+        self.assertEqual([r["result"] for r in data["requirements"]],
+                         ["UNVERIFIED", "MANUAL_REQUIRED", "MANUAL_REQUIRED"])
+        self.assertIn("external", data["unverified"])
+        for case in REPLY_CHECKS + ["accounts", "smoke"]:
+            retained = [r for r in rows if r["case"] != case]
+            for reason in (None, "ASSERTION", "SKIPPED", "OK"):
+                with self.subTest(case=case, reason=reason):
+                    evidence = retained + ([receipt(p, case, reason)] if reason else [])
+                    gates = report(self.s, p, evidence)["gates"]
+                    self.assertIn(case, gates["publish"]["blocking"])
+                    self.assertEqual(gates["deploy"]["allow"], case in ("accounts", "smoke"))
+                    self.assertFalse(gates["publish"]["allow"])
 
     def test_human_acceptance(self):
         r = report(self.s, self.p, self.rows[:-1])
@@ -186,7 +230,10 @@ class Gates(unittest.TestCase):
                 self.assertRegex(key, "^[0-9a-f]{64}$")
                 self.assertTrue(safe(row["expected"]))
                 self.assertTrue(row["cases"] and set(row["cases"]) <= CASES.keys(), issue)
-                if row.get("phase") == "enable":
+                if (issue, key) == ("422", REPLY_SAMPLE):
+                    self.assertEqual(row["phase"], "enable")
+                    self.assertCountEqual(row["cases"], REPLY_CHECKS + ["external"])
+                elif row.get("phase") == "enable":
                     self.assertEqual(row["cases"], ["external"])
         for case in CASES.values():
             if len(case) == 4:
@@ -308,6 +355,47 @@ class Scope(unittest.TestCase):
             g("revert", "--no-edit", "HEAD")
             self.assertEqual(scope()["paths"], ["pkg/added"])
             self.assertEqual(len(scope()["changes"]), 1)
+
+    def test_review_criteria_and_changed_body(self):
+        bindings = read(ROOT / "scripts/release/policy/bindings.json")
+        for issue, count in [("423", 9), ("424", 4), ("431", 4)]:
+            self.assertEqual(len(bindings[issue]), count)
+            self.assertTrue(all(row.get("phase", "deploy") == "deploy" for row in bindings[issue].values()))
+            fragment, = (ROOT / "docs/releases/pending").glob(issue + "-*.md")
+            self.assertEqual(validate_fragment(block(fragment.read_text()))["issues"], [int(issue)])
+
+        # 真实 Git 净变更配合离线 Issue 材料，正文改动后一律重新映射。
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            git("init", "-q", repo=repo)
+            git("config", "user.name", "test", repo=repo)
+            git("config", "user.email", "test@example.invalid", repo=repo)
+            git("config", "commit.gpgSign", "false", repo=repo)
+            git("commit", "--allow-empty", "-qm", "baseline", repo=repo)
+            git("tag", "v1.0.0", repo=repo)
+            fragment, = (ROOT / "docs/releases/pending").glob("431-*.md")
+            paths = [fragment.relative_to(ROOT), *block(fragment.read_text())["contracts"]]
+            for name in paths:
+                write(repo / name, (ROOT / name).read_text())
+            git("add", "docs", repo=repo)
+            git("commit", "-qm", "fix: workflow review", repo=repo)
+            item = {"body": "### 验收标准\n- [ ] 分别验证工作流权限、事件触发、模型设置、审查内容和去重等原始要求。"
+                            "对只能在 main 上进行的实测标明未验证范围，记录可复核的后续验证步骤。"}
+            def gather():
+                return collect("v1.0.0", "HEAD", "v1.0.0", "v1.1.0", Sources({"issues/431": item}), repo)
+            original = gather()
+            self.assertEqual(original["gaps"], [])
+            self.assertIn("issue_review", original["requirements"][0]["cases"])
+            item["body"] += "另有未审核要求。"
+            changed = gather()
+            self.assertEqual(changed["requirements"][0]["cases"], [])
+            _, identity, meta = sample()
+            identity.update(previous="v1.0.0", version="v1.1.0", sha=changed["sha"])
+            meta["sha"] = changed["sha"]
+            frozen = plan(changed, identity, meta)
+            result = report(changed, frozen, complete(frozen))
+            self.assertEqual(result["requirements"][0]["reason"], "UNMAPPED")
+            self.assertIn("431/1", result["gates"]["deploy"]["blocking"])
 
     def test_progress(self):
         sprints = validate()

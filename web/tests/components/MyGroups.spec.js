@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { useLoginPrompt, closeLoginPrompt } from '@/utils/guest-action'
 import { NInput } from 'naive-ui'
 
 const mocks = vi.hoisted(() => ({
@@ -51,7 +52,7 @@ let wrapper
 
 const mountGroups = async (props = {}) => {
   const router = createTestRouter([
-    { path: '/' },
+    { path: '/' }, { path: '/user/:id' },
     { path: '/circle/:id', name: 'circle-detail' },
     { path: '/circle/:id/moderation', name: 'circle-moderation' }
   ])
@@ -80,6 +81,25 @@ describe('MyGroups', () => {
   afterEach(() => {
     wrapper?.unmount()
     wrapper = null
+  })
+
+  it('公开主页输入不提交，确认筛选时保留回跳词和页签，不向后端搜索', async () => {
+    vi.useFakeTimers(FAKE_TIMERS)
+    mocks.getUserCircles.mockReturnValue(page([]))
+    await mountGroups({ userId: 'u9' })
+    await wrapper.get('input').setValue('C++')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(useLoginPrompt().showPrompt.value).toBe(false)
+    await wrapper.get('input').trigger('keyup.enter')
+    const { promptAction, returnPath } = useLoginPrompt()
+    expect(promptAction.value).toBe('search')
+    const target = new URL(returnPath.value, 'http://localhost')
+    expect(target.pathname).toBe('/user/u9')
+    expect(target.searchParams.get('q')).toBe('C++')
+    expect(target.searchParams.get('tab')).toBe('groups')
+    closeLoginPrompt()
+    expect(wrapper.get('input').element.value).toBe('C++')
+    expect(mocks.getUserCircles).toHaveBeenCalledTimes(1)
   })
 
   it('我的圈子：展示 slug、圈主 / 管理员徽标，普通成员无徽标；首屏上报总数', async () => {

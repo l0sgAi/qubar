@@ -43,11 +43,34 @@ type CircleListResponse struct {
 // searchAfter: 上一页返回的 search_after 值，用于获取下一页
 // 返回：圈子列表响应（包含圈子列表、总数、分页信息）
 func SearchCircles(ctx context.Context, keyword string, size int, searchAfter []interface{}) (*CircleListResponse, error) {
-	// 默认每页 20 条
 	if size <= 0 || size > 100 {
 		size = 20
 	}
+	searchQuery := circleSearchQuery(keyword, size, searchAfter)
+	queryJSON, err := json.Marshal(searchQuery)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal query: %w", err)
+	}
 
+	res, err := Client.Search(
+		Client.Search.WithContext(ctx),
+		Client.Search.WithIndex(GetCircleIndexName()),
+		Client.Search.WithBody(bytes.NewReader(queryJSON)),
+		Client.Search.WithTrackTotalHits(true),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to search: %w", err)
+	}
+	defer func() { _ = res.Body.Close() }() // best-effort：关闭响应体失败不影响结果
+
+	if res.IsError() {
+		return nil, responseError("elasticsearch search error", res)
+	}
+
+	return parseCircleSearchResponse(res, size)
+}
+
+func circleSearchQuery(keyword string, size int, searchAfter []any) map[string]any {
 	// 构建搜索查询
 	var searchQuery map[string]interface{}
 
@@ -165,27 +188,7 @@ func SearchCircles(ctx context.Context, keyword string, size int, searchAfter []
 		searchQuery["search_after"] = searchAfter
 	}
 
-	queryJSON, err := json.Marshal(searchQuery)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal query: %w", err)
-	}
-
-	res, err := Client.Search(
-		Client.Search.WithContext(ctx),
-		Client.Search.WithIndex(GetCircleIndexName()),
-		Client.Search.WithBody(bytes.NewReader(queryJSON)),
-		Client.Search.WithTrackTotalHits(true),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to search: %w", err)
-	}
-	defer func() { _ = res.Body.Close() }() // best-effort：关闭响应体失败不影响结果
-
-	if res.IsError() {
-		return nil, responseError("elasticsearch search error", res)
-	}
-
-	return parseCircleSearchResponse(res, size)
+	return searchQuery
 }
 
 // SearchRandomCircles 随机获取圈子列表（侧栏推荐场景）。

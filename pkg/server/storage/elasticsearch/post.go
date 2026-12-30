@@ -48,6 +48,12 @@ type PostListResponse struct {
 // excludeCircleIDs: 查看者不可见的私密圈（must_not，见 excludeCircles）
 // 返回：帖子列表响应（包含帖子列表、总数、分页信息）
 func SearchPosts(ctx context.Context, keyword string, circleID uuid.UUID, excludeCircleIDs []uuid.UUID, size int, searchAfter []interface{}) (*PostListResponse, error) {
+	index := CandidateIndex{Client: Client, Index: GetPostIndexName()}
+	return index.SearchPosts(ctx, keyword, circleID, excludeCircleIDs, size, searchAfter)
+}
+
+// SearchPosts 允许按服务端指定索引执行原分类检索，隔离集成测试和线上索引。
+func (idx CandidateIndex) SearchPosts(ctx context.Context, keyword string, circleID uuid.UUID, excludeCircleIDs []uuid.UUID, size int, searchAfter []interface{}) (*PostListResponse, error) {
 	// 默认每页 20 条
 	if size <= 0 || size > 100 {
 		size = 20
@@ -60,13 +66,13 @@ func SearchPosts(ctx context.Context, keyword string, circleID uuid.UUID, exclud
 	}
 
 	// 使用帖子索引名称
-	postIndex := GetPostIndexName()
+	search := idx.Client.Search
 
-	res, err := Client.Search(
-		Client.Search.WithContext(ctx),
-		Client.Search.WithIndex(postIndex),
-		Client.Search.WithBody(bytes.NewReader(queryJSON)),
-		Client.Search.WithTrackTotalHits(true),
+	res, err := search(
+		search.WithContext(ctx),
+		search.WithIndex(idx.Index),
+		search.WithBody(bytes.NewReader(queryJSON)),
+		search.WithTrackTotalHits(true),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to search: %w", err)
@@ -82,6 +88,10 @@ func SearchPosts(ctx context.Context, keyword string, circleID uuid.UUID, exclud
 
 // postSearchQuery 供用户搜索与只取候选 ID 的内部检索共用，保持召回、圈子过滤和排序一致。
 func postSearchQuery(keyword string, circleID uuid.UUID, excludeCircleIDs []uuid.UUID, size int, searchAfter []interface{}) map[string]interface{} {
+	return postQuery(keyword, circleID, excludeCircleIDs, size, searchAfter, nil)
+}
+
+func postQuery(keyword string, circleID uuid.UUID, excludeCircleIDs []uuid.UUID, size int, searchAfter []interface{}, terms *PostTerms) map[string]any {
 	// 构建搜索查询
 	var searchQuery map[string]interface{}
 
@@ -146,10 +156,14 @@ func postSearchQuery(keyword string, circleID uuid.UUID, excludeCircleIDs []uuid
 
 		// 添加关键字搜索条件：bool should 召回（分词容错 + title.keyword 子串包含，
 		// 见 fuzzyShouldClauses），title 权重是 summary 的 3 倍
+		should := fuzzyShouldClauses(keyword, "title", "summary")
+		if terms != nil {
+			should = append(should, terms.clauses(keyword)...)
+		}
 		searchConditions := []map[string]interface{}{
 			{
 				"bool": map[string]interface{}{
-					"should":               fuzzyShouldClauses(keyword, "title", "summary"),
+					"should":               should,
 					"minimum_should_match": 1,
 				},
 			},

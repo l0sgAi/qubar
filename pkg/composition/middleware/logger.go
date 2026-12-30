@@ -48,7 +48,10 @@ func isProbePath(path string) bool {
 }
 
 // redactedQueryKeys 访问日志中需要打码的查询参数（如邀请预览 GET /circle/invite/preview?token=）。
-var redactedQueryKeys = map[string]bool{"token": true}
+var redactedQueryKeys = map[string]bool{
+	"token": true, "keyword": true, "q": true, "cursor": true, "search_after": true,
+	"rewrite_id": true, "api_key": true, "core_terms": true, "phrases": true, "expanded_terms": true,
+}
 
 // redactQuery 把敏感查询参数的值替换为 REDACTED，其余参数原样保留（不重排、不重新编码）。
 func redactQuery(q string) string {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { useLoginPrompt, closeLoginPrompt } from '@/utils/guest-action'
 import MyPosts from '@/components/user/MyPosts.vue'
 import MyFavorites from '@/components/user/MyFavorites.vue'
 import BrowseHistory from '@/components/user/BrowseHistory.vue'
@@ -46,6 +47,18 @@ beforeEach(() => {
   Object.values(api).forEach(fn => fn.mockReset())
 })
 afterEach(() => wrapper?.unmount())
+
+it('他人帖子筛选只在登录后提交，匿名首次访问不带词', async () => {
+  api.getUserPosts.mockResolvedValue({ data: { posts: [] } })
+  const router = await render(MyPosts, { userId: 'other', readonly: true })
+  await wrapper.get('input').setValue('Go 1.26')
+  await wrapper.get('input').trigger('keyup.enter')
+  expect(api.getUserPosts).toHaveBeenCalledTimes(1)
+  expect(api.getUserPosts.mock.calls[0][1]).not.toHaveProperty('keyword')
+  expect(router.resolve(useLoginPrompt().returnPath.value).query).toMatchObject({ q: 'Go 1.26', tab: 'posts' })
+  closeLoginPrompt()
+  expect(wrapper.get('input').element.value).toBe('Go 1.26')
+})
 
 const lists = [
   ['我的帖子', MyPosts, api.getMyPosts, {}],

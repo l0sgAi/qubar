@@ -39,7 +39,8 @@ jobs:
         run: |
           python3 scripts/test-agent-workflow.py
           python3 scripts/test-ci-scope.py
-          node --test scripts/test-agent-gate.cjs
+          node --test scripts/test-agent-gate.cjs scripts/test-claude-review.cjs scripts/test-issue-review.cjs
+          python3 -B scripts/test-review-contracts.py
           python3 scripts/test-product-release.py
           scripts/test-stage-product.sh
           python3 -B scripts/test-release-acceptance.py

@@ -51,6 +51,7 @@ jobs:
       contents: write # GitHub 只向有推送权限的令牌列出 Release 草稿
       actions: read
       pages: read
+      pull-requests: read
     outputs:
       base: ${{ steps.plan.outputs.base }}
       product_base: ${{ steps.plan.outputs.product_base }}
@@ -90,14 +91,13 @@ jobs:
           python3 scripts/release-plan.py "$base" HEAD "$product_base" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
       - id: version
         if: steps.plan.outputs.app == 'true' || steps.plan.outputs.web == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
-          tag=$(git tag --points-at HEAD --list 'v[0-9]*' | head -1)
-          if [[ -n "$tag" ]]; then
-            printf 'prev=%s\nnext=%s\npublished=true\n' "$tag" "$tag" >> "$GITHUB_OUTPUT"
-          else
-            scripts/next-version.sh HEAD | tee -a "$GITHUB_OUTPUT"
-          fi
+          python3 -B scripts/release/version.py | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
       - id: draft
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           WEB: ${{ steps.plan.outputs.web }}
@@ -108,13 +108,15 @@ jobs:
         run: |
           reuse=false
           if [[ "$ROLLBACK" != true ]]; then
-            drafts=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '
-              .[] | select(.draft and (.tag_name | test("^v[0-9]")) and any(.assets[]; .name == "candidate.json" and .state == "uploaded"))
-              | [.tag_name, .target_commitish] | @tsv')
+            drafts=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r '
+              .[] | select(.draft and (.tag_name | test("^v[0-9]")))
+              | select(.tag_name == env.NEXT or .target_commitish == env.GITHUB_SHA or
+                  any(.assets[]; .name == "candidate.json" and .state == "uploaded"))
+              | [.tag_name, .target_commitish, any(.assets[]; .name == "candidate.json" and .state == "uploaded")] | @tsv')
             if [[ -n "$drafts" ]]; then
-              while IFS=$'\t' read -r tag sha; do
+              while IFS=$'\t' read -r tag sha ready; do
                 if [[ "$tag" != "$NEXT" || "$sha" != "$GITHUB_SHA" ]]; then echo "先完成待恢复候选 $tag"; exit 1; fi
-                reuse=true
+                if [[ "$ready" == true ]]; then reuse=true; fi
               done <<< "$drafts"
             fi
           fi
