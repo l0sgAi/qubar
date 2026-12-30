@@ -18,9 +18,9 @@ require (
 	github.com/klauspost/compress v1.21.0
 	github.com/nacos-group/nacos-sdk-go/v2 v2.3.6
 	github.com/redis/go-redis/v9 v9.24.1
-	github.com/sa-tokens/sa-token-go/integrations/hertz v0.2.3
-	github.com/sa-tokens/sa-token-go/storage/redis v0.2.3
-	github.com/sa-tokens/sa-token-go/stputil v0.2.3
+	github.com/sa-tokens/sa-token-go/integrations/hertz v0.3.0
+	github.com/sa-tokens/sa-token-go/storage/redis v0.3.0
+	github.com/sa-tokens/sa-token-go/stputil v0.3.0
 	github.com/segmentio/kafka-go v0.4.51
 	github.com/spf13/viper v1.21.0
 	go.uber.org/zap v1.28.0
@@ -91,7 +91,7 @@ require (
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-viper/mapstructure/v2 v2.4.0 // indirect
-	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
+	github.com/golang-jwt/jwt/v5 v5.4.0 // indirect
 	github.com/golang/mock v1.6.0 // indirect
 	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/google/s2a-go v0.1.9 // indirect
@@ -114,7 +114,7 @@ require (
 	github.com/modern-go/reflect2 v1.0.2 // indirect
 	github.com/nikolalohinski/gonja v1.5.3 // indirect
 	github.com/orcaman/concurrent-map v0.0.0-20210501183033-44dafcb38ecc // indirect
-	github.com/panjf2000/ants/v2 v2.12.0 // indirect
+	github.com/panjf2000/ants/v2 v2.12.1 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
 	github.com/pelletier/go-toml/v2 v2.2.4 // indirect
 	github.com/pierrec/lz4/v4 v4.1.15 // indirect
@@ -123,7 +123,7 @@ require (
 	github.com/prometheus/client_model v0.5.0 // indirect
 	github.com/prometheus/common v0.48.0 // indirect
 	github.com/prometheus/procfs v0.12.0 // indirect
-	github.com/sa-tokens/sa-token-go/core v0.2.3 // indirect
+	github.com/sa-tokens/sa-token-go/core v0.3.0 // indirect
 	github.com/sagikazarmark/locafero v0.11.0 // indirect
 	github.com/sirupsen/logrus v1.9.3 // indirect
 	github.com/slongfield/pyfmt v0.0.0-20220222012616-ea85ff4c361f // indirect
