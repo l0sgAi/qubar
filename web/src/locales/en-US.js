@@ -1453,6 +1453,8 @@ export default {
     }
   },
   search: {
+    all: 'All',
+    partial: 'Some results are unavailable. Search again to retry.',
     inCircle: 'This circle',
     site: 'Search everywhere',
     empty: 'No matching results',

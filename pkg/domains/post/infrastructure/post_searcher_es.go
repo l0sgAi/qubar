@@ -11,16 +11,25 @@ import (
 )
 
 // postSearcherES 基于 pkg/server/storage/elasticsearch 的 PostSearcher 实现。
-type postSearcherES struct{}
+type postSearcherES struct{ index elasticsearch.CandidateIndex }
 
 // NewPostSearcher 构造 PostSearcher。
 func NewPostSearcher() application.PostSearcher {
 	return &postSearcherES{}
 }
 
+// NewIndexedPostSearcher 允许分类检索使用隔离的帖子索引。
+func NewIndexedPostSearcher(index elasticsearch.CandidateIndex) application.PostSearcher {
+	return &postSearcherES{index: index}
+}
+
 // Search 搜索帖子（circleID 为 uuid.Nil 时搜索所有圈子）。
 func (s *postSearcherES) Search(ctx context.Context, keyword string, circleID uuid.UUID, excludeCircleIDs []uuid.UUID, size int, searchAfter []interface{}) (*application.RawPostSearchResult, error) {
-	result, err := elasticsearch.SearchPosts(ctx, keyword, circleID, excludeCircleIDs, size, searchAfter)
+	search := elasticsearch.SearchPosts
+	if s.index.Client != nil {
+		search = s.index.SearchPosts
+	}
+	result, err := search(ctx, keyword, circleID, excludeCircleIDs, size, searchAfter)
 	if err != nil {
 		return nil, err
 	}

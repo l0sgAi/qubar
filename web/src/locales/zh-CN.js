@@ -1455,6 +1455,8 @@ export default {
     }
   },
   search: {
+    all: '综合',
+    partial: '部分结果暂时无法加载，请重新搜索。',
     inCircle: '本圈',
     site: '切回全站',
     empty: '没有找到相关结果',

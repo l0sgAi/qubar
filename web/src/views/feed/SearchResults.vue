@@ -15,7 +15,8 @@
           </div>
           <template v-else>
             <template v-if="rows.length">
-              <PostList v-if="activeTab === 'post'" :posts="transformPostData(rows)" />
+              <UnifiedResults v-if="activeTab === 'all'" :rows="rows" />
+              <PostList v-else-if="activeTab === 'post'" :posts="transformPostData(rows)" />
               <CircleList v-else-if="activeTab === 'circle'" :circles="rows" />
               <UserList v-else :users="rows" />
             </template>
@@ -42,6 +43,8 @@ import { NButton, NSpin } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import AppShell from '@/components/layout/AppShell.vue'
 import { useAppShell } from '@/composables/useAppShell'
+import { searchUnified } from '@/api/search'
+import UnifiedResults from '@/components/search/UnifiedResults.vue'
 import SearchBox from '@/components/search/SearchBox.vue'
 import CircleList from '@/components/circle/CircleList.vue'
 import UserList from '@/components/user/UserList.vue'
@@ -60,8 +63,8 @@ const { offset, mobileShell, contentStyle } = useAppShell()
 const signedIn = computed(() => auth.isAuthenticated())
 const keyword = computed(() => typeof route.query.q === 'string' ? route.query.q.trim() : '')
 const circleId = computed(() => route.query.circle_id)
-const labels = { post: 'post.post', circle: 'circle.interestCircle', user: 'user.user' }
-const tabs = computed(() => circleId.value ? ['post'] : Object.keys(labels))
+const labels = { all: 'search.all', post: 'post.post', circle: 'circle.interestCircle', user: 'user.user' }
+const tabs = computed(() => circleId.value ? ['all', 'post'] : Object.keys(labels))
 const activeTab = computed(() => tabs.value.includes(route.query.tab) ? route.query.tab : tabs.value[0])
 const selectTab = tab => openSearch(router, searchTarget(keyword.value, tab, circleId.value))
 const prompt = () => requireLogin('search', router.resolve(searchTarget(keyword.value, activeTab.value, circleId.value)).fullPath)
@@ -92,7 +95,12 @@ const categories = {
   post: [searchPosts, 'posts'], circle: [searchCircles, 'circles'], user: [searchUsers, 'data']
 }
 
-async function fetchPage(params, tab) {
+async function fetchPage(params, tab, session) {
+  if (tab === 'all') {
+    if (cursor.value) params.cursor = cursor.value
+    const { data } = await searchUnified(params, session)
+    return { items: data.items, cursor: data.has_more && data.cursor, partial: !!data.failed_types?.length }
+  }
   const [search, key] = categories[tab]
   if (cursor.value) params.search_after = cursor.value
   const { data } = await search(params)
@@ -108,10 +116,11 @@ async function load() {
   if (circleId.value) params.circle_id = circleId.value
   loading.value = true
   try {
-    const page = await fetchPage(params, activeTab.value)
+    const page = await fetchPage(params, activeTab.value, session)
     if (seq !== revision || session !== auth.getToken()) return
     if (!auth.isAuthenticated()) return restart()
     rows.value.push(...(page.items || []))
+    if (page.partial) error.value = 'search.partial'
     cursor.value = page.cursor || ''
   } catch (e) {
     if (seq !== revision || session !== auth.getToken()) return

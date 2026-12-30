@@ -15,6 +15,66 @@
     "原始 Pages 包与隔离 API，OAuth 回调替身、关注、私信、分享、邀请、引用、双语机器人表单默认值与键盘切换、旧版兼容",
     "web"
   ],
+  "search_auth": [
+    "匿名、失效会话不能检索，公开访问和登录后的圈内选人正常",
+    "pg",
+    "composition",
+    "TestSearchAuthentication"
+  ],
+  "search_window": [
+    "十九个跨类型键按稳定顺序翻到底，重试无重复遗漏",
+    "unit",
+    "domains/search/application",
+    "TestUnifiedSearchWindow"
+  ],
+  "search_cursor": [
+    "拒绝跨人、跨查询、错误范围、过期或篡改游标，失效项不影响补页",
+    "unit",
+    "domains/search/application",
+    "TestUnifiedSearchCursor"
+  ],
+  "search_failure": [
+    "部分检索异常保留有效结果并要求重搜，全部失败与零结果有别",
+    "unit",
+    "domains/search/application",
+    "TestUnifiedSearchFailures"
+  ],
+  "search_daily_es": [
+    "真实 HTTP 与 ES 能召回技术符号、型号和日常问句，索引部分失败仍保留帖子",
+    "es",
+    "composition",
+    "TestUnifiedSearchEverydayES"
+  ],
+  "search_queries": [
+    "技术符号、数字和日常词可正常分页，每类不超过一百个候选",
+    "unit",
+    "domains/search/application",
+    "TestUnifiedSearchEverydayQueries"
+  ],
+  "search_visibility": [
+    "真实综合请求逐页核对 PostgreSQL，保护退圈、下架和停用后的内容",
+    "es",
+    "composition",
+    "TestUnifiedSearchVisibility"
+  ],
+  "search_latency": [
+    "隔离索引下交替读取帖子和综合前两页，样本完整且无检索失败，延迟预算单独复核",
+    "es",
+    "composition",
+    "TestUnifiedSearchLatency"
+  ],
+  "search_cache": [
+    "排序窗口十分钟内过期，失效后不可使用",
+    "pg",
+    "domains/search/infrastructure",
+    "TestSearchWindowCache"
+  ],
+  "search_circle": [
+    "批量复核圈子权限时保留原帖软删除语义",
+    "pg",
+    "domains/circle/infrastructure",
+    "TestBoundedPostVisibility"
+  ],
   "vitest": [
     "组件、权限和接口回归，禁止空集与跳过",
     "web"

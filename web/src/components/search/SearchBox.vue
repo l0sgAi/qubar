@@ -1,13 +1,13 @@
 <template>
-  <form ref="box" class="search-wrapper" role="search" @submit.prevent="choose(selected || 'post')">
+  <form ref="box" class="search-wrapper" role="search" @submit.prevent="choose(selected || 'all')">
     <div class="search-box">
       <div v-if="scope" class="circle-tag">
         <img v-if="scope.avatarUrl" :src="scope.avatarUrl" class="circle-tag-avatar" alt="" />
         <span class="circle-tag-name">{{ scope.name || t('search.inCircle') }}</span>
         <button class="circle-tag-close" type="button" :aria-label="t('search.site')" @click="clearScope">×</button>
       </div>
-      <button type="button" class="search-icon" :aria-label="t('common.search')" @click="choose('post')">
-        <Search :size="19" />
+      <button type="button" class="search-icon" :aria-label="t('common.search')" @click="choose('all')">
+        <Search width="18" height="18" />
       </button>
       <input
         ref="input" v-model="draft" type="search" enterkeyhint="search" class="search-input"
@@ -91,7 +91,7 @@ function clearScope() {
   clearCircle()
   close()
   if (route.name === 'search') {
-    if (draft.value.trim()) openSearch(router, searchTarget(draft.value, 'post'))
+    if (draft.value.trim()) openSearch(router, searchTarget(draft.value, 'all'))
     else router.replace('/search')
   }
 }
