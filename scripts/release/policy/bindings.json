@@ -1,4 +1,32 @@
 {
+  "434": {
+    "018fb24703870fe780dc6b0998b95fc33fcf15f3e4a6f898455fc9826ca7b90e": {
+      "expected": "含新功能时人工指定的补丁版本优先，普通标题保留原版本推导。",
+      "cases": [
+        "version"
+      ]
+    },
+    "be8e0ef4181fdb2892946d05e25dfe1dcfdafed8ba363cf985d363746048bb8d": {
+      "expected": "只采信当前主仓发版 PR，未知来源、查询失败或重试改号均停止，标题不得作为命令执行。",
+      "cases": [
+        "version"
+      ]
+    },
+    "21e03465d2bf989f85939d02135c4873d2dfa40664ba37385d971cb18d86e2e2": {
+      "expected": "校验版本格式、递增和占用，核对同候选重试、已发布重部署和首个大版本历史。",
+      "cases": [
+        "version"
+      ]
+    },
+    "7d67b90752e26a4ca5165c1fb50ebe30ac0b4adc05bdae2c5275821502ea203c": {
+      "expected": "本地与正式定版共用规则。发布范围、草稿、恢复点与验收规则保持有效，发布专项测试和全仓校验通过。",
+      "cases": [
+        "version",
+        "verify",
+        "workflow"
+      ]
+    }
+  },
   "421": {
     "92430df4121732cb74f920db6cedbdbe4dd28dcd643d3a435ccf8b09040af745": {
       "expected": "访客主动点智能才出现登录引导，取消保留输入，不改写、不检索。",
