@@ -47,6 +47,12 @@ func containsPrivateData(query string) bool {
 		if bareValue == "" || strings.ContainsAny(field, "_-") || len(bareValue) >= 16 {
 			return true
 		}
+		// JSON / 配置中的连写字段明确标识凭据，后面有说明也不能忽略纯字母值。
+		switch strings.ToLower(field) {
+		case "apikey", "accesstoken", "refreshtoken", "apitoken", "idtoken",
+			"accesskey", "accesskeyid", "accesskeysecret", "secretaccesskey", "clientsecret", "secretkey":
+			return true
+		}
 		// 只有 API Key 标题的首个术语可以带版本和符号。Access Token、Client Secret
 		// 等字段即使附有文字说明，仍需检查裸值。请求头、等号和引号赋值已在上方处理。
 		atEnd := strings.HasSuffix(query, bareValue)
@@ -92,14 +98,18 @@ func containsPhoneNumber(query string) bool {
 	}
 	// 只在带 + 区号的连续候选内数位数，支持 +1 (202) 555-0123 等写法。
 	for _, candidate := range internationalPhone.FindAllString(query, -1) {
+		// 每个分组结束时判断一次，防止号码后附加年份或分机号导致总位数超限。
+		// 连续数字中间不作截断，避免把长编号的前缀当作完整号码。
 		digits := 0
-		for _, r := range candidate {
-			if r >= '0' && r <= '9' {
-				digits++
+		for i := 0; i < len(candidate); i++ {
+			if candidate[i] < '0' || candidate[i] > '9' {
+				continue
 			}
-		}
-		if digits >= 10 && digits <= 15 {
-			return true
+			digits++
+			endGroup := i+1 == len(candidate) || candidate[i+1] < '0' || candidate[i+1] > '9'
+			if endGroup && digits >= 10 && digits <= 15 {
+				return true
+			}
 		}
 	}
 	return false

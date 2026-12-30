@@ -12,6 +12,12 @@ func TestPrivacyFormatPairs(t *testing.T) {
 	for _, tc := range []struct {
 		name, private, public string
 	}{
+		{"国际号码后接年份", "号码 +447700900123 2026 年还在用吗", "区号 +44 和 2026 年的通话资费"},
+		{"分组号码后接年份", "号码 +44 7700 900123 2026 年还在用吗", "国际区号 +44 和 +33 怎么区分"},
+		{"号码后接更多数字", "联系 +1 (202) 555-0123 123456 分机", "加法 +1234567890123456 怎么写"},
+		{"驼峰访问令牌", "我的 accessToken: uQAbPLeXrZaK 为什么过期", "accessToken 在哪配置？"},
+		{"驼峰接口密钥", "apiKey: uQAbPLeXrZaK 提示失效", "apiKey 和 API Key 的写法"},
+		{"驼峰刷新令牌", "refreshToken: AbCdEfGh 怎么轮换", "refreshToken 和 accessToken 生命周期"},
 		{"带说明的客户端凭据", "Client Secret: abc123456 失效", "API Key: C++ SDK 配置教程"},
 		{"带说明的访问令牌", "Access Token: abc123456 失效", "API Key: C# 如何调用"},
 		{"带说明的刷新令牌", "Refresh Token: abc-1234 失效", "API Key: C++17 中怎么读环境变量"},
