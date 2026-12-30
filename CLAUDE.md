@@ -8,6 +8,14 @@ Go 模块化单体（module `interestBar`）：Hertz + GORM/PostgreSQL 18 + Redi
 
 接手先读 [STATUS](docs/project/STATUS.md)、[Sprint 索引](docs/project/sprints/README.md)和[更新规则](docs/releases/README.md)。通过 `python3 -B scripts/release/status.py --live` 只读复核，快照、合入、部署、正式发布与启用分开判断。仅指定进度维护者刷新索引。每项交付维护自己的变更片段、条款映射与证据，见[验收手册](docs/ops/agent-workflow-runbook.md#发布验收与进度交接)。缺证据或跳过绝不记为通过。
 
+## 产品可用性与测试质量
+
+需求设计、实现与验收须保持**对称激励**：「合法用户顺畅完成任务（低误杀）」与「守住安全底线（不越权）」同等优先（细则见 `.agents/skills/qubar-skill/SKILL.md`）：
+
+- **硬边界 vs 软语义**：鉴权、私密圈/私信隔离、配额、SSRF、密钥防泄必须 `fail-closed`；意图理解、查询改写、追问指代与工具编排交由模型与结构化上下文处理，不用字面子串锁、禁用常见技术符号（`.` `-` `+` `#`）或大段自然语言意图正则替代语义理解。
+- **清洗与自愈优先**：对 `@mention`、Markdown、标点等合法格式优先清洗而非整句连坐；处理梯度为「自愈 > 优雅降级 > 温和澄清 > 硬拒绝」。未发外网/未扣费的本地参数校验失败不得消耗配额或唯一重试次数，禁止把内部限制或调参失误包装成「安全检查未通过」甩锅用户。
+- **反 Mock 自嗨**：新增拦截/过滤规则须配成对的真实日常反误杀正例，夹具贴近前端与 LLM 真实输入形态，断言聚焦用户契约而非内部实现 quirk；AI / 非确定性链路变更不得用空白实测表或「沿用上期结论」放行，缺真实抽检须显式标 `unverified` 交人工拍板。
+
 ## 命令
 
 ```bash
@@ -79,7 +87,8 @@ make dev-psql q="select ..."   # 查开发库
 
 - `agent-dispatch`：`agent:ready` 的 issue 由 Actions 里的 Claude 实现并开 PR（同时最多 3 个 `agent:wip`）；做不了就退回 `agent:triage`。
   `agent:local` 的 issue 不会被认领（由本地 session 实现）。
-- `claude-review`：每个 PR 自动审查，按需求正确性（对照关联 issue 验收标准）/ 实现一致性（测试与接口契约）/ 系统层面正确性三个维度给结论，
+- `issue-review`：需求开工前只读审查（默认 Claude Opus 5.6，规则复用 `.agents/skills/issue-review/SKILL.md`），在新建或打 `agent:triage` 标签、维护者评论 `/review-issue` 或手动派发时，按产品体验/反过度防御、现网代码事实、范围复杂度、验收可测性四维发评，按正文 hash 去重，绝不改代码、不改标签、不触发开工。
+- `claude-review`：每个 PR 自动审查（默认 Claude Opus 5.6），按需求正确性（对照关联 issue 验收标准）/ 实现一致性（测试质量与反 Mock 自嗨、接口契约）/ 系统层面正确性（含过度防御与误杀对抗审查）三个维度给结论，
   任一维度 fail 即失败，写成 `claude-review` 状态；`agent/` 分支有阻塞问题时交给 `agent-fix`。PR 必须写 `Closes #N`，否则需求维度无法核对。
 - `agent-fix`：`agent/` 分支 CI 失败 / 审查有阻塞问题 / 更新冲突时自动修复，每个 PR 最多 3 次，超过打 `hold`。
   本地模式的 PR 不归它管，由 app 的 PR Auto-fix 处理。

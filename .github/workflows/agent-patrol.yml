@@ -134,6 +134,7 @@ jobs:
               dropdown 字段的值必须与模板 options 里的某一项完全相同；涉及 CLAUDE.md「需要显式审批的改动」路径的选「高」。
             issue 由工作流根据你的输出创建。
           claude_args: >-
+            --model claude-sonnet-5-6
             --max-turns 80
             --allowedTools "Read,Glob,Grep"
             --json-schema '{"type":"object","properties":{"findings":{"type":"array","items":{"type":"object","properties":{"key":{"type":"string"},"kind":{"type":"string","enum":["test-gap","todo","doc-drift","dependency"]},"template":{"type":"string","enum":["task","bug"]},"title":{"type":"string"},"fields":{"type":"object","additionalProperties":{"type":"string"}}},"required":["key","kind","template","title","fields"]}}},"required":["findings"]}'

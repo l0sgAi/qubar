@@ -111,6 +111,8 @@ jobs:
                不要写代码：`gh issue comment` 说明原因（缺什么信息 / 建议怎么拆），然后
                `gh issue edit ${{ matrix.issue }} --remove-label agent:wip --add-label agent:triage`，结束。
             3. 从 develop 切分支 `agent/${{ matrix.issue }}-<英文短 slug>`，由本智能体在同一 PR 完成耦合改动并补测试，不按行数拆单。不得代批或合并。
+               实施红旗检查：硬安全边界（鉴权、私密隔离、配额、SSRF、密钥）fail-closed；软语义逻辑不以字面子串锁、禁用常见技术符号或大段自然语言意图正则替代（拟新增自然语言意图正则或词面限制前须先论证为何不能靠架构隔离与结构化协议解决），优先清洗与自愈，未发外网/未扣费的本地校验失败不吞配额/重试，不把内部限制甩锅为「安全检查未通过」。
+               测试红线：新增拦截/过滤/白名单规则必须成对编写真实日常必放行正例（反误杀），夹具贴近前端与 LLM 真实输入形态，断言用户契约而非迁就实现 quirk 的自嗨 Mock。
             4. `make dev-up`，然后 `make verify` 必须通过；改了 infrastructure / SQL / Lua / Redpanda 时 `make test-integration` 也必须通过
                （输出有 SKIP 不算通过）。需要时 `make dev-run` 后 curl 调接口自测。
             5. Conventional Commits 提交，`git push -u origin <分支>`。
@@ -122,6 +124,7 @@ jobs:
             （已 git-ignore，例如 `tmp/pr-body.md`），再用 `--body-file` / `git commit -F`；不要写到 /tmp（工作目录外会被拒），
             命令里也不要用 heredoc、`$(...)`、管道或 `&&`，这些会被权限规则拦下。
           claude_args: >-
+            --model claude-sonnet-5-6
             --max-turns 200
             --allowedTools "Edit,MultiEdit,Write,Read,Glob,Grep,Bash(make:*),Bash(go:*),Bash(gofmt:*),Bash(git:*),Bash(curl -s localhost:8888/*),Bash(curl -s http://localhost:8888/*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh issue edit:*),Bash(gh issue create:*),Bash(gh pr create:*),Bash(gh pr view:*)"
 

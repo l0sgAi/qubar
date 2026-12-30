@@ -9,6 +9,7 @@
 |---|---|
 | 交给 Actions agent | 直接要求“把 #N 交给 Actions 实现”，编排 agent 切到 `agent:ready`。`agent-dispatch` 会在打标签时或每小时第 17 分钟认领（同时最多 3 个 `agent:wip`） |
 | 交给本地会话 | 直接要求“实现 #N”，agent 自行切到 `agent:local`，在独立 worktree 开发。开 PR 后改 `agent:review`，由原会话跟进 CI 和 review |
+| 开工前审查 Issue | 新开或打 `agent:triage` 标签时由 `issue-review` 自动发评；修订后评论 `/review-issue`（写权限真人）或 `gh workflow run issue-review.yml -R l0sgAi/qubar -f issue=<N>` 重跑 |
 | 批准高风险 PR | 在 PR 的 Conversation 底部发**普通评论** `/approve <head-sha 前 7 位>`，或在终端：`gh pr comment <PR> -R l0sgAi/qubar --body "/approve <sha>"`。不是 Review changes → Approve |
 | 让 agent 代合并高风险 PR | 可明确委托全流程或先由本人批准再委托合并，均须核对最新 SHA 和全部检查 |
 | 批准后又有新提交 | head SHA 变了，原批准失效，须核对新 SHA 后重新审批 |
@@ -66,15 +67,15 @@ python3 scripts/agent-workflow.py finish 80 --issue 42 --sha "$HEAD_SHA" --execu
 - 两种模式的 PR 闸口完全相同；区别只在谁写代码、出错谁修（Actions：`agent-fix`；本地：app 的 PR Auto-fix）。
 - **开发栈 `qubar-dev` 是共享的**：多个 session 并行时，任何 session 都不能 `make dev-reset` / `make dev-down`。
 
-### `claude-review` 怎么审（#189）
+### `claude-review` 怎么审（#189、#423）
 
-按三个维度审查，每个维度给出 `pass` / `fail` / `unverified`，PR 评论开头是三个维度的结论表：
+显式使用 `--model claude-opus-5-6`（`agent-dispatch` / `agent-fix` / `agent-patrol` 同步显式固定为 `--model claude-sonnet-5-6`，避免滞留在默认 5.5）。按三个维度审查，每个维度给出 `pass` / `fail` / `unverified`，PR 评论开头是三个维度的结论表（保持三维度 JSON 结构与 `req=… impl=… sys=…` 状态描述格式，完全兼容 `scripts/agent-workflow.py`）：
 
 | 维度 | 看什么 |
 |---|---|
 | 需求正确性（`req`） | 对照关联 issue（PR 描述里的 `Closes #N`，工作流预先收集到 `tmp/review/issues.md`）逐条核对验收标准；行为语义、范围外改动和需求完整性 |
-| 实现一致性（`impl`） | 测试是否覆盖每条验收标准和关键分支、断言是否检查预期输出；可对改动的包跑已有单测（`go test`，不跑集成测试）；接口契约与 API 文档 |
-| 系统层面正确性（`sys`） | Grep 改动的函数 / Redis key / Lua / 事件格式 / 表的其他使用方，判断对老功能的影响；一致性、分布式（幂等、多实例）、性能、分层与 qubar 规则、设计文档、安全 |
+| 实现一致性（`impl`） | 测试是否覆盖每条验收标准和关键分支、断言是否检查预期输出；**Mock 测试质量与循环验证审查（blocking）**（严查迁就实现 quirk 的失真输入、缺反误杀成对正例、仅测 mock 调用不测用户契约、AI 链路以空白实测表或「沿用上期结论」放行）；可对改动的包跑已有单测（`go test`，不跑集成测试）；接口契约与 API 文档 |
+| 系统层面正确性（`sys`） | Grep 改动的函数 / Redis key / Lua / 事件格式 / 表的其他使用方，判断对老功能的影响；一致性、分布式（幂等、多实例）、性能、分层与 qubar 规则、设计文档、硬安全边界；**过度防御与误杀对抗审查（blocking）**（新增过滤正则、参数白名单、意图短路、权限拦截或拒绝文案时，主动构造 3~5 条真实日常输入推演，明显误杀、未扣费却吞重试/配额、或把内部限制包装成「安全检查未通过」甩锅用户即判 `fail`） |
 
 - 任一维度 `fail` 就记 `claude-review` failure（即使模型给的 `verdict` 是 pass）。
 - `unverified` 不阻塞：表示这里核实不了（没有关联 issue、依赖开发栈没有的 CDC / ES / 外部服务等），合并前由人看评论里「未验证」一节。
@@ -83,6 +84,22 @@ python3 scripts/agent-workflow.py finish 80 --issue 42 --sha "$HEAD_SHA" --execu
   编号是 PR 或不存在时跳过，最多 10 个。`Collect linked issues` 步骤的日志里有 `linked issues: #N …`。
 - 三个来源都没有时需求维度必然是 `unverified`，所以 PR 一定要在描述里写 `Closes #N`。
 - 审查能执行 PR 里的测试代码；只审同仓库 PR（fork PR 不审），与 `agent-fix` 跑 `make` 的信任边界相同。
+
+### `issue-review` 需求开工前审查（#424）
+
+独立工作流 `.github/workflows/issue-review.yml`，规则复用 `.agents/skills/issue-review/SKILL.md`（本地会话与 Actions 共用同一套四维清单），在写代码前把过度防御、现网代码冲突、过度工程化与 Mock 自嗨拦下来：
+
+- **定位与解耦**：不写入任何 commit status，不与 PR 门禁 `claude-review.yml` 耦合；显式使用 `--model claude-opus-5-6`，检出 `develop` 分支做只读事实核对，工具白名单仅授予 `Read,Glob,Grep,Bash(gh issue view:*),Bash(git log:*),Bash(git show:*)`。**绝不修改代码、绝不改正文、绝不自动改标签或触发开工**，最终放行与分流决策权始终归维护者。
+- **触发方式与流转衔接**：
+  - 新开带 `agent:triage` 的 Issue，或给 Issue 打上 `agent:triage` 标签时自动审查；
+  - 维护者（具备仓库写权限的真人）在 Issue 下评论 `/review-issue` 可手动重跑；
+  - 手动派发：`gh workflow run issue-review.yml -R l0sgAi/qubar -f issue=<N>`（默认 `force=true`）；
+  - 评论含结论（`建议放行` / `建议微调后开工`）、四维评估表（产品体验与反过度防御 / 现网代码事实核对 / 范围与复杂度权衡 / 验收可测性与防 Mock 自嗨）、带 `file:line` 的修改建议及建议分流模式，供维护者在 `agent:triage → agent:ready / agent:local` 决策前参考。
+- **去重与独立限流**：
+  - 按规范化后的标题 + 正文内容计算 SHA-256 前 16 位并写入隐藏标记 `<!-- issue-review:<hash> -->`，正文未变且非显式重跑时自动跳过，不重复刷屏；
+  - 同 Issue 并发串行（`cancel-in-progress: false`），消除 `opened` + `labeled` 并发双跑；
+  - 不计入 `agent-budget`（用量记录上传为独立 `issue-review-usage.*` artifact），自带两道硬限流：单 Issue 最多 5 次自动/评论审查，全仓库 24 小时上限由仓库变量 `ISSUE_REVIEW_DAILY_LIMIT` 控制（默认 30，0 表示不限），`/review-issue` 仅放行写权限真人，防止事件循环消耗额度。
+- **排障与生效**：若未发评论，查看该 run 的 Summary / `prepare` 日志（常见原因：命中同 hash 去重、非写权限用户评论、超日限流、缺少 `CLAUDE_CODE_OAUTH_TOKEN`，或工作流尚未同步到 `main` 导致 `claude-code-action` 跳过）。与其余 Claude 工作流一致，合并入 `develop` 后**须同步发布到 `main`** 才会由事件触发正式生效。
 
 ## 排障
 
@@ -197,8 +214,8 @@ gh secret list -R l0sgAi/qubar
 
 ## 生效条件（为什么改了工作流没反应）
 
-- `pull_request` 的 `pr-gate-signal` 在 PR 的合并提交上运行，只发送通知。`issues` / `issue_comment`（`agent-dispatch`、`claude`、`/approve`）、`schedule`（`pr-sync`、`agent-dispatch` 补位、`agent-patrol`、`agent-metrics`）、`workflow_run`（`pr-gate`、`agent-fix`）都只按 **main** 上的工作流运行。
-- 用 claude-code-action 的工作流（`agent-dispatch`、`agent-fix`、`agent-patrol`、`claude-review`、`claude`）还要求文件与 main 上的版本完全一致（换 token 时校验，`claude-review` 已验证），手动 `workflow_dispatch` 也一样。
+- `pull_request` 的 `pr-gate-signal` 在 PR 的合并提交上运行，只发送通知。`issues` / `issue_comment`（`agent-dispatch`、`issue-review`、`claude`、`/approve`）、`schedule`（`pr-sync`、`agent-dispatch` 补位、`agent-patrol`、`agent-metrics`）、`workflow_run`（`pr-gate`、`agent-fix`）都只按 **main** 上的工作流运行。
+- 用 claude-code-action 的工作流（`agent-dispatch`、`agent-fix`、`agent-patrol`、`claude-review`、`issue-review`、`claude`）还要求文件与 main 上的版本完全一致（换 token 时校验，`claude-review` 已验证），手动 `workflow_dispatch` 也一样。
 - 用 `GITHUB_TOKEN` 推的提交 / 打的标签 / 触发的合并不会再触发别的工作流（`workflow_dispatch` 除外）；claude[bot] 用 App token 推的会触发。
 - 所以：改了工作流 → 合并到 develop → **发版到 main** 才生效。
 
