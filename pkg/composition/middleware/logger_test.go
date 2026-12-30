@@ -15,6 +15,8 @@ func TestRedactQuery(t *testing.T) {
 		{"%74oken=abc", "token=REDACTED"},
 		{"token_type=x&notoken=y", "token_type=x&notoken=y"},
 		{"token", "token"},
+		{"q=Go&%6Beyword=foo&keyword=bar&size=4", "q=REDACTED&keyword=REDACTED&keyword=REDACTED&size=4"},
+		{"API_KEY=secret&cursor=123&rewrite_id=456&expanded_terms=abc", "API_KEY=REDACTED&cursor=REDACTED&rewrite_id=REDACTED&expanded_terms=REDACTED"},
 	}
 	for _, tt := range tests {
 		if got := redactQuery(tt.in); got != tt.want {

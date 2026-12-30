@@ -26,6 +26,7 @@ import { NCard, NButton, NScrollbar, useMessage } from 'naive-ui'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AnimatedBackground from '@/components/auth/AnimatedBackground.vue'
+import { completeSearchLogin } from '@/utils/search'
 import { auth, OAUTH_RETURN_PATH_KEY } from '@/utils/auth'
 import { API_BASE } from '@/config'
 
@@ -129,7 +130,7 @@ const handleLoginSuccess = (tokenValue, expire, email) => {
 
 const handleEnterCommunity = () => {
   clearTimeout(redirectTimer)
-  router.push(consumeReturnPath())
+  completeSearchLogin(router, consumeReturnPath(), token.value)
 }
 </script>
 

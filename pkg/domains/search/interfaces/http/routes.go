@@ -18,12 +18,13 @@ type Searcher interface {
 }
 
 type Request struct {
-	Keyword  string `json:"keyword"`
-	CircleID string `json:"circle_id"`
-	Size     int    `json:"size"`
-	Cursor   string `json:"cursor"`
-	Mode     string `json:"mode"`
-	Tab      string `json:"tab"`
+	Keyword   string `json:"keyword"`
+	CircleID  string `json:"circle_id"`
+	Size      int    `json:"size"`
+	Cursor    string `json:"cursor"`
+	Mode      string `json:"mode"`
+	Tab       string `json:"tab"`
+	RewriteID string `json:"rewrite_id"`
 }
 
 func RegisterRoutes(root routing.RouterGroup, svc Searcher, auth routing.HandlerFunc) {
@@ -39,7 +40,7 @@ func RegisterRoutes(root routing.RouterGroup, svc Searcher, auth routing.Handler
 			httputil.BadRequest(c)
 			return
 		}
-		q := application.Query{Viewer: uid, Keyword: req.Keyword, Mode: req.Mode, Tab: req.Tab}
+		q := application.Query{Viewer: uid, Keyword: req.Keyword, Mode: req.Mode, Tab: req.Tab, RewriteID: req.RewriteID}
 		if req.CircleID != "" {
 			q.CircleID, err = uuid.Parse(req.CircleID)
 			if err != nil || q.CircleID == uuid.Nil {

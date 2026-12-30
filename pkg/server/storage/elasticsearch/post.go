@@ -88,6 +88,10 @@ func (idx CandidateIndex) SearchPosts(ctx context.Context, keyword string, circl
 
 // postSearchQuery 供用户搜索与只取候选 ID 的内部检索共用，保持召回、圈子过滤和排序一致。
 func postSearchQuery(keyword string, circleID uuid.UUID, excludeCircleIDs []uuid.UUID, size int, searchAfter []interface{}) map[string]interface{} {
+	return postQuery(keyword, circleID, excludeCircleIDs, size, searchAfter, nil)
+}
+
+func postQuery(keyword string, circleID uuid.UUID, excludeCircleIDs []uuid.UUID, size int, searchAfter []interface{}, terms *PostTerms) map[string]any {
 	// 构建搜索查询
 	var searchQuery map[string]interface{}
 
@@ -152,10 +156,14 @@ func postSearchQuery(keyword string, circleID uuid.UUID, excludeCircleIDs []uuid
 
 		// 添加关键字搜索条件：bool should 召回（分词容错 + title.keyword 子串包含，
 		// 见 fuzzyShouldClauses），title 权重是 summary 的 3 倍
+		should := fuzzyShouldClauses(keyword, "title", "summary")
+		if terms != nil {
+			should = append(should, terms.clauses(keyword)...)
+		}
 		searchConditions := []map[string]interface{}{
 			{
 				"bool": map[string]interface{}{
-					"should":               fuzzyShouldClauses(keyword, "title", "summary"),
+					"should":               should,
 					"minimum_should_match": 1,
 				},
 			},

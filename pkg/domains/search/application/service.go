@@ -22,11 +22,22 @@ var (
 )
 
 type Query struct {
-	Viewer   uuid.UUID
-	Keyword  string
-	CircleID uuid.UUID
-	Tab      string
-	Mode     string
+	Viewer    uuid.UUID
+	Keyword   string
+	CircleID  uuid.UUID
+	Tab       string
+	Mode      string
+	RewriteID string `json:",omitempty"`
+	// 仅允许从受信计划装配，客户端不能传入。游标按唯一的 RewriteID 绑定。
+	Terms *PostTerms `json:"-"`
+}
+
+type PostTerms struct {
+	Core, Phrases, Expanded []string
+}
+
+type RewriteReader interface {
+	Resolve(ctx context.Context, viewer, circle uuid.UUID, keyword, rewriteID string) (PostTerms, error)
 }
 
 type Item struct {
@@ -54,9 +65,10 @@ type Catalog interface {
 }
 
 type Service struct {
-	index   Candidates
-	windows domain.WindowStore
-	catalog Catalog
+	index    Candidates
+	windows  domain.WindowStore
+	catalog  Catalog
+	rewrites RewriteReader
 }
 
 func NewService(index Candidates, windows domain.WindowStore) *Service {
@@ -64,6 +76,8 @@ func NewService(index Candidates, windows domain.WindowStore) *Service {
 }
 
 func (s *Service) SetCatalog(c Catalog) { s.catalog = c }
+
+func (s *Service) SetRewriteReader(reader RewriteReader) { s.rewrites = reader }
 
 // Search 只在首屏调用 ES。后续按原始窗口位置前进，失效项不会引起偏移。
 func (s *Service) Search(ctx context.Context, q Query, size int, cursor string) (Page, error) {
@@ -74,7 +88,7 @@ func (s *Service) Search(ctx context.Context, q Query, size int, cursor string) 
 	if q.Mode == "" {
 		q.Mode = "normal"
 	}
-	if q.Viewer == uuid.Nil || q.Keyword == "" || len(q.Keyword) > 2048 || q.Mode != "normal" || (q.Tab != "all" && q.Tab != "post") {
+	if q.Viewer == uuid.Nil || q.Keyword == "" || len(q.Keyword) > 2048 || (q.Mode != "normal" && q.Mode != "smart") || (q.Tab != "all" && q.Tab != "post") {
 		return Page{}, ErrInvalid
 	}
 	if size <= 0 || size > 100 {
@@ -91,6 +105,25 @@ func (s *Service) Search(ctx context.Context, q Query, size int, cursor string) 
 		if !ok {
 			return Page{}, ErrScope
 		}
+	}
+	q.Terms = nil
+	if q.Mode == "smart" {
+		if q.RewriteID == "" {
+			return Page{}, ErrInvalid
+		}
+		if s.rewrites == nil {
+			return Page{}, ErrUnavailable
+		}
+		terms, err := s.rewrites.Resolve(ctx, q.Viewer, q.CircleID, q.Keyword, q.RewriteID)
+		if errors.Is(err, ErrInvalid) {
+			return Page{}, ErrInvalid
+		}
+		if err != nil {
+			return Page{}, ErrUnavailable
+		}
+		q.Terms = &terms
+	} else if q.RewriteID != "" {
+		return Page{}, ErrInvalid
 	}
 	var p position
 	if cursor != "" {

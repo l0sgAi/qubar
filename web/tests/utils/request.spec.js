@@ -81,11 +81,11 @@ describe('utils/request', () => {
   })
 
   it.each([
-    [401, '/search/unified', {}], [200, '/post/list', {}], [401, '/circle/user', { keyword: '风光摄影' }],
+    [401, '/search/smart/rewrite', {}], [401, '/search/unified', {}], [200, '/post/list', {}], [401, '/circle/user', { keyword: '风光摄影' }],
     [200, '/post/user/id?keyword=Go%201.26', {}], [401, '/user/search', {}], [401, '/circle/list', {}]
   ])('搜索失效 HTTP %i %s 清会话但不跳首页', async (status, url, params) => {
     mock.onAny(url).reply(status, { code: 401 })
-    await expect(request({ method: url === '/search/unified' ? 'post' : 'get', url, params })).rejects.toMatchObject({ code: 401 })
+    await expect(request({ method: url.startsWith('/search/') ? 'post' : 'get', url, params })).rejects.toMatchObject({ code: 401 })
     expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
     expect(location.href).toBe('http://localhost/home')
   })

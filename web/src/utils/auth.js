@@ -13,7 +13,7 @@ const isValidDeviceId = (id) => typeof id === 'string' && UUID_RE.test(id) && id
 
 // crypto.randomUUID 只在安全上下文（https / localhost）可用；
 // 用局域网 IP 调试移动端时回退到 getRandomValues 拼一个 v4 UUID
-const randomUUID = () => {
+export const randomUUID = () => {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
   const b = crypto.getRandomValues(new Uint8Array(16))
   b[6] = (b[6] & 0x0f) | 0x40

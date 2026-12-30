@@ -1,4 +1,155 @@
 {
+  "421": {
+    "92430df4121732cb74f920db6cedbdbe4dd28dcd643d3a435ccf8b09040af745": {
+      "expected": "访客主动点智能才出现登录引导，取消保留输入，不改写、不检索。",
+      "cases": [
+        "vitest",
+        "smart_routes"
+      ]
+    },
+    "901c2c53eaf357f27118631939d7ad231521797a37c376553745be5848ff07cb": {
+      "expected": "登录回跳只触发一次，等价分享链接允许同词主动改写，刷新、回车和搜索图标不调用模型。",
+      "cases": [
+        "vitest",
+        "smart_plan"
+      ]
+    },
+    "d69c50d53620565f642358bbdc5f496b9d4284ca4cf219a3027a5fe0382f7d12": {
+      "expected": "会话失效时返回未授权且无副作用，账号变化后丢弃旧结果。",
+      "cases": [
+        "smart_routes",
+        "smart_results",
+        "smart_fallback",
+        "vitest"
+      ]
+    },
+    "d9b89d2656720bc40a26d05ea44686a8ecc01ceadc54ce28646d785e71717bb1": {
+      "expected": "启用且配置有效才显示首项，保留分类和普通触发。",
+      "cases": [
+        "vitest",
+        "smart_routes"
+      ]
+    },
+    "d368f63b63d37d40adad81aa0ebe56556eaecf03395b89d2b8596e1fa5a5fdff": {
+      "expected": "展示原词、智能标记与扩展词，切回普通和换词重置模式。",
+      "cases": [
+        "vitest"
+      ]
+    },
+    "4e89c0cf1a52069f59f094a1bad46a5ba50ebb54d4d16dd1a620238352b54e78": {
+      "expected": "仅对帖子扩展，圈子与用户保留原词，本圈不越界，帖子不重复。",
+      "cases": [
+        "smart_results",
+        "smart_query",
+        "vitest"
+      ]
+    },
+    "9ea3c7a3fb2028599a01aff49cc63a52e6d25ac8759977a5c1796bebad1025c3": {
+      "expected": "计划和范围不串用，真正过期才提示重搜，读故障可沿用原计划重试，失权后重试在原圈重新核权。",
+      "cases": [
+        "smart_plan",
+        "smart_ttl",
+        "smart_query",
+        "smart_results",
+        "vitest"
+      ]
+    },
+    "1141a5f7e5c857629f2dc84b7ff6dc4dd059a620777fc426f108f336f5d897a0": {
+      "expected": "结构化单轮协议兼容围栏，不传账号、历史或候选。",
+      "cases": [
+        "smart_protocol",
+        "smart_schema"
+      ]
+    },
+    "c4a2e418569f72916bb6d337322e66fcab84893b4d0139588bf998439fcd6dc7": {
+      "expected": "受控数组有数量和长度上限，保留原词和技术符号，禁止模型注入条件。",
+      "cases": [
+        "smart_schema",
+        "smart_identifiers",
+        "smart_results",
+        "smart_core_group",
+        "smart_core_es"
+      ]
+    },
+    "9d6d11d6018a65fb472047f139bf003d31f5268945c2371603234375b1644d74": {
+      "expected": "模型故障和超额自动降级普通，认证失败、无结果与检索异常分别处理。",
+      "cases": [
+        "smart_fallback",
+        "smart_transport",
+        "vitest"
+      ]
+    },
+    "45add110a7c4ae8b698a25f86e2b5e52a9bb942ac1bfe8eca256cf8026b4556c": {
+      "expected": "受保护格式不出站，普通型号和教程放行，日志遮蔽查询，双额度并发有效。",
+      "cases": [
+        "smart_privacy",
+        "smart_logs",
+        "smart_quota",
+        "smart_protocol",
+        "smart_private_inputs"
+      ]
+    },
+    "afda745eba02b87572ac938d521158d153d3db632b6fb6dd4d667459f5da6e5c": {
+      "expected": "管理员测试能区分连接、鉴权和输出错误，修改配置后撤销旧结论。",
+      "cases": [
+        "vitest",
+        "smart_probe",
+        "smart_config",
+        "smart_response_body"
+      ]
+    },
+    "ff9fe72fa4d5acdf4abaf4819511ef1357ab6b326c187a553615c201697e6e66": {
+      "expected": "配置仅平台管理员可见，换址清旧密钥，校验出口，密钥不回显。",
+      "cases": [
+        "smart_routes",
+        "smart_admin",
+        "smart_transport",
+        "smart_config",
+        "smart_credential_echo"
+      ]
+    },
+    "10c4f0a0ebe4129ef1c2978eea0021d92c110e233dd5e886b2faf529824c3291": {
+      "expected": "默认关闭，独立存储且不创建机器人、账号和索引，不影响普通搜索。",
+      "cases": [
+        "smart_config",
+        "smart_admin",
+        "smart_results"
+      ]
+    },
+    "943f39a56be5d524b0a29c471348944d38d5bbbe44741ea80989cb5b37ac0759": {
+      "expected": "登录、过期、并发额度、异常、技术词以及真实依赖回归有自动覆盖。",
+      "cases": [
+        "smart_routes",
+        "smart_privacy",
+        "smart_ttl",
+        "smart_config",
+        "smart_quota",
+        "smart_results",
+        "vitest",
+        "smart_private_inputs",
+        "smart_credential_echo",
+        "smart_response_body",
+        "smart_core_group",
+        "smart_core_es"
+      ]
+    },
+    "7bc58f55115e247f6ee0604fc3d2a51bede0d002e59274b5a36056eeb9862fd3": {
+      "expected": "启用前真实模型与固定语料对照前五、型号、零结果、首屏延迟、降级、成本和权限，按设计阈值判定。",
+      "cases": [
+        "external"
+      ],
+      "phase": "enable"
+    },
+    "3f28153e979b4290f032365401d865dd1640fd98a73c7d56771abacfec8e62a2": {
+      "expected": "桌面和移动触发、回退、快速换词、双语提示与完整校验通过，明确外部验证缺口。",
+      "cases": [
+        "vitest",
+        "web_check",
+        "verify",
+        "integration"
+      ]
+    }
+  },
   "254": {
     "97d245473ad8f4026e6bff31ec3de1b39a57a77da4f38b2ecdaa9841415782cc": {
       "expected": "受控入口处理禁用和删除，用户缓存和终端会话失效，不能用旧状态登录或收发私信。",

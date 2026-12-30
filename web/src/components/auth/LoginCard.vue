@@ -347,6 +347,7 @@ import { useI18n } from 'vue-i18n'
 import LanguageSwitcher from '@/components/common/LanguageSwitcher.vue'
 import ForgotPasswordModal from '@/components/auth/ForgotPasswordModal.vue'
 import { loginWithEmail, loginWithOAuth, sendVerificationCode, verifyEmailCode, registerWithEmail } from '@/api/auth'
+import { completeSearchLogin } from '@/utils/search'
 import { auth, OAUTH_RETURN_PATH_KEY } from '@/utils/auth'
 
 const router = useRouter()
@@ -395,13 +396,8 @@ function handleBrowseAsGuest() {
 }
 
 // 登录/注册成功后的跳转：优先返回来源页（query.redirect），无则默认 /home
-function redirectAfterAuth() {
-  const redirect = route.query.redirect
-  if (typeof redirect === 'string' && redirect.startsWith('/') && redirect !== '/') {
-    router.push(redirect)
-  } else {
-    router.push('/home')
-  }
+function redirectAfterAuth(token) {
+  completeSearchLogin(router, route.query.redirect, token)
 }
 
 // ---- 登录状态 ----
@@ -565,7 +561,7 @@ async function handleLogin() {
     auth.setToken(res.data.token, res.data.expire)
     auth.saveDeviceId(res.data.device_id)
     message.success(t('login.messages.loginSuccess'))
-    redirectAfterAuth()
+    redirectAfterAuth(res.data.token)
   } catch (err) {
     message.error(err.message || t('login.messages.loginFailed', { error: '' }))
   } finally {
@@ -643,7 +639,7 @@ async function handleRegister() {
     auth.setToken(res.data.token, res.data.expire)
     auth.saveDeviceId(res.data.device_id)
     message.success(t('login.register.success'))
-    redirectAfterAuth()
+    redirectAfterAuth(res.data.token)
   } catch (err) {
     message.error(t('login.messages.registerFailed', { error: err.message || '' }))
   } finally {

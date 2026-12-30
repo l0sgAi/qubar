@@ -18,6 +18,14 @@
       />
     </div>
     <div v-if="open && draft.trim()" class="search-suggestions">
+      <button
+        v-if="available" class="suggestion-item smart-option" type="button"
+        :class="{ selected: selected === 'smart' }" @mousedown.prevent @click="choose('smart')"
+      >
+        <Stars class="suggestion-icon" />
+        <span>{{ t('search.smart') }}</span>
+        <small>{{ t('search.modelHint') }}</small>
+      </button>
       <a
         v-for="tab in options" :key="tab" class="suggestion-item"
         :class="{ selected: selected === tab }" :href="router.resolve(target(tab)).href"
@@ -34,7 +42,8 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { Search, FileText, Users, User } from '@vicons/tabler'
+import { smartStatus } from '@/api/search'
+import { Stars, Search, FileText, Users, User } from '@vicons/tabler'
 import { openSearch, searchTarget } from '@/utils/search'
 
 const props = defineProps({ mobile: Boolean })
@@ -47,6 +56,8 @@ const box = ref(null)
 const input = ref(null)
 const open = ref(false)
 const selected = ref('')
+const available = ref(false)
+let checking = false
 const draft = ref('')
 const scope = computed(() => {
   const id = route.name === 'search' ? route.query.circle_id : circle.value.id
@@ -59,6 +70,14 @@ const icons = { post: FileText, circle: Users, user: User }
 const target = tab => searchTarget(draft.value, tab, scope.value?.id)
 
 function show() {
+  if (!open.value && !checking) {
+    checking = true
+    smartStatus().then(({ data }) => {
+      available.value = data?.available === true
+    }).catch(() => {
+      available.value = false
+    }).finally(() => { checking = false })
+  }
   open.value = true
   selected.value = ''
 }
@@ -69,7 +88,7 @@ function close() {
 function move(step) {
   if (!draft.value.trim()) return
   open.value = true
-  const tabs = options.value
+  const tabs = available.value ? ['smart', ...options.value] : options.value
   const i = tabs.indexOf(selected.value)
   selected.value = tabs[i < 0 ? (step > 0 ? 0 : tabs.length - 1) : (i + step + tabs.length) % tabs.length]
 }
@@ -85,7 +104,8 @@ function choose(tab) {
   if (!draft.value.trim()) return
   close()
   input.value.blur()
-  openSearch(router, target(tab))
+  if (tab === 'smart' && available.value) openSearch(router, target('all'), 'smart')
+  else openSearch(router, target(tab))
 }
 function clearScope() {
   clearCircle()
@@ -255,6 +275,15 @@ onBeforeUnmount(() => {
   background: rgba(59, 223, 125, 0.1);
 }
 
+.smart-option {
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: #81e8c3;
+  background: none;
+  border: none;
+}
+.smart-option small { color: #b1bccd; margin-left: auto; }
 .suggestion-icon {
   width: 16px;
   height: 16px;
