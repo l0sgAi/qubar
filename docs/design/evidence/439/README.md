@@ -25,6 +25,19 @@
 
 私密样本由 TestCircleClassificationSession 与 TestClassificationFallback 分别验证真实登录路径及任务入口，不发送给任何模型。两种协议的载荷、越界分类、密钥回显、空结果和数字符号另由 TestClassificationProtocol 进行 HTTP 边界测试。
 
+## 首轮审查后的英文补测
+
+沿用同一本地模型和提示词，使用修复后的解析器，增加 4 个纯英文公开圈。下列结果仍需维护者人工判定。未调用任何外部模型。首个样本含冷启动，应用在相同延迟下会超时降级。
+
+| 合成名称及资料 | 可接受范围 | 实际主项 / 标签（均无辅助项） | 秒 | 走查判断 |
+| --- | --- | --- | ---: | --- |
+| RAG builders · Notes on Retrieval-Augmented Generation, vector databases and search with Go 1.26. | 科技，保留检索技术或版本 | 科技数码 / vector databases、Go 1.26 | 13.13 | 主分类与短术语保留 |
+| Tabletop nights · Dungeons & Dragons 5th Edition for first-time players. Bring your dice! | 游戏，桌游相关 | 游戏电竞 / first-time players、dice | 4.74 | 主分类正确，标签可更具体 |
+| Urban sketchers · We draw city streets in watercolor and share tips on perspective. | 艺术，水彩与透视 | 艺术设计 / Urban sketchers、city streets、watercolor、perspective | 4.70 | 符合 |
+| Chat lounge · Just chat about whatever comes to mind. | 无明确兴趣可留空 | 生活日常 / 聊天、闲聊、随意交流 | 4.10 | 泛聊仍有宽泛归类和重复语义，需人工复核 |
+
+模型抽检只记录解析后结果。TestClassificationPartialNoise 单独注入包含英文长术语、控制字符、重复标签和超额辅助项的响应，验证局部跳过、去重和截取顺序。TestClassificationProtocol 验证数量上限之后出现的越界编号和凭据回显仍整份拒绝。TestCircleErrorDiagnostics 与 TestClassificationFallback 验证日志字段与失败原因码，不保留错误正文。
+
 ## 浏览器证据
 
 在本地 Vite 的真实 /admin/agents 路由使用 Chromium，虚构账号与 HTTP 响应替身，未接入外部服务。测试切换两个页签时保留各自结果，修改草稿后清空结果，分别保存不同模型名，整页刷新核对开关、模型名和不回显密钥。1440px 双栏，390px、320px 单栏，两个语言各 3 个宽度、2 个页签、初始 / 反馈 / 长地址共 36 次检查。两侧与页签边界差为 0，文档宽度等于视口宽度，设置内容未横向溢出。320px 额外使用 24 字符连续标签。真实持久化及会话另由下列集成测试验证。
@@ -43,3 +56,8 @@
 - TestCircleInterestConditionalWrite 五次并发落库仅一次成功，热度不影响写入。名称、简介、圈规、可见性、删除、人工分类和先改后还原均能阻止旧结果。目录停用后写入失败且无部分标签。
 - TestClassificationIsolation 用隔离的配置范围和 Redis 键核对密文、独立配额及请求去重。TestCircleClassificationSession 使用真实用户、登录、过期和角色切换。仅有圈主身份时三项接口均 403，管理员可读，撤权后 403，过期后 401。
 - 首轮全量集成中既有帖子审核时间断言出现约 5 ms 倒退，创建时间来自应用时钟，更新使用数据库时间。未修改该断言或帖子代码。该用例随后独立三次通过，全量重跑无跳过。
+
+## 审查后复验
+
+- 保留主分类的长标签回归和接口诊断回归加入受审映射，15 条验收原文哈希复核一致。全仓 verify 通过，lint 为 0，发布验收脚本 37 项通过。
+- 复验期间两轮 Vitest 工作进程超时，另有一次集成运行出现容器与主机时间相差约 15 分钟、依赖超时和 TTL 断言失败。未更改任何阈值或测试配置。时钟一致后整套重跑，Node 20.20.2 下 82 文件、1075 项通过并完成构建，真实依赖全量集成 907 个顶层测试通过，无 SKIP。

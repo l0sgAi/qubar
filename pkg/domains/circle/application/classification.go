@@ -12,6 +12,7 @@ import (
 	"interestBar/pkg/shared/modelsettings"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 )
 
 const classificationTimeout = 10 * time.Second
@@ -61,44 +62,83 @@ func (s *Classification) schedule(c domain.Circle) {
 			}()
 			ctx, cancel := context.WithTimeout(context.Background(), classificationTimeout)
 			defer cancel()
-			s.classify(ctx, c)
+			if reason := s.classify(ctx, c); reason != "" && logger.Log != nil {
+				logger.Log.Warn("圈子自动分类未完成", zap.String("reason", reason))
+			}
 		}()
 	default:
+		if logger.Log != nil {
+			logger.Log.Warn("圈子自动分类未完成", zap.String("reason", "busy"))
+		}
 	}
 }
 
-func (s *Classification) classify(ctx context.Context, c domain.Circle) {
+// 返回固定诊断码。正常跳过（停用、过期快照、信息不足）无需报警，禁止输出底层错误、模型原文或圈子资料。
+func (s *Classification) classify(ctx context.Context, c domain.Circle) string {
 	if c.JoinType != domain.CircleJoinTypeDirect || c.Deleted != 0 || c.InterestVersion != 0 {
-		return
+		return ""
 	}
 	cfg, err := s.Repo.Load(ctx)
-	if err != nil || !cfg.Enabled || modelsettings.CheckEndpoint(ctx, cfg, true) != nil {
-		return
+	if err != nil {
+		return "config"
+	}
+	if !cfg.Enabled {
+		return ""
+	}
+	if modelsettings.CheckEndpoint(ctx, cfg, true) != nil {
+		return "endpoint"
 	}
 	key, err := s.Credentials(cfg)
 	if err != nil {
-		return
+		return "credentials"
 	}
 	categories, err := s.catalog(ctx)
 	if err != nil || len(categories) == 0 {
-		return
+		return "catalog"
 	}
 	input := classificationInput(c.Name, c.Description, c.Rule, categories)
-	if ok, err := s.store.Current(ctx, c); err != nil || !ok {
-		return
+	current, err := s.store.Current(ctx, c)
+	if err != nil {
+		return "snapshot"
 	}
-	if ctx.Err() != nil || s.quota.Reserve(ctx, c.CreatorID, c.ID) != nil {
-		return
+	if !current {
+		return ""
+	}
+	if ctx.Err() != nil {
+		return "timeout"
+	}
+	if err = s.quota.Reserve(ctx, c.CreatorID, c.ID); err != nil {
+		if errors.Is(err, modelconfig.ErrDuplicate) {
+			return ""
+		}
+		return "quota"
 	}
 	result, err := s.model.Classify(ctx, cfg, key, input)
-	if err != nil || result.Primary == 0 {
-		return
+	if err != nil {
+		return modelFailure(err)
+	}
+	if result.Primary == 0 {
+		return ""
 	}
 	interests := result.interests(categories, c.CategoryID)
-	if changed, err := s.store.Apply(ctx, c, interests); err == nil && changed {
-		if s.cache.DeleteBase(ctx, c.ID) != nil && logger.Log != nil {
-			logger.Log.Warn("圈子分类缓存失效失败")
-		}
+	changed, err := s.store.Apply(ctx, c, interests)
+	if err != nil {
+		return "write"
+	}
+	if changed && s.cache.DeleteBase(ctx, c.ID) != nil {
+		return "cache"
+	}
+	return ""
+}
+
+func modelFailure(err error) string {
+	switch {
+	case errors.Is(err, modelconfig.ErrAuth):
+		return "auth"
+	case errors.Is(err, modelconfig.ErrProtocol):
+		return "protocol"
+	default:
+		return "connection"
 	}
 }
 
@@ -133,14 +173,10 @@ func (s *Classification) Test(ctx context.Context, user uuid.UUID, in modelsetti
 		return ClassificationPreview{Result: "quota"}, nil
 	}
 	result, err := s.model.Classify(ctx, cfg, key, input)
-	switch {
-	case errors.Is(err, modelconfig.ErrAuth):
-		return ClassificationPreview{Result: "auth"}, nil
-	case errors.Is(err, modelconfig.ErrProtocol):
-		return ClassificationPreview{Result: "protocol"}, nil
-	case err != nil:
-		return ClassificationPreview{Result: "connection"}, nil
-	case result.Primary == 0:
+	if err != nil {
+		return ClassificationPreview{Result: modelFailure(err)}, nil
+	}
+	if result.Primary == 0 {
 		return ClassificationPreview{Result: "empty"}, nil
 	}
 	preview := ClassificationPreview{Result: "ok", Primary: categories[result.Primary-1].Name, Tags: result.Tags}

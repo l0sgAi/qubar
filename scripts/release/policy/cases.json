@@ -1,4 +1,16 @@
 {
+  "circle_partial": [
+    "英文长标签与单个异常标签不影响主分类，去重后按上限保留，超限项仍检查密钥与分类范围。",
+    "unit",
+    "domains/circle/infrastructure",
+    "TestClassificationPartialNoise"
+  ],
+  "circle_diagnostics": [
+    "仅保留可诊断的错误类型及数据库状态码，禁止记录错误正文。",
+    "unit",
+    "domains/circle/interfaces/http",
+    "TestCircleErrorDiagnostics"
+  ],
   "circle_optional": [
     "省略、null、零 UUID 和旧版有效主分类均可正常建圈，成功响应兼容。",
     "unit",

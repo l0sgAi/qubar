@@ -101,3 +101,24 @@ func TestCircleOptionalCategory(t *testing.T) {
 		}
 	}
 }
+
+type circleSQLFailure string
+
+func (e circleSQLFailure) SQLState() string { return string(e) }
+func (e circleSQLFailure) Error() string    { return "private-circle-text fixture-secret" }
+
+func TestCircleErrorDiagnostics(t *testing.T) {
+	t.Parallel()
+	fields := circleErrorFields(circleSQLFailure("23505"))
+	if len(fields) != 2 || fields[0].Key != "error_type" || fields[0].String == "" || fields[1].Key != "sqlstate" || fields[1].String != "23505" {
+		t.Fatal("缺少可诊断字段")
+	}
+	for _, f := range fields {
+		if strings.Contains(f.String, "private-circle-text") || strings.Contains(f.String, "fixture-secret") {
+			t.Fatal("错误正文进入日志")
+		}
+	}
+	if len(circleErrorFields(circleSQLFailure("unsafe-data"))) != 1 {
+		t.Fatal("不应记录异常状态码正文")
+	}
+}

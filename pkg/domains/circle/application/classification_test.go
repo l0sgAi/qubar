@@ -111,7 +111,11 @@ func TestClassificationFallback(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), classificationTimeout)
 			defer cancel()
-			s.classify(ctx, c)
+			reason := s.classify(ctx, c)
+			wantReason := map[string]string{"quota": "quota", "empty": "catalog", "timeout": "connection", "invalid": "protocol", "unconfigured": "credentials"}
+			if reason != wantReason[tc] {
+				t.Fatalf("分类原因码 %q", reason)
+			}
 			if f.calls != calls || f.reserves != reserves {
 				t.Fatalf("调用 %d，额度预占 %d", f.calls, f.reserves)
 			}

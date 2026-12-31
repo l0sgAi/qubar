@@ -31,7 +31,8 @@
       "expected": "只接收目录内主辅分类与有依据的短标签，去重，允许无辅助或留空。",
       "cases": [
         "circle_protocol",
-        "circle_interests"
+        "circle_interests",
+        "circle_partial"
       ]
     },
     "701586e2da4ab5bd012c4d8050127cb7d06eed156b04736d0a0e8012cac13811": {
@@ -48,7 +49,9 @@
         "circle_fallback",
         "circle_protocol",
         "circle_conditional",
-        "circle_isolation"
+        "circle_isolation",
+        "circle_partial",
+        "circle_diagnostics"
       ]
     },
     "ed6939e13a4cff82ee3765c18e9898419ae10325a5389d514817491ebb7009e0": {

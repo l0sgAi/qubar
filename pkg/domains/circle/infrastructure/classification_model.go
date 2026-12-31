@@ -70,7 +70,7 @@ func decodeClassification(raw, key string, size int) (application.Classification
 	if tok, err := d.Token(); err != nil || tok != json.Delim('}') || len(fields) != 0 {
 		return bad, modelconfig.ErrProtocol
 	}
-	if _, err := d.Token(); err != io.EOF || primary == nil || *primary < 0 || *primary > size || aux == nil || len(aux) > 3 || tags == nil || len(tags) > 6 || (*primary == 0 && len(aux)+len(tags) != 0) {
+	if _, err := d.Token(); err != io.EOF || primary == nil || *primary < 0 || *primary > size || aux == nil || tags == nil || (*primary == 0 && len(aux)+len(tags) != 0) {
 		return bad, modelconfig.ErrProtocol
 	}
 	r := application.ClassificationResult{Primary: *primary, Tags: []string{}}
@@ -78,15 +78,19 @@ func decodeClassification(raw, key string, size int) (application.Classification
 		if i == nil || *i < 1 || *i > size {
 			return bad, modelconfig.ErrProtocol
 		}
-		if *i != *primary && !slices.Contains(r.Secondary, *i) {
+		if len(r.Secondary) < 3 && *i != *primary && !slices.Contains(r.Secondary, *i) {
 			r.Secondary = append(r.Secondary, *i)
 		}
 	}
 	seen := map[string]bool{}
 	for _, tag := range tags {
-		tag = strings.TrimSpace(tag)
-		if tag == "" || utf8.RuneCountInString(tag) > 24 || strings.IndexFunc(tag, unicode.IsControl) >= 0 || (key != "" && strings.Contains(tag, key)) {
+		// 即使已取满也检查剩余项，凭据回显必须整份拒绝。单项噪音不影响有效分类。
+		if key != "" && strings.Contains(tag, key) {
 			return bad, modelconfig.ErrProtocol
+		}
+		tag = strings.TrimSpace(tag)
+		if len(r.Tags) >= 6 || tag == "" || utf8.RuneCountInString(tag) > 24 || strings.IndexFunc(tag, unicode.IsControl) >= 0 {
+			continue
 		}
 		lower := strings.ToLower(tag)
 		if !seen[lower] {

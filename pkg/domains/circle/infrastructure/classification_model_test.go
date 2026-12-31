@@ -70,21 +70,37 @@ func TestClassificationProtocol(t *testing.T) {
 	}
 	for _, raw := range []string{
 		`{"primary":0,"secondary":[],"tags":["无依据"]}`,
-		`{"primary":3,"secondary":[],"tags":[]}`,
+		`{"primary":5,"secondary":[],"tags":[]}`,
 		`{"primary":1,"secondary":[99],"tags":["无关"]}`,
 		`{"primary":1,"secondary":[null],"tags":[]}`,
 		`{"primary":1,"secondary":[],"tags":["demo"]}`,
-		`{"primary":1,"secondary":[],"tags":["a","b","c","d","e","f","g"]}`,
-		`{"primary":1,"secondary":[1,2,1,2],"tags":[]}`,
-		`{"primary":1,"secondary":[],"tags":["abcdefghijklmnopqrstuvwxyz"]}`,
+		`{"primary":1,"secondary":[2,3,4,99],"tags":[]}`,
+		`{"primary":1,"secondary":[],"tags":["Go","C++","C#","Vue.js","Java","C","Retrieval-Augmented Generation demo"]}`,
 		`{"primary":1,"primary":2,"secondary":[],"tags":[]}`,
 		`{"primary":null,"secondary":[],"tags":[]}`,
-		`{"primary":1,"secondary":[],"tags":["x\u0000y"]}`,
 		`{"primary":1,"secondary":[],"tags":[],"tool":"search"}`,
 		`{"primary":1,"secondary":[],"tags":[]} {}`,
 	} {
-		if _, err := decodeClassification(raw, "demo", 2); !errors.Is(err, modelconfig.ErrProtocol) {
+		if _, err := decodeClassification(raw, "demo", 4); !errors.Is(err, modelconfig.ErrProtocol) {
 			t.Errorf("未拒绝异常输出 %s", raw)
+		}
+	}
+}
+
+func TestClassificationPartialNoise(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		raw       string
+		secondary []int
+		tags      []string
+	}{
+		{`{"primary":1,"secondary":[1,2,2,3,4,5],"tags":["Retrieval-Augmented Generation"," RAG ","rag","Go 1.26","", "C++","C#",".NET","Vue.js","GPT-5"]}`, []int{2, 3, 4}, []string{"RAG", "Go 1.26", "C++", "C#", ".NET", "Vue.js"}},
+		{`{"primary":1,"secondary":[],"tags":["Dungeons & Dragons 5th Edition","D&D 5e","dice","x\u0000y",null]}`, nil, []string{"D&D 5e", "dice"}},
+		{`{"primary":1,"secondary":[],"tags":["Retrieval-Augmented Generation"]}`, nil, []string{}},
+	} {
+		got, err := decodeClassification(tc.raw, "fixture-key", 5)
+		if err != nil || got.Primary != 1 || !slices.Equal(got.Secondary, tc.secondary) || !slices.Equal(got.Tags, tc.tags) {
+			t.Fatalf("应保留主分类与可用标签，得到 %v %v", got, err)
 		}
 	}
 }

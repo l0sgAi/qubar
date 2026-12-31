@@ -4,6 +4,7 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -14,6 +15,7 @@ import (
 	"interestBar/pkg/shared/httputil"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 )
 
 // Handler 处理 circle 相关的 HTTP 请求。
@@ -772,7 +774,20 @@ func writeCircleError(c appctx.AppContext, err error) {
 	case err == domain.ErrMemberNotFound:
 		httputil.NotFound(c, "Not a member of this circle")
 	default:
-		logger.Log.Error("circle service error")
+		logger.Log.WithOptions(zap.AddCallerSkip(1)).Error("circle service error", circleErrorFields(err)...)
 		httputil.InternalError(c, "Internal error")
 	}
+}
+
+// 日志保留调用位置、错误类型和数据库状态码，不展开可能携带用户输入的 SQL、约束详情或请求正文。
+func circleErrorFields(err error) []zap.Field {
+	fields := []zap.Field{zap.String("error_type", fmt.Sprintf("%T", err))}
+	var pgErr interface{ SQLState() string }
+	if errors.As(err, &pgErr) {
+		code := pgErr.SQLState()
+		if len(code) == 5 && strings.Trim(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == "" {
+			fields = append(fields, zap.String("sqlstate", code))
+		}
+	}
+	return fields
 }
