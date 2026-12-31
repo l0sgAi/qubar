@@ -1,4 +1,139 @@
 {
+  "439": {
+    "cc8cda0a0827f03de99514b5128fa2c544c5236e369859cd091323249c921e3f": {
+      "expected": "中文名可通过向导，分类接口不可用不影响公开或私密创建，预览无分类。",
+      "cases": [
+        "vitest",
+        "circle_optional",
+        "circle_interests"
+      ]
+    },
+    "33629d1f056493e4903351b7b65d916a93e193f01af9ab3723fbf2ea7ae10f24": {
+      "expected": "建圈守住登录、重名与圈主关系，省略按空处理，旧端主分类优先。",
+      "cases": [
+        "circle_optional",
+        "circle_session",
+        "circle_interests",
+        "circle_fallback"
+      ]
+    },
+    "6c6113e82ae32ac7b8e618f2d854f499fff911d1693b871a6f91e40d66b0c1f6": {
+      "expected": "仅成功创建的公开圈异步调用，使用受限资料与目录，执行和写入前复核。",
+      "cases": [
+        "circle_session",
+        "circle_protocol",
+        "circle_fallback",
+        "circle_conditional",
+        "circle_interests"
+      ]
+    },
+    "43fe2526f35f6be5d88cac34c40ecf251ec8071f82d14919d5d52c86d686eea3": {
+      "expected": "只接收目录内主辅分类与有依据的短标签，去重，允许无辅助或留空。",
+      "cases": [
+        "circle_protocol",
+        "circle_interests",
+        "circle_partial"
+      ]
+    },
+    "701586e2da4ab5bd012c4d8050127cb7d06eed156b04736d0a0e8012cac13811": {
+      "expected": "持久化后仅服务端回读辅助分类与标签，保留主分类契约、圈主权限及人工清除。",
+      "cases": [
+        "circle_interests",
+        "circle_conditional",
+        "circle_fallback"
+      ]
+    },
+    "96e47dfdd1b32146e8d5af1696d5aa037cf0230b88975639234527533659e561": {
+      "expected": "目录、模型或配额不可用时不阻断建圈，异常输出不落库，不记录模型正文。",
+      "cases": [
+        "circle_fallback",
+        "circle_protocol",
+        "circle_conditional",
+        "circle_isolation",
+        "circle_partial",
+        "circle_diagnostics"
+      ]
+    },
+    "ed6939e13a4cff82ee3765c18e9898419ae10325a5389d514817491ebb7009e0": {
+      "expected": "迁移提供空库目录，真实数据库和缓存回读、权限、异常回归符合设计。",
+      "cases": [
+        "migration",
+        "circle_interests",
+        "circle_conditional",
+        "circle_session",
+        "circle_protocol",
+        "vitest"
+      ]
+    },
+    "e06206f003f1ed93cd035aed050058dcfbd3670ce571319ba6f07010fc046208": {
+      "expected": "启用前维护者核验真实模型样本、语义相关性、私密零外发和费用。",
+      "cases": [
+        "external"
+      ],
+      "phase": "enable"
+    },
+    "c610bbf2e251357b103d0a89c8f0a8381bab8e0875954f6ed4dafcfa05ecee5d": {
+      "expected": "全仓验证、前端校验与真实依赖集成均通过且无跳过。",
+      "cases": [
+        "verify",
+        "web_check",
+        "integration"
+      ]
+    },
+    "a5231f3d5ea6e6503d74c2abacd8c854bd9a09393912d5bf578064d6c5223751": {
+      "expected": "独立分类页签仅站点管理员可见，普通用户、圈主和过期会话不可操作。",
+      "cases": [
+        "circle_session",
+        "circle_class_routes",
+        "vitest"
+      ]
+    },
+    "278b953189ccdc9ac6a1fbc81e89191fe326fea4c3c2a8453f25f92ace3df99b": {
+      "expected": "模型和开关各自保存，默认不外发，测试、额度和密钥互不影响。",
+      "cases": [
+        "circle_isolation",
+        "circle_draft",
+        "circle_fallback",
+        "smart_probe",
+        "vitest"
+      ]
+    },
+    "87a6536fa451161080ad22fafb294ba505d460926d9dd21e4602da251f56f453": {
+      "expected": "同目标可保留或清除密钥，换目标不继承，地址、会话与密钥安全。",
+      "cases": [
+        "circle_class_routes",
+        "circle_draft",
+        "circle_session",
+        "smart_admin",
+        "smart_config",
+        "smart_transport",
+        "vitest"
+      ]
+    },
+    "63e93509f23061ccc0d876e630408e9fbba78ae6fabc64a5c526b101435bc29e": {
+      "expected": "草稿固定样例预览三组结果，失败有提示，变更撤销旧结论，不影响搜索测试。",
+      "cases": [
+        "circle_draft",
+        "smart_probe",
+        "vitest"
+      ]
+    },
+    "a3c55dc6de41fd1115e091a24622a0a19b160f53f72399d7c36dbd2e65e5e102": {
+      "expected": "桌面两页设置与测试并排，页签和操作区两侧对齐。",
+      "cases": [
+        "vitest",
+        "web_check"
+      ]
+    },
+    "726af2426400f6ee3ed8fc7f61e5c0bfa0ff19f75bb887b1fb6ab9b7fe1c0429": {
+      "expected": "窄屏双语页签可达，设置、测试、保存单栏，长内容无横向溢出，配置分别回显。",
+      "cases": [
+        "vitest",
+        "web_check",
+        "circle_isolation"
+      ]
+    }
+  },
   "434": {
     "018fb24703870fe780dc6b0998b95fc33fcf15f3e4a6f898455fc9826ca7b90e": {
       "expected": "含新功能时人工指定的补丁版本优先，普通标题保留原版本推导。",

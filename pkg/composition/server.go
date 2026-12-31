@@ -156,6 +156,7 @@ func RegisterDomainRoutes(root routing.RouterGroup) noticeapp.StreamHub {
 	registerUserSetting(root, userSettingSvc, authCheck)
 	registerAuth(root, deps, authCheck)
 	registerCircle(root, circleSvc, authCheck, OptionalLoginFn)
+	registerClassification(root, deps, circleSvc, authCheck)
 	registerPost(root, postSvc, authCheck, OptionalLoginFn)
 	registerSearch(root, deps, circleRepo, circleVisibility, authCheck)
 	registerComment(root, commentSvc, authCheck, OptionalLoginFn)

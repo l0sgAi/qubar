@@ -16,6 +16,7 @@ import (
 
 	"interestBar/pkg/domains/circle/domain"
 	"interestBar/pkg/logger"
+	"interestBar/pkg/server/utils"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -399,25 +400,27 @@ type CircleService interface {
 	// SetAgentCounter 注入圈内 AI 代理计数端口（可管理圈子列表 agent_count 回填用；
 	// composition 桥接 aiagent 领域，未注入时降级为 0）。端口见 manage.go。
 	SetAgentCounter(c CircleAgentCounter)
+	SetClassification(*Classification)
 	// IncrPostCount 发帖后递增圈子帖子计数（供 post 领域通过端口调用）。
 	IncrPostCount(ctx context.Context, circleID uuid.UUID) error
 }
 
 type circleServiceImpl struct {
-	repo         domain.CircleRepository
-	memberRepo   domain.MemberRepository
-	baseCache    domain.CircleBaseCache
-	statsCache   domain.CircleStatsCache
-	joinedCache  domain.JoinedCirclesCache
-	searcher     CircleSearcher
-	publisher    domain.CircleEventPublisher
-	userFacade   UserFacade                   // 可为 nil（GetCirclePosts 用）
-	postFetcher  PostMediaFetcher             // 可为 nil（GetCirclePosts 用）
-	agentCounter CircleAgentCounter           // 可为 nil（ListManagedCircles agent_count 降级 0）
-	visibility   CircleVisibility             // 私密圈内容可见性
-	inviteLinks  domain.InviteLinkRepository  // 可为 nil（未注入时邀请接口返回错误）
-	inviteEmails domain.InviteEmailRepository // 可为 nil（同上）
-	userEmails   UserEmailReader              // 可为 nil（email 邀请的被邀请人接口返回错误）
+	classification *Classification
+	repo           domain.CircleRepository
+	memberRepo     domain.MemberRepository
+	baseCache      domain.CircleBaseCache
+	statsCache     domain.CircleStatsCache
+	joinedCache    domain.JoinedCirclesCache
+	searcher       CircleSearcher
+	publisher      domain.CircleEventPublisher
+	userFacade     UserFacade                   // 可为 nil（GetCirclePosts 用）
+	postFetcher    PostMediaFetcher             // 可为 nil（GetCirclePosts 用）
+	agentCounter   CircleAgentCounter           // 可为 nil（ListManagedCircles agent_count 降级 0）
+	visibility     CircleVisibility             // 私密圈内容可见性
+	inviteLinks    domain.InviteLinkRepository  // 可为 nil（未注入时邀请接口返回错误）
+	inviteEmails   domain.InviteEmailRepository // 可为 nil（同上）
+	userEmails     UserEmailReader              // 可为 nil（email 邀请的被邀请人接口返回错误）
 }
 
 // NewCircleService 构造 CircleService。
@@ -505,6 +508,7 @@ func (s *circleServiceImpl) CreateCircle(ctx context.Context, userID uuid.UUID, 
 		return errInvalidJoinType
 	}
 
+	input.Name = utils.SanitizeForPg(strings.TrimSpace(input.Name))
 	// 检查名称是否已存在
 	exists, err := s.repo.ExistsByName(ctx, input.Name)
 	if err != nil {
@@ -526,16 +530,14 @@ func (s *circleServiceImpl) CreateCircle(ctx context.Context, userID uuid.UUID, 
 		}
 	}
 
-	categoryID := input.CategoryID
 	circle := &domain.Circle{
-		Name:        strings.TrimSpace(input.Name),
-		Slug:        strings.TrimSpace(input.Slug),
-		AvatarURL:   input.AvatarURL,
-		CoverURL:    input.CoverURL,
-		Description: strings.TrimSpace(input.Description),
-		Rule:        strings.TrimSpace(input.Rule),
+		Name:        input.Name,
+		Slug:        utils.SanitizeForPg(strings.TrimSpace(input.Slug)),
+		AvatarURL:   utils.SanitizeForPg(input.AvatarURL),
+		CoverURL:    utils.SanitizeForPg(input.CoverURL),
+		Description: utils.SanitizeForPg(strings.TrimSpace(input.Description)),
+		Rule:        utils.SanitizeForPg(strings.TrimSpace(input.Rule)),
 		CreatorID:   userID,
-		CategoryID:  &categoryID,
 		Hot:         0,
 		MemberCount: 1,
 		PostCount:   0,
@@ -544,12 +546,19 @@ func (s *circleServiceImpl) CreateCircle(ctx context.Context, userID uuid.UUID, 
 		Deleted:     0,
 	}
 
+	if input.CategoryID != uuid.Nil {
+		circle.CategoryID = &input.CategoryID
+		circle.CategorySource = "manual"
+	}
 	if err := s.repo.Create(ctx, circle); err != nil {
 		return err
 	}
 
 	// repo.Create 在事务内把创建者设为圈主成员（status=normal），增量写 ZSET。
 	s.tryAddJoined(ctx, userID, circle.ID, time.Now().UnixMilli())
+	if circle.JoinType == domain.CircleJoinTypeDirect && s.classification != nil {
+		s.classification.schedule(*circle)
+	}
 	return nil
 }
 

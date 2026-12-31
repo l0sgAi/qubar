@@ -4,6 +4,7 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -14,6 +15,7 @@ import (
 	"interestBar/pkg/shared/httputil"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 )
 
 // Handler 处理 circle 相关的 HTTP 请求。
@@ -34,7 +36,7 @@ type CreateCircleRequest struct {
 	CoverURL    string    `json:"cover_url" binding:"omitempty,url"`
 	Description string    `json:"description" binding:"required,min=1,max=2000"`
 	Rule        string    `json:"rule" binding:"omitempty,max=2000"`
-	CategoryID  uuid.UUID `json:"category_id" binding:"required"`
+	CategoryID  uuid.UUID `json:"category_id" binding:"omitempty"`
 	JoinType    int16     `json:"join_type" binding:"omitempty,min=0,max=2"`
 }
 
@@ -47,7 +49,6 @@ func (h *Handler) CreateCircle(c appctx.AppContext) {
 
 	var req CreateCircleRequest
 	if err := c.BindJSON(&req); err != nil {
-		logger.Log.Error("Invalid request parameters: " + err.Error())
 		httputil.BadRequest(c, "Invalid request parameters:")
 		return
 	}
@@ -752,6 +753,8 @@ func writeCircleError(c appctx.AppContext, err error) {
 		httputil.BadRequest(c, "Invalid role or status filter parameter")
 	case application.IsNoCircleUpdateFieldErr(err):
 		httputil.BadRequest(c, "At least one field is required to update")
+	case errors.Is(err, domain.ErrInactiveCategory):
+		httputil.BadRequest(c, "Category is missing or disabled")
 	case application.IsInvalidCircleProfileErr(err):
 		httputil.BadRequest(c, "Invalid circle profile fields (name 1-50, slug ≤60, description 1-2000, rule ≤2000, url ≤500 chars)")
 	case application.IsUserSearchUnavailableErr(err):
@@ -771,7 +774,20 @@ func writeCircleError(c appctx.AppContext, err error) {
 	case err == domain.ErrMemberNotFound:
 		httputil.NotFound(c, "Not a member of this circle")
 	default:
-		logger.Log.Error("circle service error: " + err.Error())
+		logger.Log.WithOptions(zap.AddCallerSkip(1)).Error("circle service error", circleErrorFields(err)...)
 		httputil.InternalError(c, "Internal error")
 	}
+}
+
+// 日志保留调用位置、错误类型和数据库状态码，不展开可能携带用户输入的 SQL、约束详情或请求正文。
+func circleErrorFields(err error) []zap.Field {
+	fields := []zap.Field{zap.String("error_type", fmt.Sprintf("%T", err))}
+	var pgErr interface{ SQLState() string }
+	if errors.As(err, &pgErr) {
+		code := pgErr.SQLState()
+		if len(code) == 5 && strings.Trim(code, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == "" {
+			fields = append(fields, zap.String("sqlstate", code))
+		}
+	}
+	return fields
 }

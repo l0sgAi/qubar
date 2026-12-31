@@ -4,30 +4,13 @@ package domain
 import (
 	"context"
 	"errors"
-	"time"
+	"interestBar/pkg/shared/modelconfig"
 
 	"github.com/google/uuid"
 )
 
-type Config struct {
-	ID           uuid.UUID `gorm:"primaryKey"`
-	Scope        string
-	Revision     uuid.UUID
-	Enabled      bool
-	Protocol     string
-	BaseURL      string
-	Model        string
-	EncryptedKey string    `json:"-"`
-	CreateTime   time.Time `gorm:"autoCreateTime"`
-	UpdateTime   time.Time `gorm:"autoUpdateTime"`
-}
-
-func (Config) TableName() string { return "domains.smart_search_config" }
-
-type Repository interface {
-	Load(context.Context) (Config, error)
-	Save(ctx context.Context, next Config, previous uuid.UUID) error
-}
+type Config = modelconfig.Config
+type Repository = modelconfig.Repository
 
 type Terms struct {
 	Core     []string `json:"core_terms"`
@@ -36,13 +19,13 @@ type Terms struct {
 }
 
 var (
-	ErrBusy         = errors.New("config changed")
-	ErrQuota        = errors.New("quota unavailable")
-	ErrDuplicate    = errors.New("duplicate request")
+	ErrBusy         = modelconfig.ErrBusy
+	ErrQuota        = modelconfig.ErrQuota
+	ErrDuplicate    = modelconfig.ErrDuplicate
 	ErrPlanNotFound = errors.New("rewrite plan not found")
-	ErrProtocol     = errors.New("incompatible output")
-	ErrAuth         = errors.New("model authentication failed")
-	ErrConnection   = errors.New("model unavailable")
+	ErrProtocol     = modelconfig.ErrProtocol
+	ErrAuth         = modelconfig.ErrAuth
+	ErrConnection   = modelconfig.ErrConnection
 )
 
 type Plan struct {

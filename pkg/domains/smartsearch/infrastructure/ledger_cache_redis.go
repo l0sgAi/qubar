@@ -33,11 +33,21 @@ return 1
 type ledgerRedis struct {
 	dataKey        string
 	quotaKey       func(string) string
+	requestKey     func(uuid.UUID, uuid.UUID) string
 	total, perUser int
 }
 
 func NewLedger(dataKey string) domain.Ledger {
 	return ledgerRedis{dataKey: dataKey, quotaKey: redispkg.GetSmartSearchQuotaKey, total: 3000, perUser: 30}
+}
+
+type ModelQuota interface {
+	Reserve(context.Context, uuid.UUID, uuid.UUID) error
+}
+
+// NewClassificationQuota 仅暴露扣费端口，两组键均独立于智能搜索。
+func NewClassificationQuota(dataKey string) ModelQuota {
+	return ledgerRedis{dataKey: dataKey, quotaKey: redispkg.GetCircleClassQuotaKey, requestKey: redispkg.GetCircleClassRequestKey, total: 3000, perUser: 30}
 }
 
 func (r ledgerRedis) Reserve(ctx context.Context, viewer, request uuid.UUID) error {
@@ -46,7 +56,11 @@ func (r ledgerRedis) Reserve(ctx context.Context, viewer, request uuid.UUID) err
 	}
 	now := time.Now().In(time.FixedZone("Asia/Shanghai", 8*3600))
 	expires := time.Date(now.Year(), now.Month(), now.Day()+1, 1, 0, 0, 0, now.Location())
-	keys := []string{r.quotaKey(now.Format("20060102")), redispkg.GetSmartSearchPlanKey(viewer, request)}
+	requestKey := r.requestKey
+	if requestKey == nil {
+		requestKey = redispkg.GetSmartSearchPlanKey
+	}
+	keys := []string{r.quotaKey(now.Format("20060102")), requestKey(viewer, request)}
 	result, err := reserve.Run(ctx, redispkg.Client, keys, viewer.String(), r.total, r.perUser, expires.Unix()).Int()
 	if err != nil {
 		return domain.ErrQuota

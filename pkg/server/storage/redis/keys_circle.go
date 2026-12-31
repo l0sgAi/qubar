@@ -67,3 +67,13 @@ func GetCircleInfoKey(circleID uuid.UUID) string {
 func GetCircleStatsKey(circleID uuid.UUID) string {
 	return CircleStatsPrefix + circleID.String()
 }
+
+const circleClassPrefix = "circle:{classification}:"
+
+// GetCircleClassQuotaKey 上海自然日分类调用 Hash，全站和个人计数，次日一点过期。
+func GetCircleClassQuotaKey(day string) string { return circleClassPrefix + "quota:" + day }
+
+// GetCircleClassRequestKey 圈 ID 或测试请求 ID 的幂等占位，十分钟后过期。
+func GetCircleClassRequestKey(_ uuid.UUID, request uuid.UUID) string {
+	return circleClassPrefix + "request:" + request.String()
+}

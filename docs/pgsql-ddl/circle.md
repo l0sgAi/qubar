@@ -95,6 +95,17 @@ INSERT INTO domains.category (id, name, slug, icon, parent_id, sort, circle_coun
 
 ## 兴趣圈表
 
+#439 迁移仅对全空目录使用上述名称、slug 和排序，动态生成 UUIDv7。内置目录以数据库实际启用项为准。新增字段仅供服务端读取，原 category_id 仍是唯一对外主分类，未分类或清除写 NULL。配置按 domains.smart_search_config.scope 隔离，platform 属于搜索，circle-classification 属于分类，缺行关闭。
+
+| 字段 | 类型及默认 | 用途 |
+| --- | --- | --- |
+| category_source | text 空串 | 未处理或历史记录，manual 人工、cleared 已清除、auto 自动 |
+| interest_version | bigint 0 | 资料、可见性或分类写入时递增，拒绝迟到结果 |
+| secondary_category_ids | jsonb [] | 至多三个辅助分类 UUID |
+| interest_tags | jsonb [] | 至多六个短标签 |
+
+按圈 ID 查上述字段和 category_id 即可核对结果，避免导出原文或凭据。
+
 ```sql
 DROP TABLE IF EXISTS domains.circle;
 

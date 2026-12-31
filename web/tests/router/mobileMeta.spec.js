@@ -34,13 +34,17 @@ describe('路由表 meta.mobile', () => {
     if ('supported' in mobile) expect(typeof mobile.supported).toBe('boolean')
   })
 
-  it('创作 / 管理类页面在移动端不支持', () => {
+  it('Agent 管理使用手机返回式顶栏，设置页可直接访问', () => {
+    expect(getMobileMeta(routes.find(r => r.name === 'admin-agents')))
+      .toEqual({ supported: true, topBar: 'back', tabBar: false })
+  })
+
+  it('其余未适配的创作 / 管理类页面在移动端不支持', () => {
     const unsupported = routes
       .filter(r => getMobileMeta(r).supported === false)
       .map(r => r.path)
       .sort()
     expect(unsupported).toEqual([
-      '/admin/agents',
       '/circle/:id/agents',
       '/circle/:id/edit',
       '/circle/:id/members',

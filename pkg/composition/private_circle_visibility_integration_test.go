@@ -115,7 +115,7 @@ func newVisCircle(t *testing.T, env *visibilityEnv, joinType int16) visCircle {
 	}
 	name := "私密隔离-" + sharedomain.NewID().String()[24:]
 	if err := env.circleSvc.CreateCircle(ctx, c.owner, circleapp.CreateCircleInput{
-		Name: name, Description: "可见性测试", CategoryID: sharedomain.NewID(), JoinType: joinType,
+		Name: name, Description: "可见性测试", JoinType: joinType,
 	}); err != nil {
 		t.Fatalf("create circle: %v", err)
 	}

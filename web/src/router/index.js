@@ -208,7 +208,7 @@ export const routes = [
     path: '/admin/agents',
     name: 'admin-agents',
     component: () => import('@/views/admin/AdminAgents.vue'),
-    meta: { requiresAuth: true, titleKey: 'title.adminAgents', mobile: { supported: false } }
+    meta: { requiresAuth: true, titleKey: 'title.adminAgents', mobile: { topBar: 'back', tabBar: false } }
   },
   {
     // 兜底路由：未匹配路径统一展示 404 页（访客可读，避免空白页）

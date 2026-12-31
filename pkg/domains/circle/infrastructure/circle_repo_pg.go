@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 // circleRepoPG 基于 GORM 的 CircleRepository 实现。
@@ -61,7 +62,7 @@ func (r *circleRepoPG) GetByIDs(ctx context.Context, circleIDs []uuid.UUID) (map
 
 func (r *circleRepoPG) ExistsByName(ctx context.Context, name string) (bool, error) {
 	var c domain.Circle
-	err := r.db.WithContext(ctx).Where("name = ? AND deleted = ?", name, 0).First(&c).Error
+	err := r.db.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard}).Where("name = ? AND deleted = ?", name, 0).First(&c).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return false, nil
@@ -73,7 +74,7 @@ func (r *circleRepoPG) ExistsByName(ctx context.Context, name string) (bool, err
 
 func (r *circleRepoPG) ExistsBySlug(ctx context.Context, slug string) (bool, error) {
 	var c domain.Circle
-	err := r.db.WithContext(ctx).Where("slug = ? AND deleted = ?", slug, 0).First(&c).Error
+	err := r.db.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard}).Where("slug = ? AND deleted = ?", slug, 0).First(&c).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return false, nil
@@ -97,7 +98,12 @@ func mapCircleUniqueErr(err error) error {
 
 // Create 创建圈子并自动将创建者设为圈主（事务），与旧 model.CreateCircle 一致。
 func (r *circleRepoPG) Create(ctx context.Context, circle *domain.Circle) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return r.db.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(tx *gorm.DB) error {
+		if circle.CategoryID != nil {
+			if err := lockCategories(tx, []uuid.UUID{*circle.CategoryID}); err != nil {
+				return err
+			}
+		}
 		if circle.ID == uuid.Nil {
 			circle.ID = sharedomain.NewID()
 		}
@@ -157,7 +163,14 @@ func (r *circleRepoPG) Update(ctx context.Context, circleID uuid.UUID, f domain.
 		updates["rule"] = *f.Rule
 	}
 	if f.CategoryID != nil {
-		updates["category_id"] = *f.CategoryID
+		if *f.CategoryID == uuid.Nil {
+			updates["category_id"] = nil
+			updates["category_source"] = "cleared"
+		} else {
+			updates["category_id"] = *f.CategoryID
+			updates["category_source"] = "manual"
+			updates["secondary_category_ids"] = gorm.Expr("secondary_category_ids - ?::text", f.CategoryID.String())
+		}
 	}
 	if f.JoinType != nil {
 		updates["join_type"] = *f.JoinType
@@ -166,16 +179,26 @@ func (r *circleRepoPG) Update(ctx context.Context, circleID uuid.UUID, f domain.
 		return nil
 	}
 
-	res := r.db.WithContext(ctx).Model(&domain.Circle{}).
-		Where("id = ? AND deleted = ?", circleID, 0).
-		Updates(updates)
-	if res.Error != nil {
-		return mapCircleUniqueErr(res.Error)
+	if f.CategoryID != nil || f.JoinType != nil || f.Name != nil || f.Description != nil || f.Rule != nil {
+		updates["interest_version"] = gorm.Expr("interest_version + 1")
 	}
-	if res.RowsAffected == 0 {
-		return domain.ErrCircleNotFound
-	}
-	return nil
+	return r.db.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard}).Transaction(func(tx *gorm.DB) error {
+		if f.CategoryID != nil && *f.CategoryID != uuid.Nil {
+			if err := lockCategories(tx, []uuid.UUID{*f.CategoryID}); err != nil {
+				return err
+			}
+		}
+		res := tx.Model(&domain.Circle{}).
+			Where("id = ? AND deleted = ?", circleID, 0).
+			Updates(updates)
+		if res.Error != nil {
+			return mapCircleUniqueErr(res.Error)
+		}
+		if res.RowsAffected == 0 {
+			return domain.ErrCircleNotFound
+		}
+		return nil
+	})
 }
 
 // GetVisibilityState 只读可见性判断所需的两列，避免每次校验都加载圈子简介和规则。

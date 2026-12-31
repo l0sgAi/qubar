@@ -15,23 +15,25 @@ import (
 //
 // 与旧 model.Circle 字段、TableName、GORM tag 完全一致，仅迁移归属。
 type Circle struct {
-	ID          uuid.UUID  `json:"id" gorm:"type:uuid;primaryKey;column:id"`
-	Name        string     `json:"name" gorm:"column:name;type:varchar(50);not null"`
-	Slug        string     `json:"slug,omitempty" gorm:"column:slug;type:varchar(60)"`
-	AvatarURL   string     `json:"avatar_url,omitempty" gorm:"column:avatar_url;type:varchar(500)"`
-	CoverURL    string     `json:"cover_url,omitempty" gorm:"column:cover_url;type:varchar(500)"`
-	Description string     `json:"description" gorm:"column:description;type:varchar(2000);not null"`
-	Rule        string     `json:"rule,omitempty" gorm:"column:rule;type:text"`
-	CreatorID   uuid.UUID  `json:"creator_id" gorm:"column:creator_id;type:uuid;not null"`
-	CategoryID  *uuid.UUID `json:"category_id,omitempty" gorm:"column:category_id;type:uuid"`
-	Hot         int        `json:"hot" gorm:"column:hot;default:0"`
-	MemberCount int        `json:"member_count" gorm:"column:member_count;default:0"`
-	PostCount   int        `json:"post_count" gorm:"column:post_count;default:0"`
-	JoinType    int16      `json:"join_type" gorm:"column:join_type;type:smallint;default:0"`
-	Status      int16      `json:"status" gorm:"column:status;type:smallint;default:1"`
-	Deleted     int16      `json:"deleted" gorm:"column:deleted;type:smallint;default:0"`
-	CreateTime  time.Time  `json:"create_time" gorm:"column:create_time;autoCreateTime"`
-	UpdateTime  time.Time  `json:"update_time" gorm:"column:update_time;autoUpdateTime"`
+	ID              uuid.UUID  `json:"id" gorm:"type:uuid;primaryKey;column:id"`
+	Name            string     `json:"name" gorm:"column:name;type:varchar(50);not null"`
+	Slug            string     `json:"slug,omitempty" gorm:"column:slug;type:varchar(60)"`
+	AvatarURL       string     `json:"avatar_url,omitempty" gorm:"column:avatar_url;type:varchar(500)"`
+	CoverURL        string     `json:"cover_url,omitempty" gorm:"column:cover_url;type:varchar(500)"`
+	Description     string     `json:"description" gorm:"column:description;type:varchar(2000);not null"`
+	Rule            string     `json:"rule,omitempty" gorm:"column:rule;type:text"`
+	CreatorID       uuid.UUID  `json:"creator_id" gorm:"column:creator_id;type:uuid;not null"`
+	CategoryID      *uuid.UUID `json:"category_id,omitempty" gorm:"column:category_id;type:uuid"`
+	CategorySource  string     `json:"-" gorm:"column:category_source"`
+	InterestVersion int64      `json:"-" gorm:"column:interest_version"`
+	Hot             int        `json:"hot" gorm:"column:hot;default:0"`
+	MemberCount     int        `json:"member_count" gorm:"column:member_count;default:0"`
+	PostCount       int        `json:"post_count" gorm:"column:post_count;default:0"`
+	JoinType        int16      `json:"join_type" gorm:"column:join_type;type:smallint;default:0"`
+	Status          int16      `json:"status" gorm:"column:status;type:smallint;default:1"`
+	Deleted         int16      `json:"deleted" gorm:"column:deleted;type:smallint;default:0"`
+	CreateTime      time.Time  `json:"create_time" gorm:"column:create_time;autoCreateTime"`
+	UpdateTime      time.Time  `json:"update_time" gorm:"column:update_time;autoUpdateTime"`
 }
 
 // TableName 指定表名（与旧 model.Circle 一致）。

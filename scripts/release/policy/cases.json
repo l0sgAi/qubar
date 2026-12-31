@@ -1,4 +1,70 @@
 {
+  "circle_partial": [
+    "英文长标签与单个异常标签不影响主分类，去重后按上限保留，超限项仍检查密钥与分类范围。",
+    "unit",
+    "domains/circle/infrastructure",
+    "TestClassificationPartialNoise"
+  ],
+  "circle_diagnostics": [
+    "仅保留可诊断的错误类型及数据库状态码，禁止记录错误正文。",
+    "unit",
+    "domains/circle/interfaces/http",
+    "TestCircleErrorDiagnostics"
+  ],
+  "circle_optional": [
+    "省略、null、零 UUID 和旧版有效主分类均可正常建圈，成功响应兼容。",
+    "unit",
+    "domains/circle/interfaces/http",
+    "TestCircleOptionalCategory"
+  ],
+  "circle_session": [
+    "真实会话下私密圈正常建圈、同名冲突，圈主不具备站点权限，降权和过期立即生效。",
+    "pg",
+    "composition",
+    "TestCircleClassificationSession"
+  ],
+  "circle_class_routes": [
+    "未登录与非管理员不得读写或测试，默认关闭，响应不含密钥或密文。",
+    "unit",
+    "domains/circle/interfaces/http",
+    "TestClassificationRoutes"
+  ],
+  "circle_draft": [
+    "分类草稿固定样例与三组预览，换协议、换地址或本地校验失败不扣费，不保存，显式清除生效。",
+    "unit",
+    "domains/circle/application",
+    "TestClassificationDraft"
+  ],
+  "circle_fallback": [
+    "私密、删除、快照失效、目录为空或停用均不外发，异常不写入，旧端主分类优先。",
+    "unit",
+    "domains/circle/application",
+    "TestClassificationFallback"
+  ],
+  "circle_protocol": [
+    "两种协议只传目录和原始资料，无历史或工具，拒绝虚构编号、凭据与越界结果，去重且保留技术符号。",
+    "unit",
+    "domains/circle/infrastructure",
+    "TestClassificationProtocol"
+  ],
+  "circle_interests": [
+    "真实建圈与成员提交后异步分类，主辅与标签可回读，缓存失效，访客不见内部字段，仅圈主可修改和清除。",
+    "pg",
+    "domains/circle/infrastructure",
+    "TestCreateCircleInterests"
+  ],
+  "circle_conditional": [
+    "重复请求仅写一次，资料变化、转私密、删除、目录停用与人工清除后均禁止迟到写。",
+    "pg",
+    "domains/circle/infrastructure",
+    "TestCircleInterestConditionalWrite"
+  ],
+  "circle_isolation": [
+    "分类与搜索的配置、加密凭据、幂等键和每日双额度相互独立。",
+    "pg",
+    "domains/smartsearch/infrastructure",
+    "TestClassificationIsolation"
+  ],
   "smart_private_inputs": [
     "明确凭据和分组电话号码在计费前降级，同主题的公开问句可改写。",
     "unit",
