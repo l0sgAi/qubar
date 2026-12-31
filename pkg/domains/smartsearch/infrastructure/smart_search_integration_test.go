@@ -158,3 +158,66 @@ func TestPlanTTLAndIdempotency(t *testing.T) {
 		t.Fatal("晚到的写入复活计划")
 	}
 }
+
+// 在同一数据库和 Redis 内验证分类、搜索各自的范围，测试不改平台实际配置。
+func TestClassificationIsolation(t *testing.T) {
+	t.Parallel()
+	db, ctx := testkit.PG(t), t.Context()
+	a := NewRepository(db).(configRepoPG)
+	b := NewClassificationRepository(db).(configRepoPG)
+	if a.scope == b.scope {
+		t.Fatal("配置共用范围")
+	}
+	suffix := sharedomain.NewID().String()
+	a.scope += suffix
+	b.scope += suffix
+	for _, r := range []configRepoPG{a, b} {
+		current, err := r.Load(ctx)
+		if err != nil || current.Enabled || current.EncryptedKey != "" {
+			t.Fatal("缺省启用")
+		}
+		c := domain.Config{ID: sharedomain.NewID(), Revision: sharedomain.NewID(), Enabled: true, Model: r.scope, Protocol: "openai", BaseURL: "https://example.com/v1"}
+		c.EncryptedKey, err = crypto.Encrypt("fixture", r.scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		testkit.CleanupRows(t, c.TableName(), "id", c.ID)
+		if err = r.Save(ctx, c, uuid.Nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, r := range []configRepoPG{a, b} {
+		got, err := r.Load(ctx)
+		key, e := crypto.Decrypt("fixture", got.EncryptedKey)
+		if err != nil || e != nil || key != r.scope || got.Model != r.scope {
+			t.Fatal("配置串用")
+		}
+	}
+	quota := NewClassificationQuota("fixture").(ledgerRedis)
+	q := quota.quotaKey(suffix)
+	if q == redispkg.GetSmartSearchQuotaKey(suffix) {
+		t.Fatal("共用配额键")
+	}
+	quota.quotaKey = func(string) string { return q }
+	quota.total, quota.perUser = 2, 1
+	search := isolatedLedger(t)
+	user, id := sharedomain.NewID(), sharedomain.NewID()
+	testkit.CleanupKeys(t, q, redispkg.GetCircleClassRequestKey(user, id), redispkg.GetSmartSearchPlanKey(user, id))
+	if err := quota.Reserve(ctx, user, id); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(quota.Reserve(ctx, user, id), domain.ErrDuplicate) {
+		t.Fatal("重复任务扣费")
+	}
+	if err := search.Reserve(ctx, user, id); err != nil {
+		t.Fatal("分类占用搜索额度")
+	}
+	for i, u := range []uuid.UUID{user, sharedomain.NewID(), sharedomain.NewID()} {
+		req := sharedomain.NewID()
+		testkit.CleanupKeys(t, redispkg.GetCircleClassRequestKey(u, req))
+		err := quota.Reserve(ctx, u, req)
+		if (i == 1 && err != nil) || (i != 1 && !errors.Is(err, domain.ErrQuota)) {
+			t.Fatal("全站或个人额度错误")
+		}
+	}
+}

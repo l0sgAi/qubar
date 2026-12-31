@@ -50,7 +50,7 @@ func setupEmailInvite(t *testing.T) *emailInviteEnv {
 	env := &emailInviteEnv{db: db, svc: svc, vis: circleapp.NewCircleVisibility(circleRepo, memberRepo)}
 	env.owner = insertInviteUser(t, db, "")
 	if err := svc.CreateCircle(t.Context(), env.owner, circleapp.CreateCircleInput{
-		Name: "it169-" + sharedomain.NewID().String(), Description: "email invite", CategoryID: sharedomain.NewID(),
+		Name: "it169-" + sharedomain.NewID().String(), Description: "email invite",
 		JoinType: circledomain.CircleJoinTypePrivate,
 	}); err != nil {
 		t.Fatalf("create circle: %v", err)

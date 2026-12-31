@@ -35,7 +35,6 @@
             :placeholder="t('circle.form.namePlaceholder')"
             maxlength="50"
             show-count
-            @input="handleNameInput"
           />
         </NFormItem>
 
@@ -107,18 +106,8 @@
         </NFormItem>
       </div>
 
-      <!-- 步骤 3：分类 + 加入方式 -->
+      <!-- 步骤 3：加入方式 -->
       <div v-show="currentStep === 2" class="step-pane">
-        <NFormItem :label="t('circle.form.category')" path="category_id">
-          <NSelect
-            v-model:value="formData.category_id"
-            :options="categoryOptions"
-            :loading="loadingCategories"
-            :placeholder="t('circle.form.categoryPlaceholder')"
-            filterable
-          />
-        </NFormItem>
-
         <NFormItem :label="t('circle.form.joinType')" path="join_type">
           <NRadioGroup v-model:value="formData.join_type" name="join_type">
             <NSpace vertical :size="12">
@@ -152,10 +141,6 @@
           <div class="review-row">
             <span class="review-label">{{ t('circle.form.rules') }}</span>
             <span class="review-value">{{ formData.rule || '-' }}</span>
-          </div>
-          <div class="review-row">
-            <span class="review-label">{{ t('circle.form.category') }}</span>
-            <span class="review-value">{{ selectedCategoryLabel }}</span>
           </div>
           <div class="review-row">
             <span class="review-label">{{ t('circle.form.joinType') }}</span>
@@ -224,7 +209,6 @@ import {
   NUpload,
   NRadioGroup,
   NRadio,
-  NSelect,
   NSteps,
   NStep,
   NDivider,
@@ -232,7 +216,7 @@ import {
   useMessage
 } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
-import { getCategories, createCircle } from '@/api/circle'
+import { createCircle } from '@/api/circle'
 import { useImageUpload } from '@/composables/useImageUpload'
 import ImageCropperModal from '@/components/common/ImageCropperModal.vue'
 import CircleHeaderPreview from '@/components/common/CircleHeaderPreview.vue'
@@ -264,7 +248,7 @@ const currentStep = ref(0)
 const stepFieldsMap = [
   ['name', 'slug', 'description'],
   ['rule'],
-  ['category_id'],
+  [],
   []
 ]
 
@@ -298,18 +282,9 @@ const formData = ref({
   cover_url: '',
   description: '',
   rule: '',
-  category_id: null,
   join_type: 0
 })
 
-// 分类选项
-const categoryOptions = ref([])
-const loadingCategories = ref(false)
-// 第 4 步汇总：分类名称
-const selectedCategoryLabel = computed(() => {
-  const opt = categoryOptions.value.find(o => o.value === formData.value.category_id)
-  return opt ? opt.label : t('common.notSet')
-})
 // 第 4 步汇总：加入方式文案
 const joinTypeText = computed(() => {
   const map = {
@@ -318,27 +293,6 @@ const joinTypeText = computed(() => {
   }
   return map[formData.value.join_type] || '-'
 })
-
-// 加载分类列表
-const loadCategories = async () => {
-  try {
-    loadingCategories.value = true
-    const res = await getCategories()
-    if (res.code === 200 && res.data) {
-      // 将分类数据转换为选项格式
-      categoryOptions.value = res.data.map(cat => ({
-        label: cat.name,
-        value: cat.id
-      }))
-      console.log('分类列表加载成功:', categoryOptions.value)
-    }
-  } catch (error) {
-    console.error('加载分类失败:', error)
-    message.error(t('circle.form.messages.loadCategoriesFailed'))
-  } finally {
-    loadingCategories.value = false
-  }
-}
 
 // 表单验证规则
 // 每条规则注入 `key`（字段名）：handleNext 调用 validate 的 shouldRuleBeApplied
@@ -364,26 +318,12 @@ const rules = computed(() => {
     rule: [
       { required: true, message: t('circle.form.validation.rulesRequired'), trigger: 'blur' },
       { min: 10, max: 2000, message: t('circle.form.validation.rulesLength'), trigger: 'blur' }
-    ],
-    category_id: [
-      { required: true, message: t('circle.form.validation.categoryRequired'), trigger: 'change' }
     ]
   }
   // 注入字段名，供按步校验的过滤器识别
   Object.entries(raw).forEach(([field, list]) => list.forEach((r) => { r.key = field }))
   return raw
 })
-
-// 名称输入处理，自动生成 slug
-const handleNameInput = () => {
-  if (formData.value.name && !formData.value.slug) {
-    formData.value.slug = formData.value.name
-      .toLowerCase()
-      .replace(/[^a-z0-9一-龥]/g, '-')
-      .replace(/-+/g, '-')
-      .replace(/^-|-$/g, '')
-  }
-}
 
 // 处理头像 file-list 同步
 const handleAvatarChange = (options) => {
@@ -505,7 +445,6 @@ const handleSubmit = async () => {
 
     // 调用创建兴趣圈接口
     const res = await createCircle(formData.value)
-    console.log('创建结果:' + res)
     if (res.code === 200) {
       message.success(t('circle.form.messages.createSuccess'))
       emit('success', res.data)
@@ -515,7 +454,6 @@ const handleSubmit = async () => {
       message.error(res.message || t('circle.form.messages.createFailed'))
     }
   } catch (error) {
-    console.error('创建兴趣圈失败:', error)
     // 仅在此处才可能是接口/网络错误，优先显示接口返回的错误消息
     const errorMsg = error.message || t('circle.form.messages.createNetworkError')
     message.error(errorMsg)
@@ -542,7 +480,6 @@ const handleReset = () => {
       cover_url: '',
       description: '',
       rule: '',
-      category_id: null,
       join_type: 0
     }
     avatarFileList.value = []
@@ -551,12 +488,7 @@ const handleReset = () => {
 }
 
 watch(showModal, (val) => {
-  if (val) {
-    // 弹窗打开时加载分类列表
-    loadCategories()
-  } else {
-    handleReset()
-  }
+  if (!val) handleReset()
 })
 </script>
 

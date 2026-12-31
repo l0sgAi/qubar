@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import MockAdapter from 'axios-mock-adapter'
 import request from '@/utils/request'
 import { auth } from '@/utils/auth'
-import SmartSearchSettings from '@/views/admin/SmartSearchSettings.vue'
+import AgentModelSettings from '@/views/admin/AgentModelSettings.vue'
 import { createTestI18n } from '../helpers/plugins'
 
 let mock, wrapper
@@ -28,7 +28,7 @@ beforeEach(async () => {
   auth.setToken('admin')
   mock.onGet(url).reply(...success(cfg))
   mock.onPut(url).reply(...success(cfg))
-  wrapper = mount(SmartSearchSettings, { global: { plugins: [createTestI18n()] } })
+  wrapper = mount(AgentModelSettings, { global: { plugins: [createTestI18n()] } })
   await flushPromises()
 })
 afterEach(() => {

@@ -34,7 +34,7 @@ type CreateCircleRequest struct {
 	CoverURL    string    `json:"cover_url" binding:"omitempty,url"`
 	Description string    `json:"description" binding:"required,min=1,max=2000"`
 	Rule        string    `json:"rule" binding:"omitempty,max=2000"`
-	CategoryID  uuid.UUID `json:"category_id" binding:"required"`
+	CategoryID  uuid.UUID `json:"category_id" binding:"omitempty"`
 	JoinType    int16     `json:"join_type" binding:"omitempty,min=0,max=2"`
 }
 
@@ -47,7 +47,6 @@ func (h *Handler) CreateCircle(c appctx.AppContext) {
 
 	var req CreateCircleRequest
 	if err := c.BindJSON(&req); err != nil {
-		logger.Log.Error("Invalid request parameters: " + err.Error())
 		httputil.BadRequest(c, "Invalid request parameters:")
 		return
 	}
@@ -752,6 +751,8 @@ func writeCircleError(c appctx.AppContext, err error) {
 		httputil.BadRequest(c, "Invalid role or status filter parameter")
 	case application.IsNoCircleUpdateFieldErr(err):
 		httputil.BadRequest(c, "At least one field is required to update")
+	case errors.Is(err, domain.ErrInactiveCategory):
+		httputil.BadRequest(c, "Category is missing or disabled")
 	case application.IsInvalidCircleProfileErr(err):
 		httputil.BadRequest(c, "Invalid circle profile fields (name 1-50, slug ≤60, description 1-2000, rule ≤2000, url ≤500 chars)")
 	case application.IsUserSearchUnavailableErr(err):
@@ -771,7 +772,7 @@ func writeCircleError(c appctx.AppContext, err error) {
 	case err == domain.ErrMemberNotFound:
 		httputil.NotFound(c, "Not a member of this circle")
 	default:
-		logger.Log.Error("circle service error: " + err.Error())
+		logger.Log.Error("circle service error")
 		httputil.InternalError(c, "Internal error")
 	}
 }

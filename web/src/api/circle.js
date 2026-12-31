@@ -20,7 +20,7 @@ export function getCategories() {
  * @param {string} data.cover_url - 背景图URL
  * @param {string} data.description - 描述信息
  * @param {string} data.rule - 圈子规则/公告
- * @param {string} data.category_id - 分类ID(UUIDv7)
+ * @param {string} [data.category_id] - 旧客户端可指定人工主分类(UUIDv7)
  * @param {number} data.join_type - 加入方式 0=公开（直接加入） 2=私密（邀请制）；1（需审核）已下线，传入返回 400
  * @returns {Promise}
  */

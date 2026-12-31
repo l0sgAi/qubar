@@ -19,6 +19,11 @@ func NewRepository(db *gorm.DB) domain.Repository {
 	return configRepoPG{db: db, scope: "platform"}
 }
 
+// NewClassificationRepository 使用独立行，不接受来自 HTTP 的 scope。
+func NewClassificationRepository(db *gorm.DB) domain.Repository {
+	return configRepoPG{db: db, scope: "circle-classification"}
+}
+
 func (r configRepoPG) Load(ctx context.Context) (domain.Config, error) {
 	var cfg domain.Config
 	err := r.db.WithContext(ctx).Where("scope = ?", r.scope).Limit(1).Find(&cfg).Error

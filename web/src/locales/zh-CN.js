@@ -717,7 +717,7 @@ export default {
       createButton: '创建兴趣圈',
       step1Title: '基本信息',
       step2Title: '图片与规则',
-      step3Title: '分类与权限',
+      step3Title: '加入方式',
       step4Title: '确认预览',
       nextStep: '下一步',
       prevStep: '上一步',
@@ -738,7 +738,6 @@ export default {
         descriptionLength: '描述长度应在 10-2000 个字符之间',
         rulesRequired: '请输入圈内规则',
         rulesLength: '规则长度应在 10-2000 个字符之间',
-        categoryRequired: '请选择圈子分类',
         pleaseComplete: '请完善带 * 的必填项后再提交'
       },
       messages: {
@@ -749,7 +748,6 @@ export default {
         uploadFailedRetry: '上传失败，请重试',
         createSuccess: '兴趣圈创建成功！',
         createFailed: '创建失败，请重试',
-        loadCategoriesFailed: '加载分类列表失败',
         createNetworkError: '创建失败，请检查网络连接',
         cropFailed: '裁剪失败，请重试'
       }

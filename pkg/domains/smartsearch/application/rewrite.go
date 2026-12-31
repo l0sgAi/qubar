@@ -9,6 +9,7 @@ import (
 
 	"interestBar/pkg/domains/smartsearch/domain"
 	sharedomain "interestBar/pkg/shared/domain"
+	"interestBar/pkg/shared/modelsettings"
 
 	"github.com/google/uuid"
 )
@@ -58,11 +59,11 @@ func (s *service) Rewrite(ctx context.Context, viewer uuid.UUID, q Query) (Resul
 	}
 	ctx, cancel := context.WithTimeout(ctx, modelTimeout)
 	defer cancel()
-	cfg, err := s.repo.Load(ctx)
-	if err != nil || !cfg.Enabled || checkEndpoint(ctx, cfg, true) != nil {
+	cfg, err := s.Repo.Load(ctx)
+	if err != nil || !cfg.Enabled || modelsettings.CheckEndpoint(ctx, cfg, true) != nil {
 		return normal, nil
 	}
-	key, err := s.credentials(cfg)
+	key, err := s.Credentials(cfg)
 	if err != nil || ctx.Err() != nil {
 		return normal, nil
 	}
@@ -118,7 +119,7 @@ func (s *service) Resolve(ctx context.Context, viewer, circle uuid.UUID, keyword
 	if p.ID == uuid.Nil || p.ID != uuid.UUID(raw[16:]) {
 		return domain.Terms{}, errInvalid
 	}
-	cfg, err := s.repo.Load(ctx)
+	cfg, err := s.Repo.Load(ctx)
 	if err != nil {
 		return domain.Terms{}, err
 	}

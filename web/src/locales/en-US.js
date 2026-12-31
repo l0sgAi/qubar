@@ -715,7 +715,7 @@ export default {
       createButton: 'Create Circle',
       step1Title: 'Basic Info',
       step2Title: 'Images & Rules',
-      step3Title: 'Category & Access',
+      step3Title: 'Access',
       step4Title: 'Review',
       nextStep: 'Next',
       prevStep: 'Previous',
@@ -736,7 +736,6 @@ export default {
         descriptionLength: 'Description length should be between 10-2000 characters',
         rulesRequired: 'Please enter circle rules',
         rulesLength: 'Rules length should be between 10-2000 characters',
-        categoryRequired: 'Please select a category',
         pleaseComplete: 'Please complete the required fields before submitting'
       },
       messages: {
@@ -747,7 +746,6 @@ export default {
         uploadFailedRetry: 'Upload failed, please try again',
         createSuccess: 'Circle created successfully!',
         createFailed: 'Creation failed, please try again',
-        loadCategoriesFailed: 'Failed to load categories',
         createNetworkError: 'Creation failed, please check network connection',
         cropFailed: 'Crop failed, please try again'
       }

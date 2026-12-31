@@ -1,0 +1,151 @@
+package application
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"interestBar/pkg/domains/circle/domain"
+	"interestBar/pkg/logger"
+	sharedomain "interestBar/pkg/shared/domain"
+	"interestBar/pkg/shared/modelconfig"
+	"interestBar/pkg/shared/modelsettings"
+
+	"github.com/google/uuid"
+)
+
+const classificationTimeout = 10 * time.Second
+
+type CategoryOption struct {
+	ID   uuid.UUID
+	Name string
+}
+
+type ActiveCatalog func(context.Context) ([]CategoryOption, error)
+
+type ClassificationQuota interface {
+	Reserve(context.Context, uuid.UUID, uuid.UUID) error
+}
+
+// ClassificationModel 的输入不含圈子、用户标识及历史。
+type ClassificationModel interface {
+	Classify(context.Context, modelconfig.Config, string, ClassificationInput) (ClassificationResult, error)
+}
+
+type Classification struct {
+	modelsettings.Manager
+	catalog ActiveCatalog
+	model   ClassificationModel
+	quota   ClassificationQuota
+	store   domain.InterestStore
+	cache   domain.CircleBaseCache
+	slots   chan struct{}
+}
+
+func NewClassification(manager modelsettings.Manager, catalog ActiveCatalog, model ClassificationModel, quota ClassificationQuota, store domain.InterestStore, cache domain.CircleBaseCache) *Classification {
+	return &Classification{Manager: manager, catalog: catalog, model: model, quota: quota, store: store, cache: cache, slots: make(chan struct{}, 8)}
+}
+
+func (s *circleServiceImpl) SetClassification(c *Classification) { s.classification = c }
+
+// 请求对象会被 Hertz 回收。只传值快照，满载时不排队、不影响建圈。
+func (s *Classification) schedule(c domain.Circle) {
+	select {
+	case s.slots <- struct{}{}:
+		go func() {
+			defer func() {
+				<-s.slots
+				if recover() != nil && logger.Log != nil {
+					logger.Log.Error("圈子分类任务异常")
+				}
+			}()
+			ctx, cancel := context.WithTimeout(context.Background(), classificationTimeout)
+			defer cancel()
+			s.classify(ctx, c)
+		}()
+	default:
+	}
+}
+
+func (s *Classification) classify(ctx context.Context, c domain.Circle) {
+	if c.JoinType != domain.CircleJoinTypeDirect || c.Deleted != 0 || c.InterestVersion != 0 {
+		return
+	}
+	cfg, err := s.Repo.Load(ctx)
+	if err != nil || !cfg.Enabled || modelsettings.CheckEndpoint(ctx, cfg, true) != nil {
+		return
+	}
+	key, err := s.Credentials(cfg)
+	if err != nil {
+		return
+	}
+	categories, err := s.catalog(ctx)
+	if err != nil || len(categories) == 0 {
+		return
+	}
+	input := classificationInput(c.Name, c.Description, c.Rule, categories)
+	if ok, err := s.store.Current(ctx, c); err != nil || !ok {
+		return
+	}
+	if ctx.Err() != nil || s.quota.Reserve(ctx, c.CreatorID, c.ID) != nil {
+		return
+	}
+	result, err := s.model.Classify(ctx, cfg, key, input)
+	if err != nil || result.Primary == 0 {
+		return
+	}
+	interests := result.interests(categories, c.CategoryID)
+	if changed, err := s.store.Apply(ctx, c, interests); err == nil && changed {
+		if s.cache.DeleteBase(ctx, c.ID) != nil && logger.Log != nil {
+			logger.Log.Warn("圈子分类缓存失效失败")
+		}
+	}
+}
+
+type ClassificationPreview struct {
+	Result    string   `json:"result"`
+	Primary   string   `json:"primary,omitempty"`
+	Secondary []string `json:"secondary,omitempty"`
+	Tags      []string `json:"tags,omitempty"`
+}
+
+// Test 只使用内置虚构样例。草稿即使未启用也可测试，不读圈子表或保存配置。
+func (s *Classification) Test(ctx context.Context, user uuid.UUID, in modelsettings.Edit) (ClassificationPreview, error) {
+	ctx, cancel := context.WithTimeout(ctx, classificationTimeout)
+	defer cancel()
+	cfg, err := s.Prepare(ctx, user, in, true)
+	if errors.Is(err, modelconfig.ErrConnection) {
+		return ClassificationPreview{Result: "connection"}, nil
+	}
+	if err != nil {
+		return ClassificationPreview{}, err
+	}
+	key, err := s.Credentials(cfg)
+	if err != nil {
+		return ClassificationPreview{}, err
+	}
+	categories, err := s.catalog(ctx)
+	if err != nil || len(categories) == 0 {
+		return ClassificationPreview{Result: "catalog"}, nil
+	}
+	input := classificationInput("AI 绘画交流", "晒作品，互相改构图，也聊 Stable Diffusion 工作流", "", categories)
+	if ctx.Err() != nil || s.quota.Reserve(ctx, user, sharedomain.NewID()) != nil {
+		return ClassificationPreview{Result: "quota"}, nil
+	}
+	result, err := s.model.Classify(ctx, cfg, key, input)
+	switch {
+	case errors.Is(err, modelconfig.ErrAuth):
+		return ClassificationPreview{Result: "auth"}, nil
+	case errors.Is(err, modelconfig.ErrProtocol):
+		return ClassificationPreview{Result: "protocol"}, nil
+	case err != nil:
+		return ClassificationPreview{Result: "connection"}, nil
+	case result.Primary == 0:
+		return ClassificationPreview{Result: "empty"}, nil
+	}
+	preview := ClassificationPreview{Result: "ok", Primary: categories[result.Primary-1].Name, Tags: result.Tags}
+	for _, index := range result.Secondary {
+		preview.Secondary = append(preview.Secondary, categories[index-1].Name)
+	}
+	return preview, nil
+}

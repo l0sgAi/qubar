@@ -1,22 +1,16 @@
 <template>
   <div class="admin-agents-page">
-    <!-- 顶栏 -->
-    <AppHeader />
-
-    <!-- 侧边栏 -->
-    <SideNav @collapsed="offset = 64" @expanded="offset = 260" />
-
-    <!-- 主内容区域 -->
-    <div class="content-wrapper" :style="{ 'margin-left': `${offset}px`, width: `calc(100% - ${offset}px)` }">
+    <AppShell v-model:offset="offset" />
+    <div class="content-wrapper" :style="contentStyle">
       <div class="main-content">
         <div class="agents-container">
           <!-- 页头 -->
           <div class="agents-header">
-            <div class="header-left">
+            <div v-if="!mobileShell" class="header-left">
               <h1 class="page-title">{{ t('agent.title') }}</h1>
             </div>
             <!-- 搜索框固定在页头右侧（列表 tab 同一位置，切换不跳动）；新建按钮仅全局 tab -->
-            <div v-if="!checkingRole && activeTab !== 'smart'" class="header-actions">
+            <div v-if="!checkingRole && ['global', 'circles'].includes(activeTab)" class="header-actions">
               <NInput
                 v-if="isAdmin && activeTab === 'global'"
                 v-model:value="keyword"
@@ -60,15 +54,14 @@
             <NSpin size="large" />
           </div>
 
-          <!-- 管理员可管理全局机器人、圈子与智能搜索 -->
-          <NTabs v-else-if="isAdmin" v-model:value="activeTab" type="line" animated class="agents-tabs">
-            <!-- display-directive="show"：pane 挂载后常驻（v-show 切显隐），circles 数据随页面
-                 加载预取；切换只翻转显隐，animated 的高度动画量到的是最终内容高度，
-                 不会出现「数据返回换内容把未伸展容器撑裁切」的竞态 -->
+          <!-- 管理员可管理全局机器人、圈子与两项独立模型设置 -->
+          <NTabs v-else-if="isAdmin" v-model:value="activeTab" type="line" class="agents-tabs">
+            <!-- 列表预取，模型设置首次访问后常驻，切页保留各自草稿。 -->
             <NTabPane name="global" :tab="t('agent.tabs.global')" display-directive="show">
               <!-- 机器人表格：外观走官方 theme-overrides（圆角/透明底/悬浮色），
                    不与组件默认样式打架，避免「外圆内方」双层圆角 -->
               <NDataTable
+                :scroll-x="1060"
                 :columns="columns"
                 :data="agents"
                 :loading="loading"
@@ -92,9 +85,14 @@
             <NTabPane name="circles" :tab="t('agent.tabs.circles')" display-directive="show">
               <ManagedCircleList v-model:keyword="circleKeyword" />
             </NTabPane>
-            <NTabPane v-if="roleSession && roleSession === auth.getToken()" name="smart" :tab="smartMessages[locale].title">
-              <SmartSearchSettings v-if="activeTab === 'smart'" />
-            </NTabPane>
+            <template v-if="roleSession && roleSession === auth.getToken()">
+              <NTabPane name="smart" :tab="smartMessages[locale].title" display-directive="show:lazy">
+                <AgentModelSettings />
+              </NTabPane>
+              <NTabPane name="classification" :tab="smartMessages[locale].classificationTitle" display-directive="show:lazy">
+                <AgentModelSettings classification />
+              </NTabPane>
+            </template>
           </NTabs>
 
           <!-- 非管理员：仅可管理圈子列表（选择圈子进入其代理管理页） -->
@@ -122,13 +120,13 @@ import {
 } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { Search as SearchIcon } from '@vicons/tabler'
-import AppHeader from '@/components/layout/AppHeader.vue'
-import SideNav from '@/components/layout/SideNav.vue'
+import AppShell from '@/components/layout/AppShell.vue'
+import { useAppShell } from '@/composables/useAppShell'
 import AgentReplyModal from '@/components/agent/AgentReplyModal.vue'
 import AgentFormModal from '@/components/agent/AgentFormModal.vue'
 import ManagedCircleList from '@/components/circle/ManagedCircleList.vue'
 import { getAgentList, updateAgent, deleteAgent } from '@/api/agent'
-import SmartSearchSettings from './SmartSearchSettings.vue'
+import AgentModelSettings from './AgentModelSettings.vue'
 import smartMessages from '@/locales/admin-smart-search'
 import { auth } from '@/utils/auth'
 import { getUserInfo } from '@/api/auth'
@@ -136,10 +134,10 @@ import { useDebounceFn } from '@/utils/throttle'
 
 const { t, locale } = useI18n()
 const message = useMessage()
-const offset = ref(260)
+const { offset, contentStyle, mobileShell } = useAppShell()
 
 // ---- 权限自查：后端约定管理员为 role=1 ----
-// 管理员可配置智能搜索；非管理员仅可查看圈子列表
+// 管理员可配置智能搜索与圈子分类；非管理员仅可查看圈子列表
 const isAdmin = ref(false)
 const roleSession = auth.getToken()
 const checkingRole = ref(true)
@@ -504,6 +502,36 @@ const handleFormSuccess = vo => {
 .pagination-row :deep(.n-pagination-item--active) {
   background: rgba(102, 234, 194, 0.16);
   color: #8af0d0;
+}
+
+@media (max-width: 768px) {
+  .main-content { padding: 12px; }
+  .agents-container { padding: 14px; border-radius: 18px; }
+  .agents-header:not(:has(.header-actions)) { display: none; }
+  /* 手机两行显示全部页签，长英文名称可换行，避免横滑才能发现分类入口。 */
+  .agents-tabs :deep(.n-tabs-nav-scroll-content) { width: 100%; }
+  .agents-tabs :deep(.n-tabs-wrapper) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 4px;
+    padding-bottom: 8px;
+  }
+  .agents-tabs :deep(.n-tabs-tab-pad),
+  .agents-tabs :deep(.n-tabs-scroll-padding),
+  .agents-tabs :deep(.n-tabs-bar) { display: none; }
+  .agents-tabs :deep(.n-tabs-tab) {
+    width: 100%;
+    min-height: 42px;
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+    padding: 6px 2px;
+  }
+  .agents-tabs :deep(.n-tabs-tab--active) { background: var(--bg-secondary); }
+  .header-actions { width: 100%; flex-wrap: wrap; }
+  .search-input { flex: 1 1 120px; min-width: 0; }
+  .pagination-row { overflow-x: auto; justify-content: flex-start; }
 }
 </style>
 
